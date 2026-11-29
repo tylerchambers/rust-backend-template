@@ -1,10 +1,14 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
-import { identityQueryKey } from "../infrastructure/authentication";
-import { useAuthentication } from "./backend";
+import {
+	type Account,
+	identityQueryKey,
+} from "../infrastructure/authentication";
+import { useAuthentication, useSessionNotifier } from "./backend";
 
 export function useIdentity() {
 	const authentication = useAuthentication();
+	const sessionNotifier = useSessionNotifier();
 	const identity = useQuery({
 		queryKey: identityQueryKey,
 		queryFn: ({ signal }) => authentication.currentAccount(signal),
@@ -12,20 +16,30 @@ export function useIdentity() {
 		staleTime: 0,
 		gcTime: 0,
 		refetchOnMount: "always",
-		refetchOnWindowFocus: "always",
+		refetchOnWindowFocus: false,
 		networkMode: "always",
 	});
 	const { refetch } = identity;
-	// Query's default focus hook observes tab visibility. Also cover separate visible windows.
+	// Cancel any pre-switch identity fetch when returning focus or receiving a cross-tab signal.
 	useEffect(() => {
-		const focus = (): void => {
-			void refetch({ cancelRefetch: false });
+		const check = (): void => {
+			void refetch();
 		};
-		window.addEventListener("focus", focus);
-		return () => window.removeEventListener("focus", focus);
-	}, [refetch]);
-	const recheck = useCallback(async (): Promise<void> => {
-		await refetch();
+		const onVisibilityChange = (): void => {
+			if (document.visibilityState === "visible") check();
+		};
+		window.addEventListener("focus", check);
+		document.addEventListener("visibilitychange", onVisibilityChange);
+		const unsubscribe = sessionNotifier.subscribe(check);
+		return () => {
+			window.removeEventListener("focus", check);
+			document.removeEventListener("visibilitychange", onVisibilityChange);
+			unsubscribe();
+		};
+	}, [refetch, sessionNotifier]);
+	const recheck = useCallback(async (): Promise<Account | null | undefined> => {
+		const result = await refetch();
+		return result.isError ? undefined : result.data;
 	}, [refetch]);
 	return { identity, recheck };
 }
@@ -39,7 +53,8 @@ export function useSignInLink(checking: boolean) {
 		networkMode: "always",
 	});
 	function requestLink(email: string): void {
-		if (!checking && !request.isPending) request.mutate(email);
+		const trimmed = email.trim();
+		if (!checking && !request.isPending && trimmed) request.mutate(trimmed);
 	}
 	return { request, requestLink };
 }

@@ -216,14 +216,24 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
         let bytes = axum::body::to_bytes(response.into_body(), 16384)
             .await
             .unwrap();
-        let rows: Vec<uuid::Uuid> = serde_json::from_slice(&bytes).unwrap();
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&bytes).unwrap();
         assert!(rows.len() <= 50, "session pages must remain bounded");
         if rows.is_empty() {
             terminated = true;
             break;
         }
-        path = format!("/v1/auth/sessions?after={}", rows.last().unwrap());
-        collected.extend(rows);
+        for row in &rows {
+            let id = uuid::Uuid::parse_str(row["id"].as_str().unwrap()).unwrap();
+            assert_eq!(row["is_current"], id == admin.session_id.into_uuid());
+            assert!(row["created_at"].as_str().is_some());
+            assert!(row["last_seen_at"].as_str().is_some());
+            assert!(row["expires_at"].as_str().is_some());
+            collected.push(id);
+        }
+        path = format!(
+            "/v1/auth/sessions?after={}",
+            rows.last().unwrap()["id"].as_str().unwrap()
+        );
     }
     assert!(
         terminated,
@@ -290,6 +300,38 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
         assert_eq!(rows.as_array().unwrap().len(), 1);
         assert_eq!(rows[0]["is_admin"], true);
     }
+    let org_detail = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/organizations/{org}"))
+                .header("cookie", format!("__Host-session={session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(org_detail.status(), 200);
+    let org_body = axum::body::to_bytes(org_detail.into_body(), 4096)
+        .await
+        .unwrap();
+    let org_json: serde_json::Value = serde_json::from_slice(&org_body).unwrap();
+    assert_eq!(
+        org_json,
+        serde_json::json!({"id": org.into_uuid(), "name": "Discoverable", "is_admin": true})
+    );
+    let missing_org = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/organizations/{}", uuid::Uuid::now_v7()))
+                .header("cookie", format!("__Host-session={session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing_org.status(), 403);
     for cookies in [
         vec![format!(
             "__Host-session={session}; __Host-session={session}"
@@ -427,6 +469,7 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
                     .header("cookie", format!("csrf={csrf}"))
                     .header("x-csrf-token", csrf)
                     .header("x-forwarded-for", uuid::Uuid::now_v7().to_string())
+                    .header("x-client-ip", "203.0.113.99")
                     .body(Body::from(
                         serde_json::json!({"token":"f".repeat(64)}).to_string(),
                     ))
@@ -549,5 +592,151 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
         app.oneshot(replay()).await.unwrap().status(),
         401,
         "delayed replacement cookie survived logout"
+    );
+}
+
+#[tokio::test]
+async fn trusted_proxy_isolates_client_admission_buckets() {
+    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    infrastructure::postgres::migrations::migrate(&pool)
+        .await
+        .unwrap();
+    let db = Arc::new(Database::new(pool).unwrap());
+    let secrets = Arc::new(infrastructure::system::SystemSecrets);
+    let proxy_ip = std::net::IpAddr::V6(std::net::Ipv6Addr::from(uuid::Uuid::now_v7().as_u128()));
+    let state = api::State::new(
+        Arc::new(Authentication::new(
+            db.clone(),
+            Arc::new(Mail),
+            secrets.clone(),
+        )),
+        Arc::new(Organizations::new(
+            db.clone(),
+            Arc::new(infrastructure::system::SystemIds),
+        )),
+        Arc::new(Projects::new(
+            db.clone(),
+            Arc::new(infrastructure::system::SystemIds),
+        )),
+        secrets,
+        "http://localhost:58039".into(),
+        Arc::new(application::memberships::Memberships::new(db.clone())),
+        Arc::new(application::invitations::Invitations::new(
+            db.clone(),
+            Arc::new(infrastructure::system::SystemIds),
+            Arc::new(infrastructure::system::SystemClock),
+        )),
+        Arc::new(application::administration::Administration::new(db)),
+    )
+    .with_trusted_proxies(vec![proxy_ip.to_string().parse().unwrap()]);
+    let app = api::router(state).layer(axum::Extension(axum::extract::ConnectInfo(
+        std::net::SocketAddr::new(proxy_ip, 50000),
+    )));
+
+    let csrf = "b".repeat(64);
+    let client_a = std::net::IpAddr::V6(std::net::Ipv6Addr::from(uuid::Uuid::now_v7().as_u128()));
+    let client_b = std::net::IpAddr::V6(std::net::Ipv6Addr::from(uuid::Uuid::now_v7().as_u128()));
+    let confirm = |client: std::net::IpAddr| {
+        Request::builder()
+            .method("POST")
+            .uri("/v1/auth/confirm")
+            .header("origin", "http://localhost:58039")
+            .header("cookie", format!("csrf={csrf}"))
+            .header("x-csrf-token", &csrf)
+            .header("x-client-ip", client.to_string())
+            .header("content-type", "application/json")
+            .body(Body::from(
+                serde_json::json!({"token":"e".repeat(64)}).to_string(),
+            ))
+            .unwrap()
+    };
+    for _ in 0..120 {
+        let response = app.clone().oneshot(confirm(client_a)).await.unwrap();
+        assert_eq!(response.status(), 401);
+    }
+    assert_eq!(
+        app.clone()
+            .oneshot(confirm(client_a))
+            .await
+            .unwrap()
+            .status(),
+        429
+    );
+    assert_eq!(
+        app.oneshot(confirm(client_b)).await.unwrap().status(),
+        401,
+        "exhausting one client's bucket behind a trusted proxy must not rate-limit another client"
+    );
+}
+
+#[tokio::test]
+async fn revoke_all_and_self_revoke_clear_session_cookie() {
+    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    infrastructure::postgres::migrations::migrate(&pool)
+        .await
+        .unwrap();
+    let db = Arc::new(Database::new(pool).unwrap());
+    let app = test_app(&db);
+    let csrf = "b".repeat(64);
+    let email = format!("{}@example.test", uuid::Uuid::now_v7());
+    let mut sessions = Vec::new();
+    for _ in 0..3 {
+        let link = infrastructure::system::SystemSecrets.token();
+        let token = infrastructure::system::SystemSecrets.token();
+        db.issue_login(&email, &link).await.unwrap();
+        sessions.push((db.consume_login(&link, &token).await.unwrap(), token));
+    }
+    let post = |uri: String, token: &str| {
+        Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("origin", "http://localhost:58039")
+            .header("cookie", format!("csrf={csrf}; __Host-session={token}"))
+            .header("x-csrf-token", &csrf)
+            .body(Body::empty())
+            .unwrap()
+    };
+
+    let sibling_revoke = app
+        .clone()
+        .oneshot(post(
+            format!("/v1/auth/sessions/{}/revoke", sessions[1].0.session_id),
+            &sessions[0].1,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(sibling_revoke.status(), 204);
+    assert!(sibling_revoke.headers().get("set-cookie").is_none());
+
+    let self_revoke = app
+        .clone()
+        .oneshot(post(
+            format!("/v1/auth/sessions/{}/revoke", sessions[0].0.session_id),
+            &sessions[0].1,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(self_revoke.status(), 204);
+    assert!(
+        self_revoke.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .contains("Max-Age=0")
+    );
+
+    let revoke_all = app
+        .oneshot(post("/v1/auth/sessions/revoke-all".into(), &sessions[2].1))
+        .await
+        .unwrap();
+    assert_eq!(revoke_all.status(), 204);
+    assert!(
+        revoke_all.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .contains("Max-Age=0")
     );
 }

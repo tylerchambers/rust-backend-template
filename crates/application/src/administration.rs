@@ -27,13 +27,7 @@ pub struct InvitationSummary {
     pub expires_at: DateTime<Utc>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum InvitationStatus {
-    Pending,
-    Accepted,
-    Revoked,
-    Expired,
-}
+pub use domain::InvitationStatus;
 
 #[async_trait]
 pub trait AdminReadUnitOfWork: Send + Sync {

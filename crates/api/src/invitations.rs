@@ -1,6 +1,5 @@
 use crate::{
     authentication::actor,
-    cookies::csrf_cookie,
     error::{ApiError, ErrorBody},
     pagination::UuidCursor,
     state::State,
@@ -9,8 +8,7 @@ use application::administration::InvitationStatus;
 use axum::{
     Json,
     extract::{Path, Query, State as Extract},
-    http::{HeaderMap, StatusCode, header},
-    response::{Html, IntoResponse, Response},
+    http::{HeaderMap, StatusCode},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -178,24 +176,6 @@ pub(crate) async fn accept(
         .accept(&actor, org.into(), id.into(), &input.token)
         .await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-#[utoipa::path(
-    get,
-    path="/v1/invitations/confirmation",
-    responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=String,content_type="text/html"),
-    )
-)]
-pub(crate) async fn invitation_confirmation(Extract(state): Extract<State>) -> Response {
-    let csrf = state.secrets.token();
-    let html = include_str!("pages/invitation.html");
-    (
-        [(header::SET_COOKIE, csrf_cookie(csrf).to_string())],
-        Html(html),
-    )
-        .into_response()
 }
 
 #[derive(Deserialize, ToSchema)]

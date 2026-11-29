@@ -5,15 +5,13 @@
 
 use application::{
     Actor, IdGenerator, Organizations,
-    authority::TenantAuthority,
     organizations::{
-        MemberSummary, OrganizationRepository, OrganizationSummary, OrganizationTransaction,
-        OrganizationUnitOfWork,
+        AuthorizedDiscoveryTransaction, DiscoveryTransaction, OrganizationSummary,
+        OrganizationTransaction, OrganizationUnitOfWork,
     },
-    transaction::TenantTransaction,
 };
 use async_trait::async_trait;
-use domain::{Error, InvitationId, OrganizationId, ProjectId, UserId};
+use domain::{Error, InvitationId, OrganizationId, ProjectId};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -24,16 +22,18 @@ struct Discovery {
 
 struct DiscoveryWork {
     live: bool,
-    validated: Option<UserId>,
+    committed: Arc<Mutex<bool>>,
+}
+
+struct AuthorizedDiscoveryWork {
     committed: Arc<Mutex<bool>>,
 }
 
 #[async_trait]
 impl OrganizationUnitOfWork for Discovery {
-    async fn begin_discovery(&self) -> Result<Box<dyn OrganizationTransaction>, Error> {
+    async fn begin_discovery(&self) -> Result<Box<dyn DiscoveryTransaction>, Error> {
         Ok(Box::new(DiscoveryWork {
             live: self.live,
-            validated: None,
             committed: self.committed.clone(),
         }))
     }
@@ -48,30 +48,26 @@ impl OrganizationUnitOfWork for Discovery {
 }
 
 #[async_trait]
-impl TenantAuthority for DiscoveryWork {
-    async fn is_admin(&mut self, _: &Actor, _: OrganizationId) -> Result<bool, Error> {
-        Err(Error::Forbidden)
+impl DiscoveryTransaction for DiscoveryWork {
+    async fn authorize_discovery(
+        self: Box<Self>,
+        _: &Actor,
+    ) -> Result<Box<dyn AuthorizedDiscoveryTransaction>, Error> {
+        if !self.live {
+            return Err(Error::Unauthenticated);
+        }
+        Ok(Box::new(AuthorizedDiscoveryWork {
+            committed: self.committed,
+        }))
     }
 }
 
 #[async_trait]
-impl OrganizationRepository for DiscoveryWork {
-    async fn validate_actor(&mut self, actor: &Actor) -> Result<(), Error> {
-        if !self.live {
-            return Err(Error::Unauthenticated);
-        }
-        self.validated = Some(actor.user_id);
-        Ok(())
-    }
-
+impl AuthorizedDiscoveryTransaction for AuthorizedDiscoveryWork {
     async fn list_organizations(
         &mut self,
-        actor: &Actor,
         after: Option<OrganizationId>,
     ) -> Result<Vec<OrganizationSummary>, Error> {
-        if self.validated != Some(actor.user_id) {
-            return Err(Error::Unauthenticated);
-        }
         let id = Uuid::from_u128(2).into();
         Ok(if after.is_none_or(|cursor| cursor < id) {
             vec![OrganizationSummary {
@@ -82,25 +78,6 @@ impl OrganizationRepository for DiscoveryWork {
         } else {
             vec![]
         })
-    }
-
-    async fn list_members(&mut self, _: Option<UserId>) -> Result<Vec<MemberSummary>, Error> {
-        Err(Error::Forbidden)
-    }
-
-    async fn insert_organization(&mut self, _: OrganizationId, _: &str) -> Result<(), Error> {
-        Err(Error::Forbidden)
-    }
-
-    async fn insert_admin(&mut self, _: OrganizationId, _: UserId) -> Result<(), Error> {
-        Err(Error::Forbidden)
-    }
-}
-
-#[async_trait]
-impl TenantTransaction for DiscoveryWork {
-    async fn audit(&mut self, _: &Actor, _: &str, _: Uuid) -> Result<(), Error> {
-        Err(Error::Forbidden)
     }
 
     async fn commit(self: Box<Self>) -> Result<(), Error> {

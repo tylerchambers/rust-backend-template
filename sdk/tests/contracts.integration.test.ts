@@ -15,12 +15,7 @@ test("typed errors and HTML pages follow the published contract", async () => {
 	});
 	expect(organization.response.status).toBe(403);
 	expect(organization.error?.code).toBe("forbidden");
-	for (const path of [
-		"/v1/auth/confirmation",
-		"/v1/invitations/confirmation",
-	] as const) {
-		const page = await client.GET(path, { parseAs: "text" });
-		expect(page.response.headers.get("content-type")).toContain("text/html");
-		expect(page.data?.startsWith("<!doctype html>")).toBe(true);
-	}
+	const page = await client.GET("/v1/auth/confirmation", { parseAs: "text" });
+	expect(page.response.headers.get("content-type")).toContain("text/html");
+	expect(page.data?.startsWith("<!doctype html>")).toBe(true);
 });

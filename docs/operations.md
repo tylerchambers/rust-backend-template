@@ -12,7 +12,7 @@ Production uses [`compose.yaml`](../compose.yaml) and an existing PostgreSQL dat
 
 Caddy redirects HTTP to HTTPS, obtains and renews certificates, and negotiates zstd/gzip. Keep its `/data` and `/config` volumes across deploys; protect `/data` backups as private keys. Do not use `down -v` for routine restarts. Only Caddy publishes ports. The Rust processes run as `65532:65532` with a read-only root, no capabilities and no writable mounts.
 
-Caddy is the internet-facing hop. It does not trust client-supplied forwarded addresses. The API uses the socket peer, not `X-Forwarded-For`, for source-based limits: clients behind Caddy share one source bucket. Do not put a CDN in front and trust arbitrary forwarding headers. The public proxy excludes `/metrics` and `/metrics/http`; scrape `api:8080` over the private network.
+Caddy is the internet-facing hop. It does not trust client-supplied forwarded addresses; it overwrites `X-Client-IP` with the direct TCP peer (`{remote_host}`) and routes to the API over the private `edge` network where `TRUSTED_PROXIES` trusts only Caddy's fixed address (`172.30.0.2/32`). Requests from any other peer ignore forwarded headers and use the direct socket peer. Do not put an untrusted CDN in front without updating proxy trust explicitly. The public proxy excludes `/metrics` and `/metrics/http`; scrape `api:8080` over the private network.
 
 ## Runtime configuration
 
@@ -21,6 +21,7 @@ Caddy is the internet-facing hop. It does not trust client-supplied forwarded ad
 | `DATABASE_URL` | Runtime role must be nonowner, nonsuperuser and NOBYPASSRLS. Dedicated PostgreSQL cluster/database. |
 | `PUBLIC_ORIGIN` | Canonical origin, no credentials/path/query/fragment. HTTPS in production. |
 | `BIND_ADDRESS` | Listener; default `127.0.0.1:8080`. |
+| `TRUSTED_PROXIES` | Optional comma-separated IP/CIDR allowlist for `X-Client-IP` source admission; unset ignores all forwarded headers. |
 | `ENVIRONMENT` | `development` alone allows loopback HTTP/capture. Other values retain production restrictions. |
 | `MAIL_MODE` | `smtp` in production; `capture` only for local development. |
 | `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | Production SMTP on port 587 with verified STARTTLS. API and worker reject an invalid sender mailbox at startup. Credentials stay in deployment secrets, never Git/logs. |
@@ -49,7 +50,7 @@ with the updated client; the old role-based contract is not supported.
 - Confirmation pages clear link fragments from browser history. Opening a replacement link in the same tab selects the new link; only the confirmation button submits it.
 - Login links: 256-bit random token, SHA-256 persistence, ten-minute TTL, atomic one-time consumption. GET is inert; sign-in requires an explicit CSRF-protected POST.
 - Administrative actions require a valid session and admin membership in the target organization. They do not require separate email verification. The browser asks for confirmation before sending the mutation.
-- Sessions: seven-day absolute and thirty-minute idle expiry. Rotation retires the old authentication token but preserves a revocation-only lineage handle. Account-wide revocation checks the current credential in the same transaction that retires sessions. Subsequent revocations preserve the original revocation time and do not duplicate the audit event. Disabled users cannot authenticate.
+- Sessions: seven-day absolute and thirty-minute idle expiry. Session listing, rotation, targeted revocation, and account-wide revocation each validate the live session and enabled account in one transaction. Rotation retires the old authentication token but preserves a revocation-only lineage handle. Subsequent targeted revocations preserve the original revocation time and do not duplicate the audit event. Revoking all sessions or the current session clears `__Host-session`. Disabled users cannot authenticate or rotate credentials. Periodic cleanup prunes `magic_links`, `auth_limits`, and expired or revoked `sessions` (cascading `session_revocation_handles`) older than one day while retaining `identity_audit`.
 - Rate limits: PostgreSQL normalized-email issuance bucket (five per fifteen minutes) and source bucket across sign-in requests and confirmations (120 per fifteen minutes). Configured Redis adds a fail-closed distributed limiter.
 - A stolen admin session can change that organization's membership until revoked or expired. On suspected compromise, disable the user through a reviewed deployment/database operation and revoke their sessions.
 

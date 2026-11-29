@@ -30,6 +30,66 @@ async fn login(db: &Database) -> (Actor, String) {
     (actor, email)
 }
 
+async fn assert_undelivered_invitation(db: &Database, id: InvitationId) {
+    let undelivered: bool =
+        sqlx::query_scalar("SELECT token_hash IS NULL FROM invitations WHERE id=$1")
+            .bind(id.into_uuid())
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert!(
+        undelivered,
+        "new invitations must start without a token hash"
+    );
+    assert!(
+        sqlx::query("UPDATE invitations SET accepted_at=clock_timestamp() WHERE id=$1")
+            .bind(id.into_uuid())
+            .execute(&db.pool)
+            .await
+            .is_err(),
+        "undelivered invitations must not transition to accepted"
+    );
+}
+
+async fn assert_database_lifecycle_guards(
+    db: &Database,
+    accepted: InvitationId,
+    revoked: InvitationId,
+    expired: InvitationId,
+) {
+    for (statement, id) in [
+        (
+            "UPDATE invitations SET revoked_at=clock_timestamp() WHERE id=$1",
+            accepted,
+        ),
+        (
+            "UPDATE invitations SET accepted_at=clock_timestamp() WHERE id=$1",
+            revoked,
+        ),
+        (
+            "UPDATE invitations SET revoked_at=clock_timestamp() WHERE id=$1",
+            expired,
+        ),
+        (
+            "UPDATE invitations SET token_hash=sha256(uuid_send(id)) WHERE id=$1",
+            expired,
+        ),
+        (
+            "UPDATE invitations SET email='tampered@example.test' WHERE id=$1",
+            expired,
+        ),
+    ] {
+        assert!(
+            sqlx::query(statement)
+                .bind(id.into_uuid())
+                .execute(&db.pool)
+                .await
+                .is_err(),
+            "database must reject illegal invitation transition: {statement}"
+        );
+    }
+}
+
 async fn deliver(db: &Database, org: OrganizationId, id: InvitationId) -> String {
     let token = SystemSecrets.token();
     assert!(
@@ -80,15 +140,18 @@ async fn concurrent_invitation_acceptance_is_mailbox_request_and_token_bound() {
             .await
             .unwrap();
     assert_eq!(expires_at, fixed_now + chrono::Duration::hours(24));
+    assert_undelivered_invitation(&db, invitation).await;
     let token = deliver(&db, org, invitation).await;
     let other_org = organizations
         .create(&admin, "Elsewhere".into())
         .await
         .unwrap();
+    let missing_org: OrganizationId = Uuid::now_v7().into();
     let wrong_token = SystemSecrets.token();
     for (actor, requested_org, id, secret) in [
         (&admin, org, invitation, &token),
         (&member, other_org, invitation, &token),
+        (&member, missing_org, invitation, &token),
         (&member, org, Uuid::now_v7().into(), &token),
         (&member, org, invitation, &wrong_token),
     ] {
@@ -97,6 +160,16 @@ async fn concurrent_invitation_acceptance_is_mailbox_request_and_token_bound() {
             Err(Error::Forbidden)
         );
     }
+    assert_eq!(
+        service.invite(&member, missing_org, &email, false).await,
+        Err(Error::Forbidden)
+    );
+    assert_eq!(
+        service
+            .revoke_invitation(&member, missing_org, invitation)
+            .await,
+        Err(Error::Forbidden)
+    );
     let (a, b) = tokio::join!(
         service.accept(&member, org, invitation, &token),
         service.accept(&member, org, invitation, &token)
@@ -161,6 +234,52 @@ async fn assert_invitation_controls(
         .revoke_invitation(&other, org, cancelled)
         .await
         .unwrap();
+    let revoked_at: chrono::DateTime<chrono::Utc> =
+        sqlx::query_scalar("SELECT revoked_at FROM invitations WHERE id=$1")
+            .bind(cancelled.into_uuid())
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        service.revoke_invitation(&other, org, cancelled).await,
+        Err(Error::NotFound)
+    );
+    let after_repeat: (chrono::DateTime<chrono::Utc>, i64) = sqlx::query_as(
+        "SELECT revoked_at, (SELECT count(*) FROM audit_events WHERE organization_id=$1 AND action='invitation.revoked' AND subject=$2) FROM invitations WHERE id=$2",
+    )
+    .bind(org.into_uuid())
+    .bind(cancelled.into_uuid())
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(after_repeat, (revoked_at, 1));
+
+    // Expired invitations are terminal and must not transition to revoked.
+    let expired = service
+        .invite(&other, org, member_email, false)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE invitations SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+    )
+    .bind(expired.into_uuid())
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        service.revoke_invitation(&other, org, expired).await,
+        Err(Error::NotFound)
+    );
+    let expired_state: (bool, i64) = sqlx::query_as(
+        "SELECT revoked_at IS NULL, (SELECT count(*) FROM audit_events WHERE organization_id=$1 AND action='invitation.revoked' AND subject=$2) FROM invitations WHERE id=$2",
+    )
+    .bind(org.into_uuid())
+    .bind(expired.into_uuid())
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(expired_state, (true, 0));
+
     assert_eq!(
         service.accept(member, org, cancelled, &token).await,
         Err(Error::Forbidden)
@@ -175,4 +294,5 @@ async fn assert_invitation_controls(
         .unwrap()
         .is_none()
     );
+    assert_database_lifecycle_guards(db, grant, cancelled, expired).await;
 }

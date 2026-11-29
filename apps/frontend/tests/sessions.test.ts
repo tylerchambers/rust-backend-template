@@ -2,12 +2,26 @@ import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { createBackendClient } from "rust-backend-template-sdk";
 import { AuthenticationError } from "../src/infrastructure/authentication";
-import { changeSession, sessionList } from "../src/infrastructure/sessions";
+import {
+	changeSession,
+	isSessionUnavailable,
+	sessionList,
+} from "../src/infrastructure/sessions";
 
 const origin = "https://workspace.example";
 const headers = { Origin: origin, "x-csrf-token": "a".repeat(64) };
 const first = "0199cf64-3983-790b-8f65-1c61039eb75c";
 const last = "0199cf64-3983-790b-8f65-1c61039eb75d";
+
+function wireSession(id: string, isCurrent = false) {
+	return {
+		id,
+		is_current: isCurrent,
+		created_at: "2026-11-29T10:00:00Z",
+		last_seen_at: "2026-11-29T14:00:00Z",
+		expires_at: "2026-12-06T10:00:00Z",
+	};
+}
 
 function serve(response: (request: Request) => Response) {
 	const client = createBackendClient(origin, () => headers["x-csrf-token"]);
@@ -15,23 +29,57 @@ function serve(response: (request: Request) => Response) {
 	return client;
 }
 
-test("session pages continue from the final ID until an empty page", async () => {
+test("session pages advance by the final ID only after a full page and do not linger in cache", async () => {
+	const fullPage = Array.from({ length: 50 }, (_, index) =>
+		wireSession(
+			`0199cf64-3983-790b-8f65-${String(index).padStart(12, "0")}`,
+			index === 0,
+		),
+	);
 	const paths: string[] = [];
 	const client = serve((request) => {
 		const url = new URL(request.url);
 		paths.push(url.pathname + url.search);
 		expect(request.cache).toBe("no-store");
-		return Response.json(paths.length === 1 ? [first, last] : []);
+		expect(request.redirect).toBe("error");
+		return Response.json(paths.length === 1 ? fullPage : [wireSession(last)]);
 	});
+	const options = sessionList(client);
+	expect(options.gcTime).toBe(0);
 	const result = await new QueryClient().fetchInfiniteQuery({
-		...sessionList(client),
+		...options,
 		pages: 3,
 	});
 	expect(paths).toEqual([
 		"/v1/auth/sessions",
-		`/v1/auth/sessions?after=${last}`,
+		`/v1/auth/sessions?after=${fullPage.at(-1)?.id}`,
 	]);
-	expect(result.pages).toEqual([[first, last], []]);
+	expect(result.pages[0]?.[0]).toEqual({
+		id: fullPage[0]?.id ?? "",
+		isCurrent: true,
+		createdAt: "2026-11-29T10:00:00Z",
+		lastSeenAt: "2026-11-29T14:00:00Z",
+		expiresAt: "2026-12-06T10:00:00Z",
+	});
+	expect(result.pages[1]?.[0]?.id).toBe(last);
+	expect(result.pages[1]?.[0]?.isCurrent).toBe(false);
+});
+
+test("session availability distinguishes auth failures from transient server errors", async () => {
+	for (const [status, unavailable] of [
+		[401, true],
+		[403, true],
+		[503, false],
+	] as const) {
+		const client = serve(() => new Response(null, { status }));
+		let failure: unknown;
+		try {
+			await new QueryClient().fetchInfiniteQuery(sessionList(client));
+		} catch (error) {
+			failure = error;
+		}
+		expect(isSessionUnavailable(failure)).toBe(unavailable);
+	}
 });
 
 test("session reads reject malformed IDs and do not treat an error as an empty list", async () => {
@@ -57,7 +105,11 @@ test("session changes send authenticated CSRF-protected POSTs to their exact tar
 		return new Response(null, { status: 204 });
 	});
 	await changeSession(client, { kind: "rotate" }, headers);
-	await changeSession(client, { kind: "revoke", id: first }, headers);
+	await changeSession(
+		client,
+		{ kind: "revoke", id: first, isCurrent: false },
+		headers,
+	);
 	await changeSession(client, { kind: "revokeAll" }, headers);
 	expect(paths).toEqual([
 		"/v1/auth/sessions/rotate",
@@ -77,7 +129,7 @@ test("revocation requires a confirmed 204 and keeps the response body out of err
 		const client = serve(() => new Response("private detail", { status }));
 		const result = changeSession(
 			client,
-			{ kind: "revoke", id: first },
+			{ kind: "revoke", id: first, isCurrent: false },
 			headers,
 		);
 		await expect(result).rejects.toThrow(message);

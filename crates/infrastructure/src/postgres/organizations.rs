@@ -1,25 +1,44 @@
-use super::transaction::TenantWork;
+use super::transaction::{AuthorizedDiscoveryWork, DiscoveryWork, TenantWork};
 use application::Actor;
+use application::organizations::{
+    AuthorizedDiscoveryTransaction, DiscoveryTransaction, MemberSummary, OrganizationRepository,
+    OrganizationSummary,
+};
 use async_trait::async_trait;
 use domain::{Error, OrganizationId, UserId};
 use uuid::Uuid;
 fn storage(error: sqlx::Error) -> Error {
     super::errors::unavailable(error, "projects")
 }
-use application::organizations::OrganizationRepository;
+
 #[async_trait]
-impl OrganizationRepository for TenantWork {
-    async fn list_organizations(
-        &mut self,
+impl DiscoveryTransaction for DiscoveryWork {
+    async fn authorize_discovery(
+        mut self: Box<Self>,
         actor: &Actor,
-        after: Option<OrganizationId>,
-    ) -> Result<Vec<application::organizations::OrganizationSummary>, Error> {
-        self.validate_actor(actor).await?;
+    ) -> Result<Box<dyn AuthorizedDiscoveryTransaction>, Error> {
+        super::authority::lock_actor(&mut self.tx, actor).await?;
+        super::authority::live_email(&mut self.tx, actor)
+            .await?
+            .ok_or(Error::Unauthenticated)?;
         sqlx::query("SELECT set_config('app.discovery_user_id',$1,true)")
             .bind(actor.user_id.to_string())
             .execute(&mut *self.tx)
             .await
             .map_err(storage)?;
+        Ok(Box::new(AuthorizedDiscoveryWork {
+            tx: self.tx,
+            user_id: actor.user_id,
+        }))
+    }
+}
+
+#[async_trait]
+impl AuthorizedDiscoveryTransaction for AuthorizedDiscoveryWork {
+    async fn list_organizations(
+        &mut self,
+        after: Option<OrganizationId>,
+    ) -> Result<Vec<OrganizationSummary>, Error> {
         let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
             r"
             SELECT o.id,o.name,m.is_admin
@@ -31,26 +50,37 @@ impl OrganizationRepository for TenantWork {
             LIMIT 50
             ",
         )
-        .bind(actor.user_id.into_uuid())
+        .bind(self.user_id.into_uuid())
         .bind(after.map(OrganizationId::into_uuid))
         .fetch_all(&mut *self.tx)
         .await
         .map_err(storage)?;
         Ok(rows
             .into_iter()
-            .map(
-                |(id, name, is_admin)| application::organizations::OrganizationSummary {
-                    id: id.into(),
-                    name,
-                    is_admin,
-                },
-            )
+            .map(|(id, name, is_admin)| OrganizationSummary {
+                id: id.into(),
+                name,
+                is_admin,
+            })
             .collect())
     }
-    async fn list_members(
-        &mut self,
-        after: Option<UserId>,
-    ) -> Result<Vec<application::organizations::MemberSummary>, Error> {
+
+    async fn commit(self: Box<Self>) -> Result<(), Error> {
+        self.tx.commit().await.map_err(storage)
+    }
+}
+
+#[async_trait]
+impl OrganizationRepository for TenantWork {
+    async fn load_organization(&mut self) -> Result<String, Error> {
+        sqlx::query_scalar("SELECT name FROM organizations WHERE id=$1")
+            .bind(self.organization)
+            .fetch_optional(&mut *self.tx)
+            .await
+            .map_err(storage)?
+            .ok_or(Error::Forbidden)
+    }
+    async fn list_members(&mut self, after: Option<UserId>) -> Result<Vec<MemberSummary>, Error> {
         let rows: Vec<(Uuid, bool)> = sqlx::query_as(
             r"
             SELECT user_id,is_admin
@@ -68,12 +98,10 @@ impl OrganizationRepository for TenantWork {
         .map_err(storage)?;
         Ok(rows
             .into_iter()
-            .map(
-                |(user_id, is_admin)| application::organizations::MemberSummary {
-                    user_id: user_id.into(),
-                    is_admin,
-                },
-            )
+            .map(|(user_id, is_admin)| MemberSummary {
+                user_id: user_id.into(),
+                is_admin,
+            })
             .collect())
     }
     async fn validate_actor(&mut self, actor: &Actor) -> Result<(), Error> {

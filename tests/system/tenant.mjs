@@ -102,6 +102,19 @@ export async function checkTenantAccess({
 	);
 	const foreignPath = `/v1/organizations/${other.id}/projects`;
 	const foreign = await admin.post(foreignPath, { name: "Foreign" }, 201);
+	assert.deepEqual(await member.get(`/v1/organizations/${other.id}`, 403), {
+		code: "forbidden",
+	});
+	assert.deepEqual(await member.get(base), {
+		id: org,
+		name: "Browser tenant",
+		is_admin: false,
+	});
+	assert.deepEqual(await admin.get(base), {
+		id: org,
+		name: "Browser tenant",
+		is_admin: true,
+	});
 	assert.deepEqual(await member.get(`${foreignPath}/${foreign.id}`, 403), {
 		code: "forbidden",
 	});
@@ -146,9 +159,7 @@ export async function checkTenantAccess({
 	await team
 		.getByText("The organization must keep at least one admin.")
 		.waitFor();
-	await team
-		.getByLabel(`Change role for ${invitee}`)
-		.selectOption({ label: "Admin" });
+	await team.getByRole("button", { name: `Make ${invitee} an admin` }).click();
 	await team
 		.getByRole("dialog", { name: "Change role" })
 		.getByRole("button", { name: "Change role", exact: true })

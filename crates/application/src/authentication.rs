@@ -1,5 +1,6 @@
 use crate::{Actor, Secrets};
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use domain::{Error, SessionId, UserId};
 use std::sync::Arc;
 
@@ -7,6 +8,16 @@ use std::sync::Arc;
 pub struct CurrentAccount {
     pub user_id: UserId,
     pub email: String,
+}
+
+/// Live session metadata scoped to the authenticated account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSummary {
+    pub id: SessionId,
+    pub is_current: bool,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
 }
 
 /// Newly issued bearer credentials; never include the token in logs.
@@ -39,11 +50,13 @@ pub trait IdentityRepository: Send + Sync {
     async fn revoke(&self, token: &str) -> Result<(), Error>;
     async fn list_sessions(
         &self,
-        actor: &Actor,
+        token: &str,
         after: Option<SessionId>,
-    ) -> Result<Vec<SessionId>, Error>;
-    async fn rotate(&self, actor: &Actor, old: &str, new: &str) -> Result<(), Error>;
-    async fn revoke_session(&self, actor: &Actor, session: SessionId) -> Result<(), Error>;
+    ) -> Result<Vec<SessionSummary>, Error>;
+    async fn rotate(&self, old: &str, new: &str) -> Result<Actor, Error>;
+    /// Revoke one session belonging to the authenticated account, returning
+    /// `true` when the caller revoked their own active session.
+    async fn revoke_session(&self, token: &str, session: SessionId) -> Result<bool, Error>;
     /// Validate the current bearer and retire the account's sessions atomically with respect to login.
     async fn revoke_all(&self, token: &str) -> Result<(), Error>;
 }
@@ -130,17 +143,16 @@ impl Authentication {
         &self,
         token: &str,
         after: Option<SessionId>,
-    ) -> Result<Vec<SessionId>, Error> {
-        let actor = self.authenticate(token).await?;
-        self.identities.list_sessions(&actor, after).await
+    ) -> Result<Vec<SessionSummary>, Error> {
+        self.identities.list_sessions(token, after).await
     }
     /// Revoke one session belonging to the authenticated account.
+    /// Returns `true` when the caller revoked their own current session.
     ///
     /// # Errors
     /// Propagates authentication, ownership and repository errors.
-    pub async fn revoke_session(&self, token: &str, session: SessionId) -> Result<(), Error> {
-        let actor = self.authenticate(token).await?;
-        self.identities.revoke_session(&actor, session).await
+    pub async fn revoke_session(&self, token: &str, session: SessionId) -> Result<bool, Error> {
+        self.identities.revoke_session(token, session).await
     }
     /// Revoke all sessions belonging to the authenticated account.
     ///
@@ -154,9 +166,8 @@ impl Authentication {
     /// # Errors
     /// Propagates authentication and repository errors.
     pub async fn rotate(&self, token: &str) -> Result<IssuedSession, Error> {
-        let actor = self.authenticate(token).await?;
         let new = self.secrets.token();
-        self.identities.rotate(&actor, token, &new).await?;
+        let actor = self.identities.rotate(token, &new).await?;
         Ok(IssuedSession {
             token: new,
             user_id: actor.user_id,

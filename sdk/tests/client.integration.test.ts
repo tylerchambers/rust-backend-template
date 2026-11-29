@@ -84,6 +84,14 @@ test("generated client reads its account, project, and tenant administration dat
 		header: headers,
 		path: { organization: organization.data.id },
 	};
+	const orgDetail = await client.GET("/v1/organizations/{organization}", {
+		params: { path: params.path },
+	});
+	expect(orgDetail.data).toEqual({
+		id: organization.data.id,
+		name: "SDK tenant",
+		is_admin: true,
+	});
 	const project = await client.POST(
 		"/v1/organizations/{organization}/projects",
 		{ params, body: { name: "SDK project" } },
@@ -154,9 +162,10 @@ test("generated client reads its account, project, and tenant administration dat
 	expect(sessions.data).toHaveLength(1);
 	const session = sessions.data?.[0];
 	if (!session) throw new Error("Returning client has no active session");
+	expect(session.is_current).toBe(true);
 	for (const [id, status] of [
 		[crypto.randomUUID(), 404],
-		[session, 204],
+		[session.id, 204],
 	] as const) {
 		const revoked = await client.POST("/v1/auth/sessions/{session}/revoke", {
 			params: { header: headers, path: { session: id } },

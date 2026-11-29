@@ -1,38 +1,75 @@
 use crate::{
     Actor,
-    authority::{AuthorityMutation, TenantAuthority},
+    authority::{PrecheckedAuthority, UsersLockedAdminAuthority, authorize_admin_mutation},
     transaction::TenantTransaction,
 };
 use async_trait::async_trait;
-use domain::{Error, OrganizationId, UserId};
+use domain::{Error, InvitationId, OrganizationId, UserId};
 use std::sync::Arc;
 
 #[async_trait]
 pub trait MembershipRepository: Send {
     async fn member_is_admin(&mut self, user: UserId) -> Result<bool, Error>;
-    async fn admin_count(&mut self) -> Result<i64, Error>;
+    /// Returns whether another active (`NOT disabled`) admin remains in this organization.
+    async fn has_other_active_admin(&mut self, excluded: UserId) -> Result<bool, Error>;
     async fn set_admin(&mut self, user: UserId, is_admin: bool) -> Result<(), Error>;
     /// Retire existing credentials atomically with an authority change.
     /// The user must be included in the upfront `lock_users` call.
     async fn retire_sessions(&mut self, user: UserId) -> Result<(), Error>;
     async fn remove_member(&mut self, user: UserId) -> Result<(), Error>;
+    /// Revoke all still-pending invitations in this organization for the removed user's email.
+    async fn revoke_pending_invitations(
+        &mut self,
+        user: UserId,
+    ) -> Result<Vec<InvitationId>, Error>;
 }
-/// Membership mutations share authority, audit and commit, not invitation issuance.
+
+/// Unchecked membership transaction entry state. Callers must pass a
+/// non-locking admin pre-check and acquire organization and identity locks
+/// before mutating membership rows.
 ///
 /// ```compile_fail,E0599
 /// use application::memberships::MembershipTransaction;
-/// async fn revoke(tx: &mut dyn MembershipTransaction, invitation: domain::InvitationId) {
+/// async fn mutate_before_locking(tx: &mut dyn MembershipTransaction, user: domain::UserId) {
+///     tx.set_admin(user, true).await.unwrap();
+/// }
+/// ```
+#[async_trait]
+pub trait MembershipTransaction: Send {
+    /// Non-locking pre-check before acquiring organization or identity locks.
+    /// Rejects non-admins and missing/foreign organizations with `Forbidden`.
+    async fn precheck_admin(
+        self: Box<Self>,
+        actor: &Actor,
+        organization: OrganizationId,
+    ) -> Result<
+        Box<
+            dyn PrecheckedAuthority<
+                dyn UsersLockedAdminAuthority<dyn AuthorizedMembershipTransaction>,
+            >,
+        >,
+        Error,
+    >;
+}
+
+/// Authorized membership mutation handle after locks and post-wait admin verification.
+/// Cannot issue or revoke arbitrary invitations, or acquire additional identity locks.
+///
+/// ```compile_fail,E0599
+/// use application::memberships::AuthorizedMembershipTransaction;
+/// async fn revoke(tx: &mut dyn AuthorizedMembershipTransaction, invitation: domain::InvitationId) {
 ///     tx.revoke_invitation(invitation).await.unwrap();
 /// }
 /// ```
-pub trait MembershipTransaction:
-    TenantAuthority + AuthorityMutation + MembershipRepository + TenantTransaction
-{
-}
-impl<T: TenantAuthority + AuthorityMutation + MembershipRepository + TenantTransaction>
-    MembershipTransaction for T
-{
-}
+///
+/// ```compile_fail,E0599
+/// use application::memberships::AuthorizedMembershipTransaction;
+/// async fn relock(tx: Box<dyn AuthorizedMembershipTransaction>, user: domain::UserId) {
+///     tx.lock_users(&[user]).await.unwrap();
+/// }
+/// ```
+pub trait AuthorizedMembershipTransaction: MembershipRepository + TenantTransaction {}
+impl<T: MembershipRepository + TenantTransaction> AuthorizedMembershipTransaction for T {}
 
 #[async_trait]
 pub trait MembershipUnitOfWork: Send + Sync {
@@ -49,8 +86,9 @@ impl Memberships {
     pub fn new(uow: Arc<dyn MembershipUnitOfWork>) -> Self {
         Self { uow }
     }
-    /// Remove a member without removing the last admin. Unlike a role change,
-    /// removal does not retire the user's global sessions.
+    /// Remove a member and revoke their pending invitations in this organization
+    /// without removing the last active admin. Unlike a role change, removal does
+    /// not retire the user's global sessions.
     ///
     /// # Errors
     /// Rejects insufficient authority or last-admin removal; propagates transaction errors.
@@ -60,17 +98,22 @@ impl Memberships {
         org: OrganizationId,
         user: UserId,
     ) -> Result<(), Error> {
-        let mut tx = self.uow.begin_memberships(org).await?;
-        tx.lock_organization().await?;
-        tx.lock_users(&[actor.user_id, user]).await?;
-        if !tx.is_admin(actor, org).await? {
-            return Err(Error::Forbidden);
-        }
+        let prechecked = self
+            .uow
+            .begin_memberships(org)
+            .await?
+            .precheck_admin(actor, org)
+            .await?;
+        let mut tx = authorize_admin_mutation(prechecked, actor, org, &[user]).await?;
         let old = tx.member_is_admin(user).await?;
-        if old && tx.admin_count().await? <= 1 {
+        if old && !tx.has_other_active_admin(user).await? {
             return Err(Error::Conflict);
         }
         tx.remove_member(user).await?;
+        for invitation in tx.revoke_pending_invitations(user).await? {
+            tx.audit(actor, "invitation.revoked", invitation.into_uuid())
+                .await?;
+        }
         tx.audit(actor, "membership.removed", user.into_uuid())
             .await?;
         tx.commit().await
@@ -87,14 +130,15 @@ impl Memberships {
         user: UserId,
         is_admin: bool,
     ) -> Result<(), Error> {
-        let mut tx = self.uow.begin_memberships(org).await?;
-        tx.lock_organization().await?;
-        tx.lock_users(&[actor.user_id, user]).await?;
-        if !tx.is_admin(actor, org).await? {
-            return Err(Error::Forbidden);
-        }
+        let prechecked = self
+            .uow
+            .begin_memberships(org)
+            .await?
+            .precheck_admin(actor, org)
+            .await?;
+        let mut tx = authorize_admin_mutation(prechecked, actor, org, &[user]).await?;
         let old = tx.member_is_admin(user).await?;
-        if old && !is_admin && tx.admin_count().await? <= 1 {
+        if old && !is_admin && !tx.has_other_active_admin(user).await? {
             return Err(Error::Conflict);
         }
         tx.set_admin(user, is_admin).await?;

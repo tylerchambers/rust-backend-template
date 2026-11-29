@@ -11,12 +11,13 @@ import {
 	sessionList,
 } from "../infrastructure/sessions";
 import { useAccountSession } from "./accountSession";
-import { useBackend } from "./backend";
+import { useBackend, useSessionNotifier } from "./backend";
 
 export function useSessionManagement() {
 	const client = useBackend();
+	const sessionNotifier = useSessionNotifier();
 	const cache = useQueryClient();
-	const { recheck } = useAccountSession();
+	const { account, recheck } = useAccountSession();
 	const options = sessionList(client);
 	const sessions = useInfiniteQuery(options);
 	const [draft, setDraft] = useState<SessionChange | null>(null);
@@ -28,11 +29,14 @@ export function useSessionManagement() {
 		onSettled: async () => {
 			// Even a lost response may have rotated or revoked this browser’s session.
 			setDraft(null);
-			await recheck();
-			await cache.invalidateQueries({
-				queryKey: options.queryKey,
-				exact: true,
-			});
+			sessionNotifier.notify();
+			const current = await recheck();
+			if (current && current.id === account.id) {
+				await cache.invalidateQueries({
+					queryKey: options.queryKey,
+					exact: true,
+				});
+			}
 		},
 	});
 	function select(change: SessionChange): void {

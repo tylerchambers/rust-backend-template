@@ -9,8 +9,13 @@ export type BackendClient = Client<paths>;
 export function createBackendClient(
 	baseUrl: string,
 	csrfToken: () => string,
+	fetch?: (request: Request) => Promise<Response>,
 ): BackendClient {
-	const client = createClient<paths>({ baseUrl, credentials: "include" });
+	const client = createClient<paths>({
+		baseUrl,
+		credentials: "include",
+		...(fetch && { fetch }),
+	});
 	client.use({
 		onRequest({ request }) {
 			if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {

@@ -1,104 +1,122 @@
-import { Alert, Button, Group, Stack, Table, Text, Title } from "@mantine/core";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { Plus } from "lucide-react";
+import type { JSX } from "react";
 import { useBackend } from "../application/backend";
-import { roleLabel } from "../domain/workspace";
+import { Button } from "../components/ui/button";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "../components/ui/table";
 import { organizationList } from "../infrastructure/organizations";
 import {
 	isWorkspaceUnavailableToUser,
 	workspaceError,
 } from "../infrastructure/workspaceResponse";
+import {
+	LoadingNotice,
+	LoadMoreButton,
+	QueryErrorAlert,
+} from "./shared/Feedback";
+import { PageHeader } from "./shared/PageHeader";
+import { RoleBadge } from "./shared/StatusBadge";
 
-export function Organizations(): React.JSX.Element {
+export function Organizations(): JSX.Element {
 	const organizations = useInfiniteQuery(organizationList(useBackend()));
 	const rows = organizations.data?.pages.flat();
 	return (
-		<Stack gap="lg">
-			<Group justify="space-between">
-				<Title order={1}>Organizations</Title>
-				<Button
-					ml="auto"
-					renderRoot={(props) => <Link to="/organizations/new" {...props} />}
-				>
-					New organization
-				</Button>
-			</Group>
+		<div className="space-y-6">
+			<PageHeader
+				title="Organizations"
+				actions={
+					<Button asChild>
+						<Link to="/organizations/new">
+							<Plus aria-hidden="true" />
+							New organization
+						</Link>
+					</Button>
+				}
+			/>
 			<section
 				aria-label="Your organizations"
 				aria-busy={organizations.isFetching}
+				className="space-y-4"
 			>
 				{organizations.isPending && (
-					<Text role="status">Loading organizations…</Text>
+					<LoadingNotice text="Loading organizations…" />
 				)}
 				{organizations.isError && (
-					<Alert
-						color="red"
+					<QueryErrorAlert
 						title={
 							organizations.isFetchNextPageError
 								? "Could not load more organizations"
 								: "Could not load organizations"
 						}
-					>
-						<Text size="sm">{workspaceError(organizations.error)}</Text>
-						<Button
-							mt="sm"
-							variant="default"
-							loading={organizations.isFetching}
-							onClick={() => {
-								if (organizations.isFetchNextPageError)
-									void organizations.fetchNextPage();
-								else void organizations.refetch();
-							}}
-						>
-							Retry
-						</Button>
-					</Alert>
+						message={workspaceError(organizations.error)}
+						retrying={organizations.isFetching}
+						onRetry={() => {
+							if (organizations.isFetchNextPageError)
+								void organizations.fetchNextPage();
+							else void organizations.refetch();
+						}}
+					/>
 				)}
 				{rows && !isWorkspaceUnavailableToUser(organizations.error) && (
-					<Stack>
+					<div className="flex flex-col gap-4">
 						<Table aria-label="Active organizations">
-							<Table.Thead>
-								<Table.Tr>
-									<Table.Th scope="col">Organization</Table.Th>
-									<Table.Th scope="col">Your role</Table.Th>
-								</Table.Tr>
-							</Table.Thead>
-							<Table.Tbody>
+							<TableHeader>
+								<TableRow>
+									<TableHead scope="col">Organization</TableHead>
+									<TableHead scope="col" className="w-32">
+										Your role
+									</TableHead>
+								</TableRow>
+							</TableHeader>
+							<TableBody>
 								{rows.length === 0 && (
-									<Table.Tr>
-										<Table.Td colSpan={2}>No organizations yet.</Table.Td>
-									</Table.Tr>
+									<TableRow>
+										<TableCell
+											colSpan={2}
+											className="py-8 text-center text-muted-foreground"
+										>
+											No organizations yet.
+										</TableCell>
+									</TableRow>
 								)}
 								{rows.map((org) => (
-									<Table.Tr key={org.id}>
-										<Table.Td>
+									<TableRow key={org.id}>
+										<TableCell className="font-medium">
 											<Link
 												to="/organizations/$organizationId"
 												params={{ organizationId: org.id }}
+												className="rounded-sm text-primary underline-offset-4 hover:underline"
 											>
 												{org.name}
 											</Link>
-										</Table.Td>
-										<Table.Td>{roleLabel(org.isAdmin)}</Table.Td>
-									</Table.Tr>
+										</TableCell>
+										<TableCell>
+											<RoleBadge isAdmin={org.isAdmin} />
+										</TableCell>
+									</TableRow>
 								))}
-							</Table.Tbody>
+							</TableBody>
 						</Table>
 						{organizations.hasNextPage &&
 							!organizations.isFetchNextPageError && (
-								<Button
-									variant="default"
-									className="fit-action"
-									disabled={organizations.isFetching}
+								<LoadMoreButton
+									label="Load more organizations"
 									loading={organizations.isFetchingNextPage}
+									disabled={organizations.isFetching}
 									onClick={() => void organizations.fetchNextPage()}
-								>
-									Load more organizations
-								</Button>
+								/>
 							)}
-					</Stack>
+					</div>
 				)}
 			</section>
-		</Stack>
+		</div>
 	);
 }

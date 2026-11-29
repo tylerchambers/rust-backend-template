@@ -127,5 +127,21 @@ async fn every_tenant_table_hides_other_tenants_and_discovery_is_read_only_local
         .await
         .unwrap();
     assert_eq!(n, 0, "discovery context leaked from transaction");
+    for forbidden in [
+        "DELETE FROM users WHERE id=$1",
+        "UPDATE audit_events SET action='tampered' WHERE id=$1",
+        "DELETE FROM audit_events WHERE id=$1",
+        "SELECT count(*) FROM identity_audit",
+        "SELECT count(*) FROM _sqlx_migrations",
+    ] {
+        let mut query = sqlx::query(forbidden);
+        if forbidden.contains("$1") {
+            query = query.bind(user);
+        }
+        assert!(
+            query.execute(&mut *c).await.is_err(),
+            "runtime role must not execute: {forbidden}"
+        );
+    }
     sqlx::query("RESET ROLE").execute(&mut *c).await.unwrap();
 }

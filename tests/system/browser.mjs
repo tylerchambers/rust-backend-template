@@ -157,7 +157,8 @@ try {
 	assert.equal(created.status(), 201);
 	const { id: org } = await created.json();
 	const organizationCrumb = (tab) =>
-		tab.getByRole("navigation", { name: "Breadcrumb" })
+		tab
+			.getByRole("navigation", { name: "Breadcrumb" })
 			.locator(`a[href$="/organizations/${org}"]`);
 	await page.waitForURL(`${origin}/#/`);
 	await table.getByRole("row", { name: /Browser tenant Admin/i }).waitFor();
@@ -308,13 +309,13 @@ try {
 	await workspaceTab.getByRole("link", { name: "New organization" }).click();
 	await workspaceTab.getByLabel("Organization name").fill("Admin's draft");
 	const invitationText = await mailText(invitee, "Organization invitation");
-	const invitationLink =
-		/https?:\/\/[^\s]+\/v1\/invitations\/confirmation#[^\s]+/.exec(
-			invitationText,
-		)?.[0];
+	const invitationLink = /https?:\/\/[^\s]+\/accept-invitation#[^\s]+/.exec(
+		invitationText,
+	)?.[0];
 	assert.ok(invitationLink);
 	const inviteUrl = new URL(invitationLink);
 	assert.equal(inviteUrl.origin, origin);
+	assert.equal(inviteUrl.pathname, "/accept-invitation");
 	const invitationToken = inviteUrl.hash.split(":").at(-1);
 	assert.equal(
 		(
@@ -331,8 +332,13 @@ try {
 	});
 	await page.goto(`${inviteUrl.origin}${inviteUrl.pathname}#first:first:first`);
 	await page.waitForFunction(() => location.hash === "");
+	await page
+		.getByText("Open the full invitation link from your email.")
+		.waitFor();
 	await openReplacement(page, inviteUrl.hash);
-	assert.equal(await page.locator("#result").textContent(), "");
+	await page
+		.getByRole("button", { name: "Accept invitation", exact: true })
+		.waitFor();
 	await otherTab.goto("/v1/auth/confirmation");
 	assert.equal(
 		(await post("/v1/auth/request", { email: invitee })).status,
@@ -349,8 +355,7 @@ try {
 		.click();
 	await otherTab.getByText(invitee, { exact: true }).waitFor();
 	assert.equal(new URL(otherTab.url()).pathname, "/");
-	// A still-open workspace must discard the previous account's data and forms on focus.
-	await workspaceTab.evaluate(() => window.dispatchEvent(new Event("focus")));
+	// A still-open workspace must discard the previous account's data and forms.
 	await workspaceTab.getByText(invitee, { exact: true }).waitFor();
 	assert.equal(
 		await workspaceTab.getByLabel("Organization name").inputValue(),
@@ -370,10 +375,18 @@ try {
 		.getByRole("button", { name: "Accept invitation", exact: true })
 		.click();
 	assert.equal((await accepted).status(), 204);
-	await page.getByText("Accepted", { exact: true }).waitFor();
+	await page.getByText("Invitation accepted.", { exact: true }).waitFor();
+	assert.equal(
+		await page
+			.getByRole("button", { name: "Accept invitation", exact: true })
+			.count(),
+		0,
+	);
 	assert.equal(acceptRequests, 1);
-	await openReplacement(page, "another:invitation:link");
-	assert.equal(await page.locator("#result").textContent(), "");
+	await page
+		.getByRole("link", { name: "Open organization", exact: true })
+		.click();
+	await page.waitForURL(`${origin}/#/organizations/${org}`);
 	const memberships = await (
 		await page.request.get("/v1/organizations")
 	).json();
@@ -382,7 +395,6 @@ try {
 			(membership) => membership.id === org && membership.is_admin === false,
 		),
 	);
-	await page.goto(`/#/organizations/${org}`);
 	await projectsTable.getByRole("link", renamed).click();
 	await page.waitForURL(
 		`${origin}/#/organizations/${org}/projects/${projectId}`,
@@ -414,8 +426,10 @@ try {
 		0,
 	);
 	await page.goto(`/#/organizations/${org}/invitations/new`);
-	await page.getByRole("navigation", { name: "Breadcrumb" })
-		.getByRole("link", { name: "Settings" }).waitFor();
+	await page
+		.getByRole("navigation", { name: "Breadcrumb" })
+		.getByRole("link", { name: "Settings" })
+		.waitFor();
 	assert.equal(await page.getByLabel("Recipient email").count(), 0);
 	await checkTenantAccess({
 		adminContext,
@@ -479,6 +493,11 @@ try {
 			.count(),
 		0,
 	);
+	await sessions.getByText("Current session", { exact: true }).waitFor();
+	assert.equal(
+		await sessions.getByRole("button", { name: "Load more sessions" }).count(),
+		0,
+	);
 	await sessions.getByRole("button", { name: /^Revoke session / }).waitFor();
 	await sessions
 		.getByRole("button", { name: "Rotate current session" })
@@ -492,6 +511,7 @@ try {
 	await profile.click();
 	await menu.getByRole("menuitem", { name: "Log out" }).click();
 	await adminPage.getByLabel("Email address").waitFor();
+	assert.equal(new URL(adminPage.url()).hash, "#/");
 	assert.equal(await profile.count(), 0);
 	assert.equal(await adminPage.getByText("Renamed project").count(), 0);
 	console.log(

@@ -19,6 +19,7 @@ use utoipa::OpenApi;
         authentication::get_me,
         organizations::create_org,
         organizations::list_organizations,
+        organizations::get_organization,
         audit_events::list_audit_events,
         memberships::list_members,
         memberships::list_member_directory,
@@ -35,8 +36,7 @@ use utoipa::OpenApi;
         sessions::sessions,
         sessions::rotate,
         sessions::revoke_all,
-        sessions::revoke_session,
-        invitations::invitation_confirmation
+        sessions::revoke_session
     ),
     modifiers(&ContractSecurity),
     components(schemas(

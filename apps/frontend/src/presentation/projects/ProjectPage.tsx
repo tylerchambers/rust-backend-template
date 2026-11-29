@@ -1,19 +1,25 @@
-import {
-	ActionIcon,
-	Alert,
-	Button,
-	Group,
-	Stack,
-	Text,
-	Title,
-} from "@mantine/core";
-import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { ArrowLeft, Pencil } from "lucide-react";
+import { type JSX, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useBackend } from "../../application/backend";
-import { organizationList } from "../../infrastructure/organizations";
+import { Button } from "../../components/ui/button";
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from "../../components/ui/card";
+import { organizationDetail } from "../../infrastructure/organizations";
 import { type Project, projectDetail } from "../../infrastructure/projects";
-import { workspaceError } from "../../infrastructure/workspaceResponse";
+import {
+	isWorkspaceUnavailableToUser,
+	workspaceError,
+} from "../../infrastructure/workspaceResponse";
+import { LoadingNotice, QueryErrorAlert } from "../shared/Feedback";
+import { ProjectStatusBadge } from "../shared/StatusBadge";
 import { WorkspaceBreadcrumbs } from "../WorkspaceBreadcrumbs";
 import { RenameProject } from "./RenameProject";
 
@@ -23,43 +29,58 @@ const uuid = z.uuid();
 function ProjectDetails({
 	organizationId,
 	projectId,
-}: ProjectParams): React.JSX.Element {
+}: ProjectParams): JSX.Element {
 	const backend = useBackend();
 	const project = useQuery(projectDetail(backend, organizationId, projectId));
-	const organizations = useQueryClient().getQueryData(organizationList(backend).queryKey);
-	const org = organizations?.pages.flat().find((row) => row.id === organizationId);
+	const organization = useQuery(organizationDetail(backend, organizationId));
+	const unavailable = isWorkspaceUnavailableToUser(project.error);
+	const org =
+		unavailable || isWorkspaceUnavailableToUser(organization.error)
+			? undefined
+			: organization.data;
+
 	return (
-		<Stack gap="lg">
+		<div className="space-y-6">
 			<WorkspaceBreadcrumbs
-				current={project.data?.name ?? "Project"}
+				current={unavailable ? "Project" : (project.data?.name ?? "Project")}
 				organizationId={organizationId}
 				organizationName={org?.name}
 			/>
 			<ProjectContent project={project} />
-		</Stack>
+		</div>
 	);
 }
 
-function ProjectContent({ project }: { project: UseQueryResult<Project> }): React.JSX.Element {
+function ProjectContent({
+	project,
+}: {
+	project: UseQueryResult<Project>;
+}): JSX.Element {
 	const [editing, setEditing] = useState(false);
-	if (project.isPending) return <Text role="status">Loading project…</Text>;
+	const renameButtonRef = useRef<HTMLButtonElement | null>(null);
+	const wasEditing = useRef(false);
+
+	useEffect(() => {
+		if (wasEditing.current && !editing) {
+			renameButtonRef.current?.focus({ preventScroll: true });
+		}
+		wasEditing.current = editing;
+	}, [editing]);
+
+	if (project.isPending) return <LoadingNotice text="Loading project…" />;
 	if (project.isError) {
 		return (
-			<Alert title="Could not load project" color="red">
-				<Text>{workspaceError(project.error)}</Text>
-				<Button
-					variant="default"
-					mt="sm"
-					loading={project.isFetching}
-					onClick={() => void project.refetch()}
-				>
-					Retry
-				</Button>
-			</Alert>
+			<QueryErrorAlert
+				title="Could not load project"
+				message={workspaceError(project.error)}
+				retrying={project.isFetching}
+				onRetry={() => void project.refetch()}
+			/>
 		);
 	}
+
 	return (
-		<Stack align="start">
+		<div className="space-y-4">
 			{editing ? (
 				<RenameProject
 					project={project.data}
@@ -67,51 +88,77 @@ function ProjectContent({ project }: { project: UseQueryResult<Project> }): Reac
 					onSaved={() => setEditing(false)}
 				/>
 			) : (
-				<Group gap="xs" wrap="nowrap" maw="100%">
-					<Title order={1}>{project.data.name}</Title>
-					<ActionIcon
-						variant="subtle"
-						color="gray"
+				<div className="flex flex-wrap items-center gap-2">
+					<h1 className="text-2xl font-semibold tracking-tight text-foreground">
+						{project.data.name}
+					</h1>
+					<Button
+						ref={renameButtonRef}
+						variant="ghost"
+						size="icon-sm"
+						className="text-muted-foreground hover:text-foreground"
 						aria-label="Rename project"
 						title="Rename project"
 						onClick={() => setEditing(true)}
 					>
-						<svg
-							aria-hidden="true"
-							width="18"
-							height="18"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth="1.75"
-							strokeLinejoin="round"
-						>
-							<path d="m4 20 4.5-1 12-12a2.5 2.5 0 0 0-3.5-3.5l-12 12L4 20Z M15 5.5 18.5 9" />
-						</svg>
-					</ActionIcon>
-				</Group>
+						<Pencil className="size-4" aria-hidden="true" />
+					</Button>
+				</div>
 			)}
-			<Text>
-				{project.data.archived ? "Archived" : "Active"} · Version{" "}
-				{project.data.version}
-			</Text>
-		</Stack>
+			<div className="flex flex-wrap items-center gap-2.5 text-sm text-muted-foreground">
+				<ProjectStatusBadge archived={project.data.archived} />
+				<span aria-hidden="true" className="text-border">
+					·
+				</span>
+				<span className="font-mono text-xs tabular-nums">
+					Version {project.data.version}
+				</span>
+			</div>
+		</div>
 	);
 }
 
 export function ProjectPage({
 	organizationId,
 	projectId,
-}: ProjectParams): React.JSX.Element {
+}: ProjectParams): JSX.Element {
 	const org = uuid.safeParse(organizationId.toLowerCase());
 	const id = uuid.safeParse(projectId.toLowerCase());
 	if (org.success && id.success) {
-		return <ProjectDetails key={`${org.data}:${id.data}`} organizationId={org.data} projectId={id.data} />;
+		return (
+			<ProjectDetails
+				key={`${org.data}:${id.data}`}
+				organizationId={org.data}
+				projectId={id.data}
+			/>
+		);
 	}
 	return (
-		<Stack gap="lg">
-			<WorkspaceBreadcrumbs current="Invalid project link" organizationId={org.data} />
-			<Title order={1}>Invalid project link</Title>
-		</Stack>
+		<div className="space-y-6">
+			<WorkspaceBreadcrumbs
+				current="Invalid project link"
+				organizationId={org.data}
+			/>
+			<Card className="max-w-md">
+				<CardHeader>
+					<CardTitle>
+						<h1 className="text-xl font-semibold tracking-tight">
+							Invalid project link
+						</h1>
+					</CardTitle>
+					<CardDescription>
+						The project identifier in this link is not valid.
+					</CardDescription>
+				</CardHeader>
+				<CardContent>
+					<Button asChild variant="outline">
+						<Link to="/">
+							<ArrowLeft aria-hidden="true" />
+							Back to organizations
+						</Link>
+					</Button>
+				</CardContent>
+			</Card>
+		</div>
 	);
 }

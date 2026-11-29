@@ -13,13 +13,52 @@ pub struct MemberSummary {
     pub is_admin: bool,
 }
 
+/// Account-scoped discovery transaction before actor validation; carries no
+/// tenant context, mutation, or audit capability.
+///
+/// ```compile_fail,E0599
+/// use application::organizations::DiscoveryTransaction;
+/// async fn mutate(tx: &mut dyn DiscoveryTransaction, org: domain::OrganizationId) {
+///     tx.insert_organization(org, "Bad").await.unwrap();
+/// }
+/// ```
+///
+/// ```compile_fail,E0599
+/// use application::organizations::DiscoveryTransaction;
+/// async fn list_before_validation(tx: &mut dyn DiscoveryTransaction) {
+///     tx.list_organizations(None).await.unwrap();
+/// }
+/// ```
 #[async_trait]
-pub trait OrganizationRepository: Send {
+pub trait DiscoveryTransaction: Send {
+    /// Lock and verify the caller's live session, enabling SELECT-only
+    /// self-discovery for that actor within this transaction.
+    async fn authorize_discovery(
+        self: Box<Self>,
+        actor: &Actor,
+    ) -> Result<Box<dyn AuthorizedDiscoveryTransaction>, Error>;
+}
+
+/// Account-scoped discovery transaction after locked live-session validation.
+///
+/// ```compile_fail,E0599
+/// use application::organizations::AuthorizedDiscoveryTransaction;
+/// async fn audit(tx: &mut dyn AuthorizedDiscoveryTransaction, actor: &application::Actor) {
+///     tx.audit(actor, "organization.created", uuid::Uuid::nil()).await.unwrap();
+/// }
+/// ```
+#[async_trait]
+pub trait AuthorizedDiscoveryTransaction: Send {
     async fn list_organizations(
         &mut self,
-        actor: &Actor,
         after: Option<OrganizationId>,
     ) -> Result<Vec<OrganizationSummary>, Error>;
+    async fn commit(self: Box<Self>) -> Result<(), Error>;
+}
+
+#[async_trait]
+pub trait OrganizationRepository: Send {
+    async fn load_organization(&mut self) -> Result<String, Error>;
     async fn list_members(&mut self, after: Option<UserId>) -> Result<Vec<MemberSummary>, Error>;
     async fn validate_actor(&mut self, actor: &Actor) -> Result<(), Error>;
     async fn insert_organization(&mut self, id: OrganizationId, name: &str) -> Result<(), Error>;
@@ -30,7 +69,14 @@ pub trait OrganizationRepository: Send {
     ) -> Result<(), Error>;
 }
 
-/// Organization creation and discovery share the same atomic transaction boundary.
+/// Tenant-scoped organization creation and member reads share one transaction boundary.
+///
+/// ```compile_fail,E0599
+/// use application::organizations::OrganizationTransaction;
+/// async fn discover(tx: &mut dyn OrganizationTransaction) {
+///     tx.list_organizations(None).await.unwrap();
+/// }
+/// ```
 pub trait OrganizationTransaction:
     TenantAuthority + OrganizationRepository + TenantTransaction
 {
@@ -43,9 +89,9 @@ impl<T: TenantAuthority + OrganizationRepository + TenantTransaction> Organizati
 /// Begins organization creation or discovery without project or membership administration.
 #[async_trait]
 pub trait OrganizationUnitOfWork: Send + Sync {
-    /// Begin account-scoped discovery with no selected tenant. The repository
-    /// enables SELECT-only self-discovery after locked live-session validation.
-    async fn begin_discovery(&self) -> Result<Box<dyn OrganizationTransaction>, Error>;
+    /// Begin account-scoped discovery with no selected tenant. The returned
+    /// handle must validate a live session before enabling SELECT-only visibility.
+    async fn begin_discovery(&self) -> Result<Box<dyn DiscoveryTransaction>, Error>;
 
     async fn begin_organization(
         &self,
@@ -67,13 +113,34 @@ impl Organizations {
         actor: &Actor,
         after: Option<OrganizationId>,
     ) -> Result<Vec<OrganizationSummary>, Error> {
-        // No tenant is selected for account-scoped discovery. The adapter enables
-        // only self-membership SELECT visibility after validating the session.
-        let mut tx = self.uow.begin_discovery().await?;
-        tx.validate_actor(actor).await?;
-        let rows = tx.list_organizations(actor, after).await?;
+        let mut tx = self
+            .uow
+            .begin_discovery()
+            .await?
+            .authorize_discovery(actor)
+            .await?;
+        let rows = tx.list_organizations(after).await?;
         tx.commit().await?;
         Ok(rows)
+    }
+    /// Load one organization summary after checking current tenant membership.
+    ///
+    /// # Errors
+    /// Propagates invalid session, non-membership, and transaction errors.
+    pub async fn get(
+        &self,
+        actor: &Actor,
+        org: OrganizationId,
+    ) -> Result<OrganizationSummary, Error> {
+        let mut tx = self.uow.begin_organization(org).await?;
+        let is_admin = tx.is_admin(actor, org).await?;
+        let name = tx.load_organization().await?;
+        tx.commit().await?;
+        Ok(OrganizationSummary {
+            id: org,
+            name,
+            is_admin,
+        })
     }
     /// List one member page after checking current tenant membership.
     ///

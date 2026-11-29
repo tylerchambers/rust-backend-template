@@ -1,15 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useBackend } from "../../application/backend";
 import { workspaceName } from "../../domain/workspace";
 import {
 	type Project,
+	projectConflictDetail,
 	projectDetail,
+	projectDetailKey,
 	projectList,
 	renameProject,
 } from "../../infrastructure/projects";
 import {
 	isVersionConflict,
+	isWorkspaceUnavailableToUser,
 	workspaceError,
 } from "../../infrastructure/workspaceResponse";
 
@@ -40,19 +43,49 @@ export function useProjectRename(
 	const cache = useQueryClient();
 	// List refetches must not replace the version against which this draft was made.
 	const [base, setBase] = useState(project);
-	const [name, setName] = useState(project.name);
+	const [name, setDraftName] = useState(project.name);
 	const parsed = workspaceName.safeParse(name);
 	const rename = useMutation({
 		mutationFn: (newName: string) => renameProject(client, base, newName),
+		networkMode: "always",
+		retry: false,
 		onSuccess: updateCache,
 	});
 	const hasConflict = isVersionConflict(rename.error);
 	const latest = useQuery({
-		...projectDetail(client, project.organizationId, project.id),
+		...projectConflictDetail(
+			client,
+			project.organizationId,
+			project.id,
+			base.version,
+		),
 		enabled: hasConflict,
-		staleTime: 0,
 	});
+	useEffect(() => {
+		if (
+			hasConflict &&
+			latest.isError &&
+			isWorkspaceUnavailableToUser(latest.error)
+		) {
+			void cache.invalidateQueries({
+				queryKey: projectDetailKey(project.organizationId, project.id),
+				exact: true,
+			});
+		}
+	}, [
+		cache,
+		hasConflict,
+		latest.error,
+		latest.isError,
+		project.id,
+		project.organizationId,
+	]);
 	const canSave = !hasConflict && parsed.success && name !== base.name;
+
+	function setName(next: string): void {
+		setDraftName(next);
+		if (!hasConflict && rename.isError) rename.reset();
+	}
 
 	function updateCache(updated: Project): void {
 		cache.setQueryData(

@@ -153,5 +153,6 @@ integration: _build
     bun test sdk/tests
     export PLAYWRIGHT_BROWSERS_PATH="$PWD/.local/playwright"
     bun sdk/node_modules/playwright/cli.js install --only-shell chromium
+    bun tests/system/frontend.mjs
     bun tests/system/browser.mjs
     bun tests/system/observability.mjs "$scratch/server.log" "$scratch/worker.log"

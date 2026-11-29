@@ -1,6 +1,6 @@
 use super::Database;
 use application::Actor;
-use application::authentication::{CurrentAccount, IdentityRepository};
+use application::authentication::{CurrentAccount, IdentityRepository, SessionSummary};
 use async_trait::async_trait;
 use domain::{Error, SessionId};
 use sha2::{Digest, Sha256};
@@ -143,16 +143,16 @@ impl IdentityRepository for Database {
     }
     async fn list_sessions(
         &self,
-        actor: &Actor,
+        token: &str,
         after: Option<SessionId>,
-    ) -> Result<Vec<SessionId>, Error> {
-        self.session_list_sessions(actor, after).await
+    ) -> Result<Vec<SessionSummary>, Error> {
+        self.session_list_sessions(token, after).await
     }
-    async fn rotate(&self, actor: &Actor, old: &str, new: &str) -> Result<(), Error> {
-        self.session_rotate(actor, old, new).await
+    async fn rotate(&self, old: &str, new: &str) -> Result<Actor, Error> {
+        self.session_rotate(old, new).await
     }
-    async fn revoke_session(&self, actor: &Actor, session: SessionId) -> Result<(), Error> {
-        self.session_revoke_session(actor, session).await
+    async fn revoke_session(&self, token: &str, session: SessionId) -> Result<bool, Error> {
+        self.session_revoke_session(token, session).await
     }
     async fn revoke_all(&self, token: &str) -> Result<(), Error> {
         self.session_revoke_all(token).await
@@ -161,6 +161,8 @@ impl IdentityRepository for Database {
 
 impl Database {
     /// Global credential garbage collection only; each deletion is retry-safe.
+    /// Deleting long-expired or long-revoked sessions cascades to
+    /// `session_revocation_handles` while preserving `identity_audit`.
     pub(crate) async fn cleanup_identity_records(&self) -> Result<(), Error> {
         sqlx::query("DELETE FROM magic_links WHERE expires_at<clock_timestamp()-interval '1 day'")
             .execute(&self.pool)
@@ -168,6 +170,16 @@ impl Database {
             .map_err(storage)?;
         sqlx::query(
             "DELETE FROM auth_limits WHERE window_start<clock_timestamp()-interval '1 day'",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(storage)?;
+        sqlx::query(
+            r"
+            DELETE FROM sessions
+            WHERE expires_at < clock_timestamp() - interval '1 day'
+               OR revoked_at < clock_timestamp() - interval '1 day'
+            ",
         )
         .execute(&self.pool)
         .await

@@ -36,7 +36,7 @@ export function memberList(
 			if (isAdmin) {
 				const result = await client.GET(
 					"/v1/organizations/{organization}/member-directory",
-					{ params, signal, cache: "no-store" },
+					{ params, signal, cache: "no-store", redirect: "error" },
 				);
 				return directory
 					.parse(workspaceBody(result))
@@ -52,6 +52,7 @@ export function memberList(
 					params,
 					signal,
 					cache: "no-store",
+					redirect: "error",
 				},
 			);
 			return roster

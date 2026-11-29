@@ -17,6 +17,26 @@ fn single_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let value = values.next()?.to_str().ok()?;
     values.next().is_none().then_some(value)
 }
+
+fn source_address(request: &Request, state: &State) -> Result<String, Error> {
+    let peer = request
+        .extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .ok_or(Error::Unavailable)?
+        .ip();
+    if state
+        .trusted_proxies
+        .iter()
+        .any(|proxy| proxy.contains(peer))
+    {
+        let client: std::net::IpAddr = single_header(request.headers(), "x-client-ip")
+            .and_then(|value| value.parse().ok())
+            .ok_or(Error::Unavailable)?;
+        Ok(client.to_string())
+    } else {
+        Ok(peer.to_string())
+    }
+}
 pub(super) async fn security(
     Extract(state): Extract<State>,
     request: Request,
@@ -47,12 +67,9 @@ pub(super) async fn security(
         && request.method() == axum::http::Method::POST
         && matches!(route.as_str(), "/v1/auth/request" | "/v1/auth/confirm")
     {
-        match request
-            .extensions()
-            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-        {
-            Some(peer) => state.auth.admit_source(&peer.ip().to_string()).await,
-            None => Err(Error::Unavailable),
+        match source_address(&request, &state) {
+            Ok(source) => state.auth.admit_source(&source).await,
+            Err(error) => Err(error),
         }
     } else {
         Ok(())

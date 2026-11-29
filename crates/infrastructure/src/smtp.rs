@@ -100,7 +100,15 @@ impl application::invitations::InvitationMailer for SmtpMailer {
         id: domain::InvitationId,
         token: &str,
     ) -> Result<(), Error> {
-        self.send_message(email,"Organization invitation",format!("Sign in as this email address, then confirm the invitation.\n{}/v1/invitations/confirmation#{}:{}:{}",self.origin,org,id,token)).await
+        self.send_message(
+            email,
+            "Organization invitation",
+            format!(
+                "Sign in as this email address, then confirm the invitation.\n{}/accept-invitation#{}:{}:{}",
+                self.origin, org, id, token
+            ),
+        )
+        .await
     }
 }
 #[async_trait]

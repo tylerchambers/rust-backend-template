@@ -5,6 +5,9 @@ import {
 	AuthenticationError,
 	authenticationMessage,
 } from "../src/infrastructure/authentication";
+import { parseCsrfCookie } from "../src/infrastructure/browser";
+import { createWorkspaceServices } from "../src/infrastructure/workspaceClient";
+import { workspaceError } from "../src/infrastructure/workspaceResponse";
 
 const origin = "https://workspace.example";
 const cookie = "a".repeat(64);
@@ -166,5 +169,119 @@ test("sign-out uses the backend; a server failure is not a confirmed sign-out", 
 	);
 	await expect(unavailable.signOut()).rejects.toBeInstanceOf(
 		AuthenticationError,
+	);
+});
+
+test("CSRF cookie parsing tolerates whitespace and rejects duplicate csrf cookies", () => {
+	expect(parseCsrfCookie(`other=1;csrf=${cookie}; another=2`)).toBe(cookie);
+	expect(parseCsrfCookie(`csrf=${cookie}; csrf=${"b".repeat(64)}`)).toBe("");
+	expect(parseCsrfCookie("other=1")).toBe("");
+});
+
+test("sign-in confirmation reports rate limits distinctly", async () => {
+	const auth = adapter(() =>
+		Response.json({ code: "rate_limited" }, { status: 429 }),
+	);
+	await expect(auth.confirmLink("a".repeat(64))).rejects.toThrow(
+		"Too many requests",
+	);
+});
+
+test("concurrent CSRF bootstraps share one confirmation request and survive a single caller abort", async () => {
+	let token = "";
+	let confirmationRequests = 0;
+	const gate = Promise.withResolvers<Response>();
+	const auth = adapter(
+		async (request) => {
+			if (new URL(request.url).pathname === "/v1/auth/confirmation") {
+				confirmationRequests += 1;
+				return await gate.promise;
+			}
+			return new Response(null, { status: 204 });
+		},
+		() => token,
+	);
+	const firstAbort = new AbortController();
+	const secondAbort = new AbortController();
+	const first = auth.prepareWrite(firstAbort.signal);
+	const second = auth.prepareWrite(secondAbort.signal);
+	firstAbort.abort(new DOMException("Cancelled", "AbortError"));
+	await expect(first).rejects.toMatchObject({ name: "AbortError" });
+	token = cookie;
+	gate.resolve(new Response("<!doctype html>"));
+	expect(await second).toEqual({ Origin: origin, "x-csrf-token": cookie });
+	expect(confirmationRequests).toBe(1);
+});
+
+test("workspace client bootstraps missing CSRF on mutating writes and ignores /v1/auth/confirm 401s", async () => {
+	let token = "";
+	const paths: string[] = [];
+	let unauthenticatedCalls = 0;
+	const services = createWorkspaceServices({
+		baseUrl: origin,
+		readCsrf: () => token,
+		fetch: async (request) => {
+			const path = new URL(request.url).pathname;
+			paths.push(`${request.method} ${path}`);
+			if (path === "/v1/auth/confirmation") {
+				token = cookie;
+				return new Response("<!doctype html>");
+			}
+			if (request.method === "POST" && path === "/v1/organizations") {
+				expect(request.headers.get("x-csrf-token")).toBe(cookie);
+				return Response.json({ id: account.user_id }, { status: 201 });
+			}
+			if (path === "/v1/auth/confirm") {
+				return Response.json({ code: "unauthenticated" }, { status: 401 });
+			}
+			return Response.json({ code: "unauthenticated" }, { status: 401 });
+		},
+		onUnauthenticated: () => {
+			unauthenticatedCalls += 1;
+		},
+	});
+
+	const created = await services.client.POST("/v1/organizations", {
+		params: { header: { Origin: origin, "x-csrf-token": "" } },
+		body: { name: "Bootstrapped" },
+	});
+	expect(created.response.status).toBe(201);
+	expect(paths).toEqual([
+		"GET /v1/auth/confirmation",
+		"POST /v1/organizations",
+	]);
+
+	await expect(
+		services.authentication.confirmLink("0".repeat(64)),
+	).rejects.toBeInstanceOf(AuthenticationError);
+	expect(unauthenticatedCalls).toBe(0);
+
+	await services.client.GET("/v1/organizations");
+	expect(unauthenticatedCalls).toBe(1);
+});
+
+test("blocked cookies during workspace writes fail before sending the write with a clear message", async () => {
+	const methods: string[] = [];
+	const services = createWorkspaceServices({
+		baseUrl: origin,
+		readCsrf: () => "",
+		fetch: async (request) => {
+			methods.push(request.method);
+			return new Response("<!doctype html>");
+		},
+		onUnauthenticated: () => {},
+	});
+	let failure: unknown;
+	try {
+		await services.client.POST("/v1/organizations", {
+			params: { header: { Origin: origin, "x-csrf-token": "" } },
+			body: { name: "Blocked" },
+		});
+	} catch (error) {
+		failure = error;
+	}
+	expect(methods).toEqual(["GET"]);
+	expect(workspaceError(failure)).toBe(
+		"Allow cookies for this site to continue.",
 	);
 });

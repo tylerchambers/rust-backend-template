@@ -5,14 +5,17 @@
 
 use application::{
     Actor,
-    authority::{AuthorityMutation, TenantAuthority},
-    memberships::{MembershipRepository, MembershipTransaction, MembershipUnitOfWork, Memberships},
+    authority::{OrganizationLockedAuthority, PrecheckedAuthority, UsersLockedAdminAuthority},
+    memberships::{
+        AuthorizedMembershipTransaction, MembershipRepository, MembershipTransaction,
+        MembershipUnitOfWork, Memberships,
+    },
     transaction::TenantTransaction,
 };
 use async_trait::async_trait;
-use domain::{Error, OrganizationId, UserId};
+use domain::{Error, InvitationId, OrganizationId, UserId};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
 };
 use uuid::Uuid;
@@ -20,6 +23,8 @@ use uuid::Uuid;
 #[derive(Clone, Default, Debug, PartialEq)]
 struct State {
     members: BTreeMap<UserId, bool>,
+    disabled: BTreeSet<UserId>,
+    pending_invitations: BTreeMap<UserId, Vec<InvitationId>>,
     retired: Vec<UserId>,
     events: Vec<(String, Uuid)>,
 }
@@ -27,10 +32,30 @@ struct State {
 #[derive(Clone, Default)]
 struct Memory(Arc<Mutex<State>>);
 
-struct Work {
+struct UncheckedWork {
     memory: Memory,
     state: State,
-    organization_locked: bool,
+}
+
+struct PrecheckedWork {
+    memory: Memory,
+    state: State,
+}
+
+struct OrgLockedWork {
+    memory: Memory,
+    state: State,
+}
+
+struct UsersLockedWork {
+    memory: Memory,
+    state: State,
+    users: Vec<UserId>,
+}
+
+struct AuthorizedWork {
+    memory: Memory,
+    state: State,
     users: Vec<UserId>,
 }
 
@@ -40,42 +65,110 @@ impl MembershipUnitOfWork for Memory {
         &self,
         _: OrganizationId,
     ) -> Result<Box<dyn MembershipTransaction>, Error> {
-        Ok(Box::new(Work {
+        Ok(Box::new(UncheckedWork {
             memory: self.clone(),
             state: self.0.lock().unwrap().clone(),
-            organization_locked: false,
-            users: vec![],
         }))
     }
 }
 
 #[async_trait]
-impl AuthorityMutation for Work {
-    async fn lock_organization(&mut self) -> Result<(), Error> {
-        self.organization_locked = true;
-        Ok(())
-    }
-    async fn lock_users(&mut self, users: &[UserId]) -> Result<(), Error> {
-        assert!(self.organization_locked);
-        self.users.extend_from_slice(users);
-        Ok(())
+impl MembershipTransaction for UncheckedWork {
+    async fn precheck_admin(
+        self: Box<Self>,
+        actor: &Actor,
+        _: OrganizationId,
+    ) -> Result<
+        Box<
+            dyn PrecheckedAuthority<
+                dyn UsersLockedAdminAuthority<dyn AuthorizedMembershipTransaction>,
+            >,
+        >,
+        Error,
+    > {
+        if self.state.disabled.contains(&actor.user_id)
+            || !self
+                .state
+                .members
+                .get(&actor.user_id)
+                .copied()
+                .unwrap_or(false)
+        {
+            return Err(Error::Forbidden);
+        }
+        Ok(Box::new(PrecheckedWork {
+            memory: self.memory,
+            state: self.state,
+        }))
     }
 }
 
 #[async_trait]
-impl TenantAuthority for Work {
-    async fn is_admin(&mut self, actor: &Actor, _: OrganizationId) -> Result<bool, Error> {
+impl PrecheckedAuthority<dyn UsersLockedAdminAuthority<dyn AuthorizedMembershipTransaction>>
+    for PrecheckedWork
+{
+    async fn lock_organization(
+        self: Box<Self>,
+    ) -> Result<
+        Box<
+            dyn OrganizationLockedAuthority<
+                dyn UsersLockedAdminAuthority<dyn AuthorizedMembershipTransaction>,
+            >,
+        >,
+        Error,
+    > {
+        Ok(Box::new(OrgLockedWork {
+            memory: self.memory,
+            state: self.state,
+        }))
+    }
+}
+
+#[async_trait]
+impl OrganizationLockedAuthority<dyn UsersLockedAdminAuthority<dyn AuthorizedMembershipTransaction>>
+    for OrgLockedWork
+{
+    async fn lock_users(
+        self: Box<Self>,
+        users: &[UserId],
+    ) -> Result<Box<dyn UsersLockedAdminAuthority<dyn AuthorizedMembershipTransaction>>, Error>
+    {
+        Ok(Box::new(UsersLockedWork {
+            memory: self.memory,
+            state: self.state,
+            users: users.to_vec(),
+        }))
+    }
+}
+
+#[async_trait]
+impl UsersLockedAdminAuthority<dyn AuthorizedMembershipTransaction> for UsersLockedWork {
+    async fn authorize_admin(
+        self: Box<Self>,
+        actor: &Actor,
+        _: OrganizationId,
+    ) -> Result<Box<dyn AuthorizedMembershipTransaction>, Error> {
         assert!(self.users.contains(&actor.user_id));
-        self.state
-            .members
-            .get(&actor.user_id)
-            .copied()
-            .ok_or(Error::Forbidden)
+        if self.state.disabled.contains(&actor.user_id)
+            || !self
+                .state
+                .members
+                .get(&actor.user_id)
+                .copied()
+                .unwrap_or(false)
+        {
+            return Err(Error::Forbidden);
+        }
+        Ok(Box::new(AuthorizedWork {
+            memory: self.memory,
+            state: self.state,
+            users: self.users,
+        }))
     }
 }
 
 #[async_trait]
-impl MembershipRepository for Work {
+impl MembershipRepository for AuthorizedWork {
     async fn member_is_admin(&mut self, user: UserId) -> Result<bool, Error> {
         assert!(self.users.contains(&user));
         self.state
@@ -84,14 +177,10 @@ impl MembershipRepository for Work {
             .copied()
             .ok_or(Error::NotFound)
     }
-    async fn admin_count(&mut self) -> Result<i64, Error> {
-        assert!(self.organization_locked);
-        Ok(self
-            .state
-            .members
-            .values()
-            .map(|admin| i64::from(*admin))
-            .sum())
+    async fn has_other_active_admin(&mut self, excluded: UserId) -> Result<bool, Error> {
+        Ok(self.state.members.iter().any(|(&user, &is_admin)| {
+            user != excluded && is_admin && !self.state.disabled.contains(&user)
+        }))
     }
     async fn set_admin(&mut self, user: UserId, is_admin: bool) -> Result<(), Error> {
         *self.state.members.get_mut(&user).ok_or(Error::NotFound)? = is_admin;
@@ -105,10 +194,20 @@ impl MembershipRepository for Work {
         self.state.members.remove(&user).ok_or(Error::NotFound)?;
         Ok(())
     }
+    async fn revoke_pending_invitations(
+        &mut self,
+        user: UserId,
+    ) -> Result<Vec<InvitationId>, Error> {
+        Ok(self
+            .state
+            .pending_invitations
+            .remove(&user)
+            .unwrap_or_default())
+    }
 }
 
 #[async_trait]
-impl TenantTransaction for Work {
+impl TenantTransaction for AuthorizedWork {
     async fn audit(&mut self, _: &Actor, action: &str, subject: Uuid) -> Result<(), Error> {
         self.state.events.push((action.into(), subject));
         Ok(())
@@ -199,6 +298,66 @@ async fn real_admin_changes_retire_sessions_but_no_ops_and_removal_do_not() {
             ("membership.role_changed".into(), member.user_id.into_uuid()),
             ("membership.role_changed".into(), member.user_id.into_uuid()),
             ("membership.removed".into(), admin.user_id.into_uuid()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn removal_revokes_pending_invitations_and_disabled_admins_do_not_satisfy_last_admin() {
+    let memory = Memory::default();
+    let service = Memberships::new(Arc::new(memory.clone()));
+    let org = Uuid::now_v7().into();
+    let active_admin = actor();
+    let disabled_admin = actor();
+    let member = actor();
+    let pending_invite: InvitationId = Uuid::now_v7().into();
+    *memory.0.lock().unwrap() = State {
+        members: BTreeMap::from([
+            (active_admin.user_id, true),
+            (disabled_admin.user_id, true),
+            (member.user_id, false),
+        ]),
+        disabled: BTreeSet::from([disabled_admin.user_id]),
+        pending_invitations: BTreeMap::from([(member.user_id, vec![pending_invite])]),
+        ..State::default()
+    };
+
+    assert_eq!(
+        service
+            .change_role(&active_admin, org, active_admin.user_id, false)
+            .await,
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        service
+            .remove(&active_admin, org, active_admin.user_id)
+            .await,
+        Err(Error::Conflict)
+    );
+    service
+        .remove(&active_admin, org, disabled_admin.user_id)
+        .await
+        .unwrap();
+    service
+        .remove(&active_admin, org, member.user_id)
+        .await
+        .unwrap();
+
+    let state = memory.0.lock().unwrap();
+    assert_eq!(
+        state.members,
+        BTreeMap::from([(active_admin.user_id, true)])
+    );
+    assert!(state.pending_invitations.is_empty());
+    assert_eq!(
+        state.events,
+        [
+            (
+                "membership.removed".into(),
+                disabled_admin.user_id.into_uuid()
+            ),
+            ("invitation.revoked".into(), pending_invite.into_uuid()),
+            ("membership.removed".into(), member.user_id.into_uuid()),
         ]
     );
 }

@@ -1,70 +1,107 @@
-import { Alert, Button, Group, Stack, TextInput, Title } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { type JSX, useId, useState } from "react";
 import { useBackend } from "../application/backend";
+import { Button } from "../components/ui/button";
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from "../components/ui/card";
+import { Input } from "../components/ui/input";
 import { workspaceName } from "../domain/workspace";
 import {
 	createOrganization,
 	organizationListKey,
 } from "../infrastructure/organizations";
 import { workspaceError } from "../infrastructure/workspaceResponse";
+import { QueryErrorAlert, Spinner } from "./shared/Feedback";
+import { FormField } from "./shared/FormField";
 
-export function CreateOrganization(): React.JSX.Element {
+export function CreateOrganization(): JSX.Element {
 	const client = useBackend();
 	const cache = useQueryClient();
 	const navigate = useNavigate();
+	const nameId = useId();
 	const [name, setName] = useState("");
 	const parsed = workspaceName.safeParse(name);
+	const nameError =
+		name && !parsed.success ? parsed.error.issues[0]?.message : undefined;
 	const create = useMutation({
 		mutationFn: (newName: string) => createOrganization(client, newName),
+		networkMode: "always",
+		retry: false,
 		onSuccess: () => cache.invalidateQueries({ queryKey: organizationListKey }),
 	});
+
 	return (
-		<form
-			className="entry-form"
-			onSubmit={(event) => {
-				event.preventDefault();
-				if (parsed.success && !create.isPending) {
-					create.mutate(parsed.data, {
-						onSuccess: () => void navigate({ to: "/", replace: true }),
-					});
-				}
-			}}
-		>
-			<Stack>
-				<Title order={1}>New organization</Title>
-				<TextInput
-					label="Organization name"
-					required
-					value={name}
-					disabled={create.isPending}
-					error={
-						name && !parsed.success
-							? parsed.error.issues[0]?.message
-							: undefined
-					}
-					onChange={(event) => {
-						setName(event.currentTarget.value);
-						create.reset();
+		<Card className="max-w-lg">
+			<CardHeader>
+				<CardTitle>
+					<h1 className="text-xl font-semibold tracking-tight">
+						New organization
+					</h1>
+				</CardTitle>
+				<CardDescription>
+					Create a workspace to organize projects and manage team access.
+				</CardDescription>
+			</CardHeader>
+			<CardContent>
+				<form
+					className="space-y-4"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (parsed.success && !create.isPending) {
+							create.mutate(parsed.data, {
+								onSuccess: () => void navigate({ to: "/", replace: true }),
+							});
+						}
 					}}
-				/>
-				{create.isError && (
-					<Alert color="red" title="Organization not created">
-						{workspaceError(create.error)}
-					</Alert>
-				)}
-				<Group>
-					<Button
-						type="submit"
-						loading={create.isPending}
-						disabled={!parsed.success}
+				>
+					<FormField
+						id={nameId}
+						label="Organization name"
+						required
+						error={nameError}
 					>
-						Create organization
-					</Button>
-					{!create.isPending && <Link to="/">Cancel</Link>}
-				</Group>
-			</Stack>
-		</form>
+						<Input
+							id={nameId}
+							type="text"
+							required
+							value={name}
+							disabled={create.isPending}
+							aria-invalid={Boolean(nameError) || undefined}
+							aria-describedby={nameError ? `${nameId}-error` : undefined}
+							onChange={(event) => {
+								setName(event.currentTarget.value);
+								create.reset();
+							}}
+						/>
+					</FormField>
+					{create.isError && (
+						<QueryErrorAlert
+							title="Organization not created"
+							message={workspaceError(create.error)}
+						/>
+					)}
+					<div className="flex flex-wrap items-center gap-2 pt-1">
+						<Button
+							type="submit"
+							disabled={!parsed.success || create.isPending}
+						>
+							{create.isPending && <Spinner />}
+							Create organization
+						</Button>
+						{!create.isPending && (
+							<Button asChild variant="outline">
+								<Link to="/">Cancel</Link>
+							</Button>
+						)}
+					</div>
+				</form>
+			</CardContent>
+		</Card>
 	);
 }

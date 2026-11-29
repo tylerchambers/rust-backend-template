@@ -1,6 +1,7 @@
 use super::{Database, authentication::token_hash};
 use application::Actor;
-use application::authentication::CurrentAccount;
+use application::authentication::{CurrentAccount, SessionSummary};
+use chrono::{DateTime, Utc};
 use domain::{Error, SessionId};
 use uuid::Uuid;
 fn storage(error: sqlx::Error) -> Error {
@@ -92,12 +93,21 @@ impl Database {
     }
     pub(super) async fn session_list_sessions(
         &self,
-        actor: &Actor,
+        token: &str,
         after: Option<SessionId>,
-    ) -> Result<Vec<SessionId>, Error> {
-        sqlx::query_scalar::<_, Uuid>(
+    ) -> Result<Vec<SessionSummary>, Error> {
+        if token.len() != 64 {
+            return Err(Error::Unauthenticated);
+        }
+        let hash = token_hash(token);
+        let mut tx = riverqueue::database::begin_postgres(&self.pool)
+            .await
+            .map_err(storage)?;
+        let (user_id, caller_id) = lock_live_caller_user(&mut tx, &hash).await?;
+        touch_live_session(&mut tx, user_id, caller_id, &hash).await?;
+        let rows = sqlx::query_as::<_, (Uuid, DateTime<Utc>, DateTime<Utc>, DateTime<Utc>)>(
             r"
-            SELECT id
+            SELECT id, created_at, last_seen_at, expires_at
             FROM sessions
             WHERE user_id=$1
             AND revoked_at IS NULL
@@ -108,37 +118,53 @@ impl Database {
             LIMIT 50
             ",
         )
-        .bind(actor.user_id.into_uuid())
+        .bind(user_id)
         .bind(after.map(SessionId::into_uuid))
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await
-        .map(|rows| rows.into_iter().map(SessionId::from).collect())
-        .map_err(storage)
+        .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(id, created_at, last_seen_at, expires_at)| SessionSummary {
+                    id: SessionId::from(id),
+                    is_current: id == caller_id,
+                    created_at,
+                    last_seen_at,
+                    expires_at,
+                },
+            )
+            .collect())
     }
-    pub(super) async fn session_rotate(
-        &self,
-        actor: &Actor,
-        old: &str,
-        new: &str,
-    ) -> Result<(), Error> {
+    pub(super) async fn session_rotate(&self, old: &str, new: &str) -> Result<Actor, Error> {
+        if old.len() != 64 {
+            return Err(Error::Unauthenticated);
+        }
+        let old_hash = token_hash(old);
         let mut tx = riverqueue::database::begin_postgres(&self.pool)
             .await
             .map_err(storage)?;
+        let (user_id, session_id) = lock_live_caller_user(&mut tx, &old_hash).await?;
         let n = sqlx::query(
             r"
-            UPDATE sessions
-            SET token_hash=$1
-            WHERE id=$2
-            AND user_id=$3
-            AND token_hash=$4
-            AND revoked_at IS NULL
-            AND expires_at>clock_timestamp()
+            UPDATE sessions s
+            SET token_hash=$1, last_seen_at=clock_timestamp()
+            FROM users u
+            WHERE s.id=$2
+            AND s.user_id=$3
+            AND u.id=s.user_id
+            AND NOT u.disabled
+            AND s.token_hash=$4
+            AND s.revoked_at IS NULL
+            AND s.expires_at>clock_timestamp()
+            AND s.last_seen_at>clock_timestamp()-interval '30 minutes'
             ",
         )
         .bind(token_hash(new))
-        .bind(actor.session_id.into_uuid())
-        .bind(actor.user_id.into_uuid())
-        .bind(token_hash(old))
+        .bind(session_id)
+        .bind(user_id)
+        .bind(&old_hash)
         .execute(&mut *tx)
         .await
         .map_err(storage)?
@@ -147,47 +173,67 @@ impl Database {
             return Err(Error::Unauthenticated);
         }
         sqlx::query("INSERT INTO session_revocation_handles(token_hash,session_id) VALUES($1,$2)")
-            .bind(token_hash(old))
-            .bind(actor.session_id.into_uuid())
+            .bind(&old_hash)
+            .bind(session_id)
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
-        tx.commit().await.map_err(storage)
+        tx.commit().await.map_err(storage)?;
+        Ok(Actor {
+            correlation_id: Uuid::now_v7(),
+            user_id: user_id.into(),
+            session_id: session_id.into(),
+        })
     }
     pub(super) async fn session_revoke_session(
         &self,
-        actor: &Actor,
+        token: &str,
         session: SessionId,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
+        if token.len() != 64 {
+            return Err(Error::Unauthenticated);
+        }
+        let hash = token_hash(token);
+        let target = session.into_uuid();
+        let mut tx = riverqueue::database::begin_postgres(&self.pool)
+            .await
+            .map_err(storage)?;
+        let (user_id, caller_id) = lock_live_caller_user(&mut tx, &hash).await?;
+        // Lock involved sessions in deterministic UUID order to prevent cross-session deadlocks.
+        sqlx::query(
+            r"
+            SELECT id
+            FROM sessions
+            WHERE user_id=$1 AND id=ANY($2)
+            ORDER BY id
+            FOR NO KEY UPDATE
+            ",
+        )
+        .bind(user_id)
+        .bind(vec![caller_id, target])
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(storage)?;
+        touch_live_session(&mut tx, user_id, caller_id, &hash).await?;
         let changed = sqlx::query(
             r"
             UPDATE sessions
             SET revoked_at=COALESCE(revoked_at,clock_timestamp())
             WHERE id=$1
             AND user_id=$2
-            AND EXISTS(SELECT 1
-            FROM sessions caller
-            JOIN users u ON u.id=caller.user_id
-            WHERE caller.id=$3
-            AND caller.user_id=$2
-            AND caller.revoked_at IS NULL
-            AND caller.expires_at>clock_timestamp()
-            AND caller.last_seen_at>clock_timestamp()-interval '30 minutes'
-            AND NOT u.disabled)
             ",
         )
-        .bind(session.into_uuid())
-        .bind(actor.user_id.into_uuid())
-        .bind(actor.session_id.into_uuid())
-        .execute(&self.pool)
+        .bind(target)
+        .bind(user_id)
+        .execute(&mut *tx)
         .await
         .map_err(storage)?
         .rows_affected();
-        if changed == 1 {
-            Ok(())
-        } else {
-            Err(Error::NotFound)
+        if changed != 1 {
+            return Err(Error::NotFound);
         }
+        tx.commit().await.map_err(storage)?;
+        Ok(caller_id == target)
     }
     pub(super) async fn session_revoke_all(&self, token: &str) -> Result<(), Error> {
         if token.len() != 64 {
@@ -244,6 +290,68 @@ impl Database {
             return Err(Error::Unauthenticated);
         }
         tx.commit().await.map_err(storage)
+    }
+}
+
+/// Lock the caller's identity `FOR SHARE` before touching any session rows,
+/// preserving the global `users -> sessions` lock order and serializing with
+/// concurrent disablement, role retirement, and account-wide revocation.
+async fn lock_live_caller_user(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    hash: &[u8],
+) -> Result<(Uuid, Uuid), Error> {
+    sqlx::query_as(
+        r"
+        SELECT u.id, s.id
+        FROM users u
+        JOIN sessions s ON s.user_id=u.id
+        WHERE s.token_hash=$1
+        AND s.revoked_at IS NULL
+        AND NOT u.disabled
+        FOR SHARE OF u
+        ",
+    )
+    .bind(hash)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?
+    .ok_or(Error::Unauthenticated)
+}
+
+/// Re-validate database-time expiry, idle window, token hash, and enabled user
+/// status in a fresh statement after all lock waits, refreshing `last_seen_at`.
+async fn touch_live_session(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: Uuid,
+    session_id: Uuid,
+    hash: &[u8],
+) -> Result<(), Error> {
+    let n = sqlx::query(
+        r"
+        UPDATE sessions s
+        SET last_seen_at=clock_timestamp()
+        FROM users u
+        WHERE s.id=$1
+        AND s.user_id=$2
+        AND u.id=s.user_id
+        AND NOT u.disabled
+        AND s.token_hash=$3
+        AND s.revoked_at IS NULL
+        AND s.expires_at>clock_timestamp()
+        AND s.last_seen_at>clock_timestamp()-interval '30 minutes'
+        ",
+    )
+    .bind(session_id)
+    .bind(user_id)
+    .bind(hash)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?
+    .rows_affected();
+    if n == 1 {
+        Ok(())
+    } else {
+        Err(Error::Unauthenticated)
     }
 }
 

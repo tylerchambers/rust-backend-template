@@ -17,4 +17,4 @@ mod state;
 pub use error::ErrorBody;
 pub use openapi::{Contract, openapi};
 pub use router::router;
-pub use state::State;
+pub use state::{State, TrustedProxy};

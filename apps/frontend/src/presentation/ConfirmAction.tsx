@@ -1,7 +1,18 @@
-import { Alert, Button, Group, Modal, Stack, Text } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { type JSX, useEffect, useRef, useState } from "react";
+import { useSessionVerifying } from "../application/accountSession";
+import { Button } from "../components/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "../components/ui/dialog";
 import { workspaceError } from "../infrastructure/workspaceResponse";
+import { cn } from "../lib/utils";
+import { QueryErrorAlert, Spinner } from "./shared/Feedback";
 
 type Props = {
 	destructive?: boolean;
@@ -13,69 +24,130 @@ type Props = {
 };
 
 export function ConfirmAction({
-	destructive,
+	destructive = false,
 	label,
 	description,
 	submit,
 	onSuccess,
 	onCancel,
-}: Props): React.JSX.Element {
-	const descriptionId = useId();
+}: Props): JSX.Element {
+	const verifying = useSessionVerifying();
+	const submitting = useRef(false);
+	const cancelRef = useRef<HTMLButtonElement | null>(null);
+	const wasVerifying = useRef(verifying);
 	const [opener] = useState(() => document.activeElement);
-	// The dialog unmounts on close rather than toggling `opened`.
+
+	useEffect(() => {
+		if (wasVerifying.current && !verifying) {
+			cancelRef.current?.focus({ preventScroll: true });
+		}
+		wasVerifying.current = verifying;
+	}, [verifying]);
+
 	useEffect(
 		() => () => {
-			if (
-				opener instanceof HTMLElement &&
-				opener.isConnected &&
-				document.activeElement === document.body
-			) {
-				opener.focus({ preventScroll: true });
-			}
+			queueMicrotask(() => {
+				if (
+					opener instanceof HTMLElement &&
+					opener.isConnected &&
+					!opener.matches(":disabled") &&
+					(document.activeElement === document.body ||
+						document.activeElement === null)
+				) {
+					opener.focus({ preventScroll: true });
+				}
+			});
 		},
 		[opener],
 	);
+
 	const confirm = useMutation({
 		mutationFn: submit,
 		networkMode: "always",
 		retry: false,
 		onSuccess,
+		onSettled: () => {
+			submitting.current = false;
+		},
 	});
+
+	function handleConfirm(): void {
+		if (submitting.current || confirm.isPending || verifying) return;
+		submitting.current = true;
+		confirm.mutate();
+	}
+
+	function handleDismiss(): void {
+		if (!confirm.isPending && !verifying) {
+			onCancel();
+		}
+	}
+
 	return (
-		<Modal
-			opened
-			onClose={onCancel}
-			title={label}
-			withCloseButton={false}
-			aria-describedby={descriptionId}
-			closeOnEscape={!confirm.isPending}
-			closeOnClickOutside={!confirm.isPending}
+		<Dialog
+			open
+			modal={!verifying}
+			onOpenChange={(open) => {
+				if (!open) handleDismiss();
+			}}
 		>
-			<Stack gap="sm" style={{ overflowWrap: "anywhere" }}>
-				<Text id={descriptionId}>{description}</Text>
+			<DialogContent
+				overlayClassName={verifying ? "hidden" : undefined}
+				className={cn(verifying && "hidden")}
+				onOpenAutoFocus={(event) => {
+					event.preventDefault();
+					if (!verifying) {
+						cancelRef.current?.focus({ preventScroll: true });
+					}
+				}}
+				onCloseAutoFocus={(event) => {
+					event.preventDefault();
+				}}
+				onEscapeKeyDown={(event) => {
+					if (confirm.isPending || verifying) {
+						event.preventDefault();
+					}
+				}}
+				onPointerDownOutside={(event) => {
+					if (confirm.isPending || verifying) {
+						event.preventDefault();
+					}
+				}}
+				onInteractOutside={(event) => {
+					if (confirm.isPending || verifying) {
+						event.preventDefault();
+					}
+				}}
+			>
+				<DialogHeader>
+					<DialogTitle>{label}</DialogTitle>
+					<DialogDescription>{description}</DialogDescription>
+				</DialogHeader>
 				{confirm.isError && (
-					<Alert color="red" title="Action failed">
-						{workspaceError(confirm.error)}
-					</Alert>
+					<QueryErrorAlert
+						title="Action failed"
+						message={workspaceError(confirm.error)}
+					/>
 				)}
-				<Group gap="sm">
+				<DialogFooter>
 					<Button
-						variant="default"
-						data-autofocus
-						disabled={confirm.isPending}
-						onClick={onCancel}
+						ref={cancelRef}
+						variant="outline"
+						disabled={confirm.isPending || verifying}
+						onClick={handleDismiss}
 					>
 						Cancel
 					</Button>
 					<Button
-						{...(destructive && { color: "red" })}
-						loading={confirm.isPending}
-						onClick={() => confirm.mutate()}
+						variant={destructive ? "destructive" : "default"}
+						disabled={confirm.isPending || verifying}
+						onClick={handleConfirm}
 					>
+						{confirm.isPending && <Spinner />}
 						{label}
 					</Button>
-				</Group>
-			</Stack>
-		</Modal>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
 	);
 }

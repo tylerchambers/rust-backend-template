@@ -2,8 +2,14 @@ import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { createBackendClient } from "rust-backend-template-sdk";
 import { z } from "zod";
-import { canRevokeInvitation, reviewInvitation } from "../src/domain/team";
 import {
+	canRevokeInvitation,
+	parseInvitationFragment,
+	reviewInvitation,
+} from "../src/domain/team";
+import { AuthenticationError } from "../src/infrastructure/authentication";
+import {
+	acceptInvitation,
 	createInvitation,
 	invitationList,
 	revokeInvitation,
@@ -119,4 +125,55 @@ test("create sends the recipient and admin flag; revoke is a protected bodyless 
 			body: null,
 		},
 	]);
+});
+
+test("invitation fragment parsing requires valid UUIDs and a non-blank token", () => {
+	const token = "f".repeat(64);
+	expect(
+		parseInvitationFragment(
+			`${org.toUpperCase()}:${row.id.toUpperCase()}:${token}`,
+		),
+	).toEqual({
+		organizationId: org,
+		invitationId: row.id,
+		token,
+	});
+	for (const bad of [
+		"",
+		"not-enough:parts",
+		`not-a-uuid:${row.id}:${token}`,
+		`${org}:not-a-uuid:${token}`,
+		`${org}:${row.id}:`,
+		`${org}:${row.id}:has space`,
+		`${org}:${row.id}:${token}:extra`,
+	]) {
+		expect(parseInvitationFragment(bad)).toBeNull();
+	}
+});
+
+test("acceptInvitation sends the token and maps 401, 403, 429, and server errors distinctly", async () => {
+	const token = "c".repeat(64);
+	const link = { organizationId: org, invitationId: row.id, token };
+	const accepted = serve(async (request) => {
+		expect(request.method).toBe("POST");
+		expect(request.redirect).toBe("error");
+		expect(new URL(request.url).pathname).toBe(
+			`/v1/organizations/${org}/invitations/${row.id}/accept`,
+		);
+		expect(await request.json()).toEqual({ token });
+		return new Response(null, { status: 204 });
+	});
+	await acceptInvitation(accepted, link, header);
+
+	for (const [status, expected] of [
+		[401, "Sign in with the invited email address"],
+		[403, "invalid, expired, revoked, or belongs to a different email address"],
+		[429, "Too many requests"],
+		[503, "could not be accepted"],
+	] as const) {
+		const failing = serve(() => new Response("private", { status }));
+		const result = acceptInvitation(failing, link, header);
+		await expect(result).rejects.toBeInstanceOf(AuthenticationError);
+		await expect(result).rejects.toThrow(expected);
+	}
 });

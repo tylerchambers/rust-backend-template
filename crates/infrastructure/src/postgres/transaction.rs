@@ -10,6 +10,18 @@ pub(crate) struct TenantWork {
     pub(crate) organization: Uuid,
     pub(crate) db: Database,
 }
+
+/// Account-scoped discovery transaction with no tenant selected.
+pub(crate) struct DiscoveryWork {
+    pub(crate) tx: Transaction<'static, Postgres>,
+}
+
+/// Account-scoped discovery transaction after locked live-session validation
+/// and `app.discovery_user_id` activation.
+pub(crate) struct AuthorizedDiscoveryWork {
+    pub(crate) tx: Transaction<'static, Postgres>,
+    pub(crate) user_id: domain::UserId,
+}
 fn storage(error: sqlx::Error) -> Error {
     errors::unavailable(error, "projects")
 }
@@ -29,15 +41,11 @@ impl Database {
         })
     }
 
-    async fn discovery_work(&self) -> Result<TenantWork, Error> {
+    async fn discovery_work(&self) -> Result<DiscoveryWork, Error> {
         let tx = riverqueue::database::begin_postgres(&self.pool)
             .await
             .map_err(storage)?;
-        Ok(TenantWork {
-            tx,
-            organization: Uuid::nil(),
-            db: self.clone(),
-        })
+        Ok(DiscoveryWork { tx })
     }
     /// Begin a cancellation-safe transaction with transaction-local tenant context.
     /// The caller must validate actor authority before performing tenant work.
@@ -80,7 +88,7 @@ impl application::projects::ProjectUnitOfWork for Database {
 impl application::organizations::OrganizationUnitOfWork for Database {
     async fn begin_discovery(
         &self,
-    ) -> Result<Box<dyn application::organizations::OrganizationTransaction>, Error> {
+    ) -> Result<Box<dyn application::organizations::DiscoveryTransaction>, Error> {
         Ok(Box::new(self.discovery_work().await?))
     }
 

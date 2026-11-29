@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AuthenticationError } from "./authentication";
 
 class WorkspaceHttpError extends Error {
 	constructor(readonly status: number) {
@@ -14,6 +15,10 @@ export function workspaceBody(result: {
 	return result.data;
 }
 
+export function isForbidden(error: unknown): boolean {
+	return error instanceof WorkspaceHttpError && error.status === 403;
+}
+
 export function isVersionConflict(error: unknown): boolean {
 	return error instanceof WorkspaceHttpError && error.status === 409;
 }
@@ -26,6 +31,9 @@ export function isWorkspaceUnavailableToUser(error: unknown): boolean {
 }
 
 export function workspaceError(error: unknown): string {
+	if (error instanceof AuthenticationError) {
+		return error.message;
+	}
 	if (error instanceof WorkspaceHttpError) {
 		switch (error.status) {
 			case 400:
@@ -34,7 +42,7 @@ export function workspaceError(error: unknown): string {
 			case 401:
 				return "Your session has expired. Sign in again to continue.";
 			case 403:
-				return "You don’t have permission to do that in this organization.";
+				return "You don’t have permission to perform this action.";
 			case 404:
 				return "This item no longer exists or is not available to you.";
 			case 409:

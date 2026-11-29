@@ -1,5 +1,5 @@
 {
 	"extends": "./tsconfig.json",
 	"compilerOptions": { "types": ["bun", "react", "react-dom"] },
-	"include": ["tests"]
+	"include": ["tests", "build.ts"]
 }

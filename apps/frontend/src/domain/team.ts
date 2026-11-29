@@ -48,6 +48,31 @@ const invitationEmail = z
 	}, "Use an unquoted email address without empty parts.")
 	.transform((email) => email.toLowerCase());
 
+export type InvitationLink = {
+	organizationId: string;
+	invitationId: string;
+	token: string;
+};
+
+const uuidSchema = z.uuid();
+
+export function parseInvitationFragment(
+	fragment: string,
+): InvitationLink | null {
+	const parts = fragment.split(":");
+	if (parts.length !== 3) return null;
+	const [rawOrg, rawId, token] = parts;
+	if (!rawOrg || !rawId || !token || /\s/.test(token)) return null;
+	const org = uuidSchema.safeParse(rawOrg.toLowerCase());
+	const id = uuidSchema.safeParse(rawId.toLowerCase());
+	if (!org.success || !id.success) return null;
+	return {
+		organizationId: org.data,
+		invitationId: id.data,
+		token,
+	};
+}
+
 export function reviewInvitation(
 	email: string,
 	isAdmin: boolean,

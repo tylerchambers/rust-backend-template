@@ -20,8 +20,4 @@ CREATE TABLE auth_limits (
  attempts integer NOT NULL CHECK(attempts>0)
 );
 GRANT SELECT,INSERT,UPDATE,DELETE ON magic_links,sessions,auth_limits TO template_app;
--- River owns its schema. Runtime can enqueue but cannot run DDL.
-GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO template_app;
-GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO template_app;
-REVOKE UPDATE,DELETE ON audit_events FROM template_app;
 REVOKE ALL ON _sqlx_migrations FROM template_app;

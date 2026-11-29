@@ -1,4 +1,3 @@
-import { Stack, Title } from "@mantine/core";
 import {
 	createHashHistory,
 	createRootRoute,
@@ -8,21 +7,47 @@ import {
 	Outlet,
 	type Router,
 } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
 import type { JSX } from "react";
+import { Button } from "../components/ui/button";
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from "../components/ui/card";
 import { CreateOrganization } from "../presentation/CreateOrganization";
 import { Organizations } from "../presentation/Organizations";
 import { OrganizationWorkspace } from "../presentation/OrganizationWorkspace";
 import { ProjectPage } from "../presentation/projects/ProjectPage";
 import { SessionGate } from "../presentation/SessionGate";
 import { Sessions } from "../presentation/Sessions";
+import { PageHeader } from "../presentation/shared/PageHeader";
 import { WorkspaceBreadcrumbs } from "../presentation/WorkspaceBreadcrumbs";
 
 function NotFound(): JSX.Element {
 	return (
-		<Stack align="flex-start">
-			<Title order={1}>Page not found</Title>
-			<Link to="/">Back to organizations</Link>
-		</Stack>
+		<Card className="max-w-md">
+			<CardHeader>
+				<CardTitle>
+					<h1 className="text-xl font-semibold tracking-tight">
+						Page not found
+					</h1>
+				</CardTitle>
+				<CardDescription>
+					The workspace route you requested does not exist.
+				</CardDescription>
+			</CardHeader>
+			<CardContent>
+				<Button asChild variant="outline">
+					<Link to="/">
+						<ArrowLeft aria-hidden="true" />
+						Back to organizations
+					</Link>
+				</Button>
+			</CardContent>
+		</Card>
 	);
 }
 
@@ -34,6 +59,7 @@ const rootRoute = createRootRoute({
 	),
 	notFoundComponent: NotFound,
 });
+
 const home = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/",
@@ -44,10 +70,14 @@ const accountSettings = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/account/settings",
 	component: () => (
-		<Stack gap="lg">
-			<Title order={1}>Account settings</Title>
+		<div className="space-y-6">
+			<WorkspaceBreadcrumbs current="Account settings" />
+			<PageHeader
+				title="Account settings"
+				description="Manage active browser sessions for your account."
+			/>
 			<Sessions />
-		</Stack>
+		</div>
 	),
 });
 
@@ -55,10 +85,10 @@ const newOrganization = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/organizations/new",
 	component: () => (
-		<Stack gap="lg">
+		<div className="space-y-6">
 			<WorkspaceBreadcrumbs current="New organization" />
 			<CreateOrganization />
-		</Stack>
+		</div>
 	),
 });
 
@@ -75,6 +105,7 @@ const organization = createRoute({
 		);
 	},
 });
+
 const organizationSettings = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/organizations/$organizationId/settings",

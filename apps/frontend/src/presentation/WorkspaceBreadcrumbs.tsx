@@ -1,4 +1,14 @@
 import { Link } from "@tanstack/react-router";
+import { Layers } from "lucide-react";
+import type { JSX } from "react";
+import {
+	Breadcrumb,
+	BreadcrumbItem,
+	BreadcrumbLink,
+	BreadcrumbList,
+	BreadcrumbPage,
+	BreadcrumbSeparator,
+} from "../components/ui/breadcrumb";
 
 export function WorkspaceBreadcrumbs({
 	current,
@@ -10,34 +20,57 @@ export function WorkspaceBreadcrumbs({
 	organizationId?: string | undefined;
 	organizationName?: string | undefined;
 	viaSettings?: boolean;
-}): React.JSX.Element {
+}): JSX.Element {
 	return (
-		<nav aria-label="Breadcrumb" className="workspace-trail">
-			<ol>
-				<li>
-					<Link to="/" activeOptions={{ exact: true }}>
-						<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
-							<path d="m8 2 6 3-6 3-6-3 6-3Zm-6 6 6 3 6-3M2 11l6 3 6-3" />
-						</svg>
-						Organizations
-					</Link>
-				</li>
-				{organizationId && (
-					<li>
-						<Link to="/organizations/$organizationId" params={{ organizationId }} activeOptions={{ exact: true }}>
-							{organizationName}
+		<Breadcrumb>
+			<BreadcrumbList>
+				<BreadcrumbItem>
+					<BreadcrumbLink asChild>
+						<Link to="/" activeOptions={{ exact: true }}>
+							<Layers
+								className="size-3.5 shrink-0 text-primary"
+								aria-hidden="true"
+							/>
+							<span>Organizations</span>
 						</Link>
-					</li>
+					</BreadcrumbLink>
+				</BreadcrumbItem>
+				{organizationId && (
+					<>
+						<BreadcrumbSeparator />
+						<BreadcrumbItem>
+							<BreadcrumbLink asChild>
+								<Link
+									to="/organizations/$organizationId"
+									params={{ organizationId }}
+									activeOptions={{ exact: true }}
+								>
+									{organizationName}
+								</Link>
+							</BreadcrumbLink>
+						</BreadcrumbItem>
+					</>
 				)}
 				{organizationId && viaSettings && (
-					<li>
-						<Link to="/organizations/$organizationId/settings" params={{ organizationId }}>
-							Settings
-						</Link>
-					</li>
+					<>
+						<BreadcrumbSeparator />
+						<BreadcrumbItem>
+							<BreadcrumbLink asChild>
+								<Link
+									to="/organizations/$organizationId/settings"
+									params={{ organizationId }}
+								>
+									Settings
+								</Link>
+							</BreadcrumbLink>
+						</BreadcrumbItem>
+					</>
 				)}
-				<li><span aria-current="page">{current}</span></li>
-			</ol>
-		</nav>
+				<BreadcrumbSeparator />
+				<BreadcrumbItem>
+					<BreadcrumbPage>{current}</BreadcrumbPage>
+				</BreadcrumbItem>
+			</BreadcrumbList>
+		</Breadcrumb>
 	);
 }

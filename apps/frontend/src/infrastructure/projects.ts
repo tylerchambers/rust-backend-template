@@ -28,13 +28,29 @@ function scopedProject(organizationId: string, projectId?: string) {
 	);
 }
 
+export function projectListKey(organizationId: string) {
+	return ["workspace", "projects", organizationId] as const;
+}
+
+export function organizationProjectDetailPrefix(organizationId: string) {
+	return ["workspace", "project", organizationId] as const;
+}
+
+export function projectDetailKey(organizationId: string, projectId: string) {
+	return [
+		...organizationProjectDetailPrefix(organizationId),
+		projectId,
+	] as const;
+}
+
 export function projectList(client: BackendClient, organizationId: string) {
 	const pageSchema = z
 		.array(scopedProject(organizationId))
 		.max(workspacePageSize);
 	return infiniteQueryOptions({
-		queryKey: ["workspace", "projects", organizationId] as const,
+		queryKey: projectListKey(organizationId),
 		initialPageParam: "",
+		gcTime: 0,
 		queryFn: async ({ pageParam, signal }) =>
 			pageSchema.parse(
 				workspaceBody(
@@ -44,6 +60,8 @@ export function projectList(client: BackendClient, organizationId: string) {
 							query: pageParam ? { after: pageParam } : {},
 						},
 						signal,
+						cache: "no-store",
+						redirect: "error",
 					}),
 				),
 			),
@@ -57,22 +75,50 @@ export function projectDetail(
 	projectId: string,
 ) {
 	return queryOptions({
-		queryKey: ["workspace", "project", organizationId, projectId] as const,
+		queryKey: projectDetailKey(organizationId, projectId),
+		gcTime: 0,
 		queryFn: async ({ signal }) =>
-			scopedProject(organizationId, projectId).parse(
-				workspaceBody(
-					await client.GET(
-						"/v1/organizations/{organization}/projects/{project}",
-						{
-							params: {
-								path: { organization: organizationId, project: projectId },
-							},
-							signal,
-						},
-					),
-				),
-			),
+			fetchProjectDetail(client, organizationId, projectId, signal),
 	});
+}
+
+export function projectConflictDetail(
+	client: BackendClient,
+	organizationId: string,
+	projectId: string,
+	conflictVersion: number,
+) {
+	return queryOptions({
+		queryKey: [
+			...projectDetailKey(organizationId, projectId),
+			"conflict",
+			conflictVersion,
+		] as const,
+		gcTime: 0,
+		staleTime: 0,
+		queryFn: async ({ signal }) =>
+			fetchProjectDetail(client, organizationId, projectId, signal),
+	});
+}
+
+async function fetchProjectDetail(
+	client: BackendClient,
+	organizationId: string,
+	projectId: string,
+	signal: AbortSignal,
+): Promise<Project> {
+	return scopedProject(organizationId, projectId).parse(
+		workspaceBody(
+			await client.GET("/v1/organizations/{organization}/projects/{project}", {
+				params: {
+					path: { organization: organizationId, project: projectId },
+				},
+				signal,
+				cache: "no-store",
+				redirect: "error",
+			}),
+		),
+	);
 }
 
 export async function createProject(
@@ -88,6 +134,7 @@ export async function createProject(
 				header: writeHeaders(),
 			},
 			body: { name },
+			redirect: "error",
 		},
 	);
 	return scopedProject(organizationId).parse(workspaceBody(result));
@@ -106,6 +153,7 @@ export async function renameProject(
 				header: writeHeaders(),
 			},
 			body: { name, version: project.version },
+			redirect: "error",
 		},
 	);
 	return scopedProject(project.organizationId, project.id).parse(

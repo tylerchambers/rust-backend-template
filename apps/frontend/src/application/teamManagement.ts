@@ -1,9 +1,12 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import type { BackendClient } from "rust-backend-template-sdk";
 import type { InvitationDraft } from "../domain/team";
 import { auditEventsKey } from "../infrastructure/audit";
+import type { Account } from "../infrastructure/authentication";
+import type { SessionNotifier, WriteHeaders } from "../infrastructure/browser";
 import {
 	createInvitation,
-	invitationList,
+	invitationListKey,
 	revokeInvitation,
 } from "../infrastructure/invitations";
 import {
@@ -11,52 +14,133 @@ import {
 	memberListKey,
 	removeMember,
 } from "../infrastructure/members";
-import { organizationListKey } from "../infrastructure/organizations";
-import { sessionListKey } from "../infrastructure/sessions";
+import {
+	organizationDetailKey,
+	organizationListKey,
+} from "../infrastructure/organizations";
+import {
+	organizationProjectDetailPrefix,
+	projectListKey,
+} from "../infrastructure/projects";
 import { useAccountSession } from "./accountSession";
-import { useBackend } from "./backend";
+import { useBackend, useSessionNotifier } from "./backend";
 
 export type MemberChange =
 	| { action: "change_role"; isAdmin: boolean }
 	| { action: "remove_member" };
 
+type MemberMutationContext = {
+	client: BackendClient;
+	cache: QueryClient;
+	accountId: string;
+	organizationId: string;
+	userId: string;
+	recheck: () => Promise<Account | null | undefined>;
+	sessionNotifier: SessionNotifier;
+	header?: WriteHeaders;
+};
+
+export async function applyMemberChange(
+	context: MemberMutationContext,
+	change: MemberChange,
+): Promise<void> {
+	const {
+		client,
+		cache,
+		accountId,
+		organizationId,
+		userId,
+		recheck,
+		sessionNotifier,
+		header,
+	} = context;
+	const targetsSelf = userId === accountId;
+	if (change.action === "change_role") {
+		await changeMemberRole(
+			client,
+			organizationId,
+			userId,
+			change.isAdmin,
+			header,
+		);
+		if (targetsSelf) {
+			// Role changes retire all sessions for the affected user; recheck identity directly.
+			sessionNotifier.notify();
+			await recheck();
+			return;
+		}
+		await Promise.all([
+			cache.invalidateQueries({ queryKey: memberListKey(organizationId) }),
+			cache.invalidateQueries({ queryKey: auditEventsKey(organizationId) }),
+			cache.invalidateQueries({ queryKey: organizationListKey }),
+			cache.invalidateQueries({
+				queryKey: organizationDetailKey(organizationId),
+			}),
+		]);
+		return;
+	}
+	await removeMember(client, organizationId, userId, header);
+	if (targetsSelf) {
+		for (const queryKey of [
+			memberListKey(organizationId),
+			invitationListKey(organizationId),
+			auditEventsKey(organizationId),
+			projectListKey(organizationId),
+			organizationProjectDetailPrefix(organizationId),
+		]) {
+			cache.removeQueries({ queryKey });
+		}
+		await Promise.all([
+			cache.invalidateQueries({ queryKey: organizationListKey }),
+			cache.invalidateQueries({
+				queryKey: organizationDetailKey(organizationId),
+			}),
+		]);
+		return;
+	}
+	await Promise.all([
+		cache.invalidateQueries({ queryKey: memberListKey(organizationId) }),
+		cache.invalidateQueries({ queryKey: invitationListKey(organizationId) }),
+		cache.invalidateQueries({ queryKey: auditEventsKey(organizationId) }),
+		cache.invalidateQueries({ queryKey: organizationListKey }),
+		cache.invalidateQueries({
+			queryKey: organizationDetailKey(organizationId),
+		}),
+	]);
+}
+
 export function useChangeMember(organizationId: string, userId: string) {
 	const client = useBackend();
 	const cache = useQueryClient();
+	const sessionNotifier = useSessionNotifier();
 	const { account, recheck } = useAccountSession();
-	return async (change: MemberChange): Promise<void> => {
-		if (change.action === "change_role") {
-			await changeMemberRole(client, organizationId, userId, change.isAdmin);
-		} else {
-			await removeMember(client, organizationId, userId);
-		}
-		const refresh = [
-			cache.invalidateQueries({ queryKey: memberListKey(organizationId) }),
-			cache.invalidateQueries({
-				queryKey: auditEventsKey(organizationId),
-			}),
-			cache.invalidateQueries({ queryKey: organizationListKey }),
-		];
-		if (change.action === "change_role" && userId === account.id) {
-			refresh.push(
-				cache.invalidateQueries({ queryKey: sessionListKey }),
-				recheck(),
-			);
-		}
-		await Promise.all(refresh);
-	};
+	return (change: MemberChange): Promise<void> =>
+		applyMemberChange(
+			{
+				client,
+				cache,
+				accountId: account.id,
+				organizationId,
+				userId,
+				recheck,
+				sessionNotifier,
+			},
+			change,
+		);
 }
 
 export function useInvitationManagement(organizationId: string) {
 	const client = useBackend();
 	const cache = useQueryClient();
-	const options = invitationList(client, organizationId);
+	const queryKey = invitationListKey(organizationId);
 	async function refreshAfter(write: Promise<void>): Promise<void> {
 		await write;
-		void cache.invalidateQueries({ queryKey: options.queryKey });
-		void cache.invalidateQueries({
-			queryKey: auditEventsKey(organizationId),
-		});
+		await Promise.all([
+			cache.invalidateQueries({ queryKey }),
+			cache.invalidateQueries({
+				queryKey: auditEventsKey(organizationId),
+			}),
+		]);
 	}
 	return {
 		invite: (draft: InvitationDraft) =>

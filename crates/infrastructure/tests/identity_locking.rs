@@ -28,6 +28,7 @@ async fn identity_locking_regressions() {
         for remove_first in [false, true] {
             concurrent_admin_exits_preserve_last_admin(remove_first).await;
         }
+        unauthorized_caller_does_not_block_on_foreign_locks().await;
     })
     .await
     .expect("bounded identity-locking regression matrix");
@@ -415,4 +416,47 @@ async fn concurrent_admin_exits_preserve_last_admin(remove_first: bool) {
             .unwrap();
         assert_eq!(live, expected_live);
     }
+}
+
+async fn unauthorized_caller_does_not_block_on_foreign_locks() {
+    let f = Fixture::new().await;
+    let link = SystemSecrets.token();
+    f.db.issue_login(&format!("{}@example.test", Uuid::now_v7()), &link)
+        .await
+        .unwrap();
+    let outsider =
+        f.db.consume_login(&link, &SystemSecrets.token())
+            .await
+            .unwrap();
+    let mut barrier = f.admin.begin().await.unwrap();
+    sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR NO KEY UPDATE")
+        .bind(f.org.into_uuid())
+        .execute(&mut *barrier)
+        .await
+        .unwrap();
+    sqlx::query("SELECT id FROM users WHERE id=$1 FOR UPDATE")
+        .bind(f.actors[1].user_id.into_uuid())
+        .execute(&mut *barrier)
+        .await
+        .unwrap();
+    let service = f.service();
+    assert_eq!(
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            service.change_role(&outsider, f.org, f.actors[1].user_id, true)
+        )
+        .await
+        .expect("outsider must fail before waiting on foreign locks"),
+        Err(domain::Error::Forbidden)
+    );
+    assert_eq!(
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            service.remove(&outsider, f.org, f.actors[1].user_id)
+        )
+        .await
+        .expect("outsider must fail before waiting on foreign locks"),
+        Err(domain::Error::Forbidden)
+    );
+    barrier.rollback().await.unwrap();
 }

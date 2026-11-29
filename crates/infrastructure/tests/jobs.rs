@@ -18,6 +18,7 @@ async fn river_worker_updates_projection_and_runs_scheduled_cleanup() {
         .unwrap();
     let org = Uuid::now_v7();
     let project = Uuid::now_v7();
+    let (user, stale_revoked, recent_live) = seed_cleanup_sessions(&pool).await;
     sqlx::query("INSERT INTO organizations(id,name) VALUES($1,'worker')")
         .bind(org)
         .execute(&pool)
@@ -75,8 +76,85 @@ async fn river_worker_updates_projection_and_runs_scheduled_cleanup() {
             .unwrap(),
         "indexed"
     );
+    assert_cleanup_sessions(&pool, user, stale_revoked, recent_live).await;
     crash_and_recover(&pool, org, project).await;
     retries_reach_terminal_state(&pool, org).await;
+}
+
+async fn seed_cleanup_sessions(pool: &sqlx::PgPool) -> (Uuid, Uuid, Uuid) {
+    let user = Uuid::now_v7();
+    let stale_expired = Uuid::now_v7();
+    let stale_revoked = Uuid::now_v7();
+    let recent_live = Uuid::now_v7();
+    sqlx::query("INSERT INTO users(id,email) VALUES($1,$2)")
+        .bind(user)
+        .bind(format!("{user}@example.test"))
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        r"
+        INSERT INTO sessions(id,user_id,token_hash,expires_at,revoked_at)
+        VALUES
+            ($1,$4,$5,clock_timestamp()-interval '2 days',NULL),
+            ($2,$4,$6,clock_timestamp()+interval '2 days',clock_timestamp()-interval '2 days'),
+            ($3,$4,$7,clock_timestamp()+interval '2 days',NULL)
+        ",
+    )
+    .bind(stale_expired)
+    .bind(stale_revoked)
+    .bind(recent_live)
+    .bind(user)
+    .bind(infrastructure::postgres::token_hash(
+        &stale_expired.to_string(),
+    ))
+    .bind(infrastructure::postgres::token_hash(
+        &stale_revoked.to_string(),
+    ))
+    .bind(infrastructure::postgres::token_hash(
+        &recent_live.to_string(),
+    ))
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO session_revocation_handles(token_hash,session_id) VALUES($1,$2)")
+        .bind(infrastructure::postgres::token_hash(&format!(
+            "{stale_revoked}-old"
+        )))
+        .bind(stale_revoked)
+        .execute(pool)
+        .await
+        .unwrap();
+    (user, stale_revoked, recent_live)
+}
+
+async fn assert_cleanup_sessions(
+    pool: &sqlx::PgPool,
+    user: Uuid,
+    stale_revoked: Uuid,
+    recent_live: Uuid,
+) {
+    let remaining_sessions: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM sessions WHERE user_id=$1 ORDER BY id")
+            .bind(user)
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert_eq!(remaining_sessions, vec![recent_live]);
+    let remaining_handles: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM session_revocation_handles WHERE session_id=$1")
+            .bind(stale_revoked)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(remaining_handles, 0);
+    let retained_audit: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM identity_audit WHERE user_id=$1")
+            .bind(user)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert!(retained_audit >= 4);
 }
 
 /// Runs in a separate OS process so SIGKILL cannot execute River shutdown.

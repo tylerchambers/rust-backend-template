@@ -147,8 +147,13 @@ async fn rotation_retires_old_token_and_account_revocation_retires_all() {
         .await
         .unwrap();
     let actor = db.consume_login(&login, &old).await.unwrap();
-    assert_eq!(db.list_sessions(&actor, None).await.unwrap().len(), 1);
-    db.rotate(&actor, &old, &new).await.unwrap();
+    let listed = db.list_sessions(&old, None).await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, actor.session_id);
+    assert!(listed[0].is_current);
+    let rotated = db.rotate(&old, &new).await.unwrap();
+    assert_eq!(rotated.user_id, actor.user_id);
+    assert_eq!(rotated.session_id, actor.session_id);
     assert!(db.authenticate(&old).await.is_err());
     assert_eq!(
         db.revoke_all(&old).await,
@@ -176,6 +181,7 @@ async fn targeted_revocation_is_owner_scoped_and_preserves_other_sessions() {
     let mut identities = Vec::new();
     for address in [
         email.clone(),
+        email.clone(),
         email,
         format!("{}@example.test", Uuid::now_v7()),
     ] {
@@ -183,22 +189,45 @@ async fn targeted_revocation_is_owner_scoped_and_preserves_other_sessions() {
     }
     let (actor, first) = &identities[0];
     let (second, second_token) = &identities[1];
-    let (stranger, stranger_token) = &identities[2];
+    let (third, third_token) = &identities[2];
+    let (stranger, stranger_token) = &identities[3];
     assert_eq!(
-        db.revoke_session(actor, stranger.session_id).await,
+        db.revoke_session(first, stranger.session_id).await,
         Err(domain::Error::NotFound)
     );
     assert!(db.authenticate(stranger_token).await.is_ok());
-    db.revoke_session(actor, second.session_id).await.unwrap();
+    assert!(!db.revoke_session(first, second.session_id).await.unwrap());
     assert!(db.authenticate(second_token).await.is_err());
     let record = revocation_record(&db, second.session_id).await;
     assert_eq!(record.1, 1);
-    db.revoke_session(actor, second.session_id).await.unwrap();
+    assert!(!db.revoke_session(first, second.session_id).await.unwrap());
     assert_eq!(revocation_record(&db, second.session_id).await, record);
     assert!(db.authenticate(first).await.is_ok());
+    let mut expected_live = vec![actor.session_id, third.session_id];
+    expected_live.sort_unstable();
+    let listed = db.list_sessions(first, None).await.unwrap();
     assert_eq!(
-        db.list_sessions(actor, None).await.unwrap(),
-        vec![actor.session_id]
+        listed.iter().map(|s| s.id).collect::<Vec<_>>(),
+        expected_live
+    );
+    assert_eq!(
+        listed
+            .iter()
+            .map(|s| (s.id, s.is_current))
+            .collect::<Vec<_>>(),
+        expected_live
+            .iter()
+            .map(|id| (*id, *id == actor.session_id))
+            .collect::<Vec<_>>()
+    );
+    // Revoked callers fail with Unauthenticated (not NotFound or sibling leakage).
+    assert_eq!(
+        db.list_sessions(second_token, None).await,
+        Err(domain::Error::Unauthenticated)
+    );
+    assert_eq!(
+        db.revoke_session(second_token, third.session_id).await,
+        Err(domain::Error::Unauthenticated)
     );
     sqlx::query(
         "UPDATE sessions SET last_seen_at=clock_timestamp()-interval '31 minutes' WHERE id=$1",
@@ -208,13 +237,27 @@ async fn targeted_revocation_is_owner_scoped_and_preserves_other_sessions() {
     .await
     .unwrap();
     assert_eq!(
-        db.list_sessions(actor, None).await.unwrap(),
-        [] as [domain::SessionId; 0]
+        db.list_sessions(first, None).await,
+        Err(domain::Error::Unauthenticated)
     );
+    let remaining = db.list_sessions(third_token, None).await.unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, third.session_id);
+    assert!(remaining[0].is_current);
     assert_eq!(
         db.revoke_all(first).await,
         Err(domain::Error::Unauthenticated)
     );
+    assert_eq!(
+        db.rotate(first, &SystemSecrets.token()).await.err(),
+        Some(domain::Error::Unauthenticated)
+    );
+    assert!(
+        db.revoke_session(third_token, third.session_id)
+            .await
+            .unwrap()
+    );
+    assert!(db.authenticate(third_token).await.is_err());
 }
 
 #[tokio::test]
@@ -313,4 +356,45 @@ async fn revoke_all_rechecks_token_and_identity_after_lock_waits() {
     .await
     .unwrap();
     assert_eq!(retired, 0);
+}
+
+#[tokio::test]
+async fn rotate_blocks_on_concurrent_disable_and_rejects_disabled_account() {
+    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    infrastructure::postgres::migrations::migrate(&pool)
+        .await
+        .unwrap();
+    let db = Database::new(pool.clone()).unwrap();
+    let email = format!("{}@example.test", Uuid::now_v7());
+    let (caller, old) = session(&db, &email).await;
+    let replacement = SystemSecrets.token();
+    let mut disable = pool.begin().await.unwrap();
+    let blocker =
+        sqlx::query_scalar("UPDATE users SET disabled=true WHERE id=$1 RETURNING pg_backend_pid()")
+            .bind(caller.user_id.into_uuid())
+            .fetch_one(&mut *disable)
+            .await
+            .unwrap();
+    let rotate_db = db.clone();
+    let old_token = old.clone();
+    let new_token = replacement.clone();
+    let rotate = tokio::spawn(async move { rotate_db.rotate(&old_token, &new_token).await });
+    waiting_session(&pool, blocker, 0).await;
+    disable.commit().await.unwrap();
+
+    assert_eq!(
+        rotate.await.unwrap().err(),
+        Some(domain::Error::Unauthenticated)
+    );
+    let (hash, rotated_events): (Vec<u8>, i64) = sqlx::query_as(
+        "SELECT token_hash, (SELECT count(*) FROM identity_audit WHERE session_id=$1 AND action='session.rotated') FROM sessions WHERE id=$1",
+    )
+    .bind(caller.session_id.into_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(hash, infrastructure::postgres::token_hash(&old));
+    assert_eq!(rotated_events, 0);
 }

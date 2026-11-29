@@ -4,14 +4,19 @@
 	"files": {
 		"includes": [
 			"sdk/**/*.{js,jsx,ts,tsx,cjs,mjs,cts,mts}",
+			"apps/frontend/build.ts",
 			"apps/frontend/{src,tests}/**/*.{ts,tsx,css}",
-			"apps/frontend/*.css",
 			"apps/frontend/*.json",
 			"package.json",
 			"tests/**/*.mjs",
 			"!sdk/src/schema.d.ts",
 			"!sdk/node_modules/**"
 		]
+	},
+	"css": {
+		"parser": {
+			"tailwindDirectives": true
+		}
 	},
 	"formatter": {
 		"enabled": true

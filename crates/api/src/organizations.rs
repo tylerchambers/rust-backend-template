@@ -6,7 +6,7 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Query, State as Extract},
+    extract::{Path, Query, State as Extract},
     http::{HeaderMap, StatusCode},
 };
 use serde::{Deserialize, Serialize};
@@ -83,6 +83,32 @@ pub(crate) async fn list_organizations(
             })
             .collect(),
     ))
+}
+
+#[utoipa::path(
+    get,
+    path="/v1/organizations/{organization}",
+    params(
+        ("organization"=Uuid,Path),
+    ),
+    security(("session"=[])),
+    responses(
+        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
+        (status=200,body=OrganizationSummaryResponse),
+    )
+)]
+pub(crate) async fn get_organization(
+    Extract(state): Extract<State>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<OrganizationSummaryResponse>, ApiError> {
+    let actor = actor(&state, &headers).await?;
+    let summary = state.organizations.get(&actor, org.into()).await?;
+    Ok(Json(OrganizationSummaryResponse {
+        id: summary.id.into_uuid(),
+        name: summary.name,
+        is_admin: summary.is_admin,
+    }))
 }
 
 #[derive(Deserialize, ToSchema)]

@@ -33,8 +33,14 @@ services:
     environment:
       <<: *runtime
       BIND_ADDRESS: 0.0.0.0:8080
+      TRUSTED_PROXIES: 172.30.0.2/32
       # A value-less key is omitted from the container when unset.
       REDIS_URL:
+    networks:
+      default: {}
+      edge:
+        ipv4_address: 172.30.0.3
+        aliases: [api-edge]
     restart: unless-stopped
     stop_grace_period: 30s
 
@@ -53,11 +59,21 @@ services:
     environment:
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?canonical HTTPS origin required}
     ports: ["80:80", "443:443", "443:443/udp"]
+    networks:
+      default: {}
+      edge:
+        ipv4_address: 172.30.0.2
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     restart: unless-stopped
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/28
 
 volumes:
   caddy_data:

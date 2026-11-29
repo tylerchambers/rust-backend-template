@@ -14,13 +14,13 @@ const OPERATIONS: [(&str, &str, &str); 25] = [
     ),
     ("post", "/v1/auth/sessions/revoke-all", "revoke_all"),
     ("post", "/v1/auth/sessions/rotate", "rotate"),
-    (
-        "get",
-        "/v1/invitations/confirmation",
-        "invitation_confirmation",
-    ),
     ("get", "/v1/organizations", "list_organizations"),
     ("post", "/v1/organizations", "create_org"),
+    (
+        "get",
+        "/v1/organizations/{organization}",
+        "get_organization",
+    ),
     (
         "get",
         "/v1/organizations/{organization}/members",

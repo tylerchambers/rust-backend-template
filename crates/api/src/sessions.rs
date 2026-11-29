@@ -1,5 +1,5 @@
 use crate::{
-    cookies::{cookie, session_cookie},
+    cookies::{cookie, remove_session_cookie, session_cookie},
     error::{ApiError, ErrorBody},
     pagination::UuidCursor,
     state::State,
@@ -10,8 +10,20 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use chrono::{DateTime, Utc};
 use domain::Error;
+use serde::Serialize;
+use utoipa::ToSchema;
 use uuid::Uuid;
+
+#[derive(Serialize, ToSchema)]
+pub struct SessionSummaryResponse {
+    id: Uuid,
+    is_current: bool,
+    created_at: DateTime<Utc>,
+    last_seen_at: DateTime<Utc>,
+    expires_at: DateTime<Utc>,
+}
 
 #[utoipa::path(
     get,
@@ -22,14 +34,14 @@ use uuid::Uuid;
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=Vec<Uuid>),
+        (status=200,body=Vec<SessionSummaryResponse>),
     )
 )]
 pub(crate) async fn sessions(
     Extract(state): Extract<State>,
     Query(page): Query<UuidCursor>,
     headers: HeaderMap,
-) -> Result<Json<Vec<Uuid>>, ApiError> {
+) -> Result<Json<Vec<SessionSummaryResponse>>, ApiError> {
     Ok(Json(
         state
             .auth
@@ -41,7 +53,13 @@ pub(crate) async fn sessions(
             )
             .await?
             .into_iter()
-            .map(domain::SessionId::into_uuid)
+            .map(|row| SessionSummaryResponse {
+                id: row.id.into_uuid(),
+                is_current: row.is_current,
+                created_at: row.created_at,
+                last_seen_at: row.last_seen_at,
+                expires_at: row.expires_at,
+            })
             .collect(),
     ))
 }
@@ -64,8 +82,8 @@ pub(crate) async fn revoke_session(
     Extract(state): Extract<State>,
     Path(session): Path<Uuid>,
     headers: HeaderMap,
-) -> Result<StatusCode, ApiError> {
-    state
+) -> Result<Response, ApiError> {
+    let revoked_current = state
         .auth
         .revoke_session(
             cookie(&headers, "__Host-session")
@@ -74,7 +92,15 @@ pub(crate) async fn revoke_session(
             session.into(),
         )
         .await?;
-    Ok(StatusCode::NO_CONTENT)
+    if revoked_current {
+        Ok((
+            StatusCode::NO_CONTENT,
+            [(header::SET_COOKIE, remove_session_cookie().to_string())],
+        )
+            .into_response())
+    } else {
+        Ok(StatusCode::NO_CONTENT.into_response())
+    }
 }
 #[utoipa::path(
     post,
@@ -92,7 +118,7 @@ pub(crate) async fn revoke_session(
 pub(crate) async fn revoke_all(
     Extract(state): Extract<State>,
     headers: HeaderMap,
-) -> Result<StatusCode, ApiError> {
+) -> Result<Response, ApiError> {
     state
         .auth
         .revoke_all(
@@ -101,7 +127,11 @@ pub(crate) async fn revoke_all(
                 .ok_or(Error::Unauthenticated)?,
         )
         .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok((
+        StatusCode::NO_CONTENT,
+        [(header::SET_COOKIE, remove_session_cookie().to_string())],
+    )
+        .into_response())
 }
 #[utoipa::path(
     post,

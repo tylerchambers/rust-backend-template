@@ -23,7 +23,7 @@ impl AdminReadTransaction for TenantWork {
     ) -> Result<Vec<InvitationSummary>, Error> {
         let rows = sqlx::query_as::<_, (Uuid, String, bool, DateTime<Utc>, bool, bool, bool)>(
             "SELECT id,email,is_admin,expires_at,accepted_at IS NOT NULL,revoked_at IS NOT NULL,
-                    expires_at <= statement_timestamp()
+                    expires_at <= clock_timestamp()
              FROM invitations WHERE organization_id=$1 AND ($2::uuid IS NULL OR id>$2)
              ORDER BY id LIMIT 50",
         )
@@ -32,29 +32,19 @@ impl AdminReadTransaction for TenantWork {
         .fetch_all(&mut *self.tx)
         .await
         .map_err(storage)?;
-        Ok(rows
-            .into_iter()
+        rows.into_iter()
             .map(
                 |(id, email, is_admin, expires_at, accepted, revoked, expired)| {
-                    let status = if accepted {
-                        InvitationStatus::Accepted
-                    } else if revoked {
-                        InvitationStatus::Revoked
-                    } else if expired {
-                        InvitationStatus::Expired
-                    } else {
-                        InvitationStatus::Pending
-                    };
-                    InvitationSummary {
+                    Ok(InvitationSummary {
                         id: id.into(),
                         email,
                         is_admin,
-                        status,
+                        status: InvitationStatus::resolve(accepted, revoked, expired)?,
                         expires_at,
-                    }
+                    })
                 },
             )
-            .collect())
+            .collect()
     }
 
     async fn audit_events(&mut self, after: Option<Uuid>) -> Result<Vec<AuditEventSummary>, Error> {

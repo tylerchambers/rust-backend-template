@@ -1,8 +1,18 @@
-import { Alert, Button, Stack, Table, Text, Title } from "@mantine/core";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { UserPlus } from "lucide-react";
+import { type JSX, useState } from "react";
 import { useBackend } from "../application/backend";
 import { useInvitationManagement } from "../application/teamManagement";
+import { Button } from "../components/ui/button";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "../components/ui/table";
 import { canRevokeInvitation } from "../domain/team";
 import { roleLabel } from "../domain/workspace";
 import { invitationList } from "../infrastructure/invitations";
@@ -11,12 +21,20 @@ import {
 	workspaceError,
 } from "../infrastructure/workspaceResponse";
 import { ConfirmAction } from "./ConfirmAction";
+import {
+	LoadingNotice,
+	LoadMoreButton,
+	QueryErrorAlert,
+	StatusNotice,
+} from "./shared/Feedback";
+import { SectionHeader } from "./shared/PageHeader";
+import { InvitationStatusBadge, RoleBadge } from "./shared/StatusBadge";
 
 export function Invitations({
 	organizationId,
 }: {
 	organizationId: string;
-}): React.JSX.Element {
+}): JSX.Element {
 	const history = useInfiniteQuery(
 		invitationList(useBackend(), organizationId),
 	);
@@ -29,84 +47,107 @@ export function Invitations({
 	);
 
 	return (
-		<Stack component="section" gap="sm" aria-label="Invitation history">
-			<Title order={2}>Invitations</Title>
+		<section
+			aria-label="Invitation history"
+			aria-busy={history.isFetching}
+			className="space-y-4"
+		>
+			<SectionHeader
+				title="Invitations"
+				actions={
+					<Button asChild size="sm">
+						<Link
+							to="/organizations/$organizationId/invitations/new"
+							params={{ organizationId }}
+						>
+							<UserPlus aria-hidden="true" />
+							Invite member
+						</Link>
+					</Button>
+				}
+			/>
 			{notice && !isWorkspaceUnavailableToUser(history.error) && (
-				<Text role="status">{notice}</Text>
+				<StatusNotice message={notice} />
 			)}
-			{history.isPending && <Text role="status">Loading invitations…</Text>}
+			{history.isPending && <LoadingNotice text="Loading invitations…" />}
 			{history.isError && (
-				<Alert
-					color="red"
+				<QueryErrorAlert
 					title={
 						history.isFetchNextPageError
 							? "Could not load more invitations"
 							: "Could not load invitations"
 					}
-				>
-					<Text size="sm">{workspaceError(history.error)}</Text>
-					<Button
-						variant="default"
-						mt="sm"
-						loading={history.isFetching}
-						onClick={() => {
-							if (history.isFetchNextPageError) void history.fetchNextPage();
-							else void history.refetch();
-						}}
-					>
-						Retry
-					</Button>
-				</Alert>
+					message={workspaceError(history.error)}
+					retrying={history.isFetching}
+					onRetry={() => {
+						if (history.isFetchNextPageError) void history.fetchNextPage();
+						else void history.refetch();
+					}}
+				/>
 			)}
 			{rows && !isWorkspaceUnavailableToUser(history.error) && (
-				<>
-					<Table.ScrollContainer type="native" minWidth={600}>
-						<Table aria-label="Invitations">
-							<Table.Thead>
-								<Table.Tr>
-									<Table.Th scope="col">Recipient</Table.Th>
-									<Table.Th scope="col">Role</Table.Th>
-									<Table.Th scope="col">Status</Table.Th>
-									<Table.Th scope="col">Expires</Table.Th>
-									<Table.Th scope="col">Actions</Table.Th>
-								</Table.Tr>
-							</Table.Thead>
-							<Table.Tbody>
-								{rows.length === 0 && (
-									<Table.Tr>
-										<Table.Td colSpan={5}>No invitations yet.</Table.Td>
-									</Table.Tr>
-								)}
-								{rows.map((row) => (
-									<Table.Tr key={row.id}>
-										<Table.Td>{row.email}</Table.Td>
-										<Table.Td>{roleLabel(row.isAdmin)}</Table.Td>
-										<Table.Td>{row.status}</Table.Td>
-										<Table.Td>
-											<time dateTime={row.expiresAt}>
-												{new Date(row.expiresAt).toLocaleString()}
-											</time>
-										</Table.Td>
-										<Table.Td>
-											{history.isSuccess && canRevokeInvitation(row.status) && (
-												<Button
-													variant="subtle"
-													color="red"
-													aria-label={`Revoke invitation for ${row.email}`}
-													onClick={() => {
-														setNotice("");
-														setSelectedId(row.id);
-													}}
-												>
-													Revoke
-												</Button>
-											)}
-										</Table.Td>
-									</Table.Tr>
-								))}
-							</Table.Tbody>
-						</Table>
-					</Table.ScrollContainer>
+				<div className="flex flex-col gap-4">
+					<Table aria-label="Invitations">
+						<TableHeader>
+							<TableRow>
+								<TableHead scope="col">Recipient</TableHead>
+								<TableHead scope="col" className="w-24">
+									Role
+								</TableHead>
+								<TableHead scope="col" className="w-28">
+									Status
+								</TableHead>
+								<TableHead scope="col">Expires</TableHead>
+								<TableHead scope="col" className="w-24 text-right">
+									Actions
+								</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{rows.length === 0 && (
+								<TableRow>
+									<TableCell
+										colSpan={5}
+										className="py-8 text-center text-muted-foreground"
+									>
+										No invitations yet.
+									</TableCell>
+								</TableRow>
+							)}
+							{rows.map((row) => (
+								<TableRow key={row.id}>
+									<TableCell className="font-medium">{row.email}</TableCell>
+									<TableCell>
+										<RoleBadge isAdmin={row.isAdmin} />
+									</TableCell>
+									<TableCell>
+										<InvitationStatusBadge status={row.status} />
+									</TableCell>
+									<TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+										<time dateTime={row.expiresAt}>
+											{new Date(row.expiresAt).toLocaleString()}
+										</time>
+									</TableCell>
+									<TableCell className="text-right">
+										{history.isSuccess && canRevokeInvitation(row.status) && (
+											<Button
+												variant="destructiveGhost"
+												size="sm"
+												className="-mr-3"
+												aria-label={`Revoke invitation for ${row.email}`}
+												onClick={() => {
+													setNotice("");
+													setSelectedId(row.id);
+												}}
+											>
+												Revoke
+											</Button>
+										)}
+									</TableCell>
+								</TableRow>
+							))}
+						</TableBody>
+					</Table>
 					{history.isSuccess && selected && (
 						<ConfirmAction
 							key={selected.id}
@@ -122,18 +163,15 @@ export function Invitations({
 						/>
 					)}
 					{history.hasNextPage && !history.isFetchNextPageError && (
-						<Button
-							variant="default"
-							className="fit-action"
-							disabled={history.isFetching}
+						<LoadMoreButton
+							label="Load more invitations"
 							loading={history.isFetchingNextPage}
+							disabled={history.isFetching}
 							onClick={() => void history.fetchNextPage()}
-						>
-							Load more invitations
-						</Button>
+						/>
 					)}
-				</>
+				</div>
 			)}
-		</Stack>
+		</section>
 	);
 }

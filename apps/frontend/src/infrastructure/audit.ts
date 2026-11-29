@@ -41,6 +41,7 @@ export function auditEvents(client: BackendClient, organizationId: string) {
 						},
 						signal,
 						cache: "no-store",
+						redirect: "error",
 					}),
 				),
 			),

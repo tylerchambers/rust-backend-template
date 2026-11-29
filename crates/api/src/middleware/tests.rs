@@ -129,16 +129,10 @@ async fn every_documented_method_is_mounted_on_the_router() {
 #[tokio::test]
 async fn confirmation_pages_render_assets_without_issuing_a_session() {
     let app = crate::router(test_state());
-    for (path, expected) in [
-        (
-            "/v1/auth/confirmation",
-            include_str!("../pages/authentication.html"),
-        ),
-        (
-            "/v1/invitations/confirmation",
-            include_str!("../pages/invitation.html"),
-        ),
-    ] {
+    for (path, expected) in [(
+        "/v1/auth/confirmation",
+        include_str!("../pages/authentication.html"),
+    )] {
         let response = app
             .clone()
             .oneshot(
@@ -175,5 +169,73 @@ async fn confirmation_pages_render_assets_without_issuing_a_session() {
             .await
             .unwrap();
         assert_eq!(std::str::from_utf8(&body).unwrap(), expected, "{path}");
+    }
+}
+
+#[test]
+fn trusted_proxy_parses_single_hosts_and_cidrs_and_rejects_invalid_entries() {
+    use crate::TrustedProxy;
+    use std::net::IpAddr;
+
+    let host: TrustedProxy = "172.30.0.2".parse().unwrap();
+    assert!(host.contains("172.30.0.2".parse::<IpAddr>().unwrap()));
+    assert!(!host.contains("172.30.0.3".parse::<IpAddr>().unwrap()));
+    assert!(!host.contains("::1".parse::<IpAddr>().unwrap()));
+
+    let cidr: TrustedProxy = "172.30.0.0/28".parse().unwrap();
+    assert!(cidr.contains("172.30.0.15".parse::<IpAddr>().unwrap()));
+    assert!(!cidr.contains("172.30.0.16".parse::<IpAddr>().unwrap()));
+
+    let v6: TrustedProxy = "fd00::/64".parse().unwrap();
+    assert!(v6.contains("fd00::1".parse::<IpAddr>().unwrap()));
+    assert!(!v6.contains("fd00:0:0:1::1".parse::<IpAddr>().unwrap()));
+
+    for invalid in [
+        "",
+        "172.30.0.2/33",
+        "fd00::/129",
+        "not-an-ip",
+        "1.2.3.4/abc",
+    ] {
+        assert!(invalid.parse::<TrustedProxy>().is_err(), "{invalid}");
+    }
+}
+
+#[tokio::test]
+async fn trusted_proxy_fails_closed_when_client_ip_header_is_missing_ambiguous_or_invalid() {
+    let proxy: crate::TrustedProxy = "172.30.0.2/32".parse().unwrap();
+    let app = crate::router(test_state().with_trusted_proxies(vec![proxy])).layer(axum::Extension(
+        axum::extract::ConnectInfo(std::net::SocketAddr::new(
+            std::net::IpAddr::V4(std::net::Ipv4Addr::new(172, 30, 0, 2)),
+            44321,
+        )),
+    ));
+    let csrf = "a".repeat(64);
+    for headers in [
+        vec![],
+        vec!["not-an-ip"],
+        vec!["203.0.113.1, 203.0.113.2"],
+        vec!["203.0.113.1", "203.0.113.2"],
+    ] {
+        let mut request = Request::builder()
+            .method("POST")
+            .uri("/v1/auth/confirm")
+            .header("origin", "http://localhost")
+            .header("cookie", format!("csrf={csrf}"))
+            .header("x-csrf-token", &csrf)
+            .header("content-type", "application/json");
+        for value in headers {
+            request = request.header("x-client-ip", value);
+        }
+        let response = app
+            .clone()
+            .oneshot(
+                request
+                    .body(axum::body::Body::from(r#"{"token":"x"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }

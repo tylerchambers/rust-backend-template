@@ -25,10 +25,6 @@ pub(crate) fn routes() -> Router<State> {
         .route("/v1/auth/confirm", post(authentication::confirm))
         .route("/v1/auth/confirmation", get(authentication::confirmation))
         .route("/v1/auth/logout", post(authentication::logout))
-        .route(
-            "/v1/invitations/confirmation",
-            get(invitations::invitation_confirmation),
-        )
         .route("/v1/auth/sessions", get(sessions::sessions))
         .route(
             "/v1/auth/sessions/{session}/revoke",
@@ -63,6 +59,10 @@ pub(crate) fn routes() -> Router<State> {
         .route(
             "/v1/organizations",
             get(organizations::list_organizations).post(organizations::create_org),
+        )
+        .route(
+            "/v1/organizations/{organization}",
+            get(organizations::get_organization),
         )
         .route(
             "/v1/organizations/{organization}/members",

@@ -1,7 +1,17 @@
-import { Alert, Anchor, Button, Stack, Text, Title } from "@mantine/core";
+import { ArrowLeft } from "lucide-react";
 import { type JSX, useLayoutEffect, useRef, useState } from "react";
-import { useAuthentication } from "../application/backend";
+import { useAuthentication, useSessionNotifier } from "../application/backend";
+import { Button } from "../components/ui/button";
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardFooter,
+	CardHeader,
+	CardTitle,
+} from "../components/ui/card";
 import { authenticationMessage } from "../infrastructure/authentication";
+import { QueryErrorAlert, Spinner } from "./shared/Feedback";
 
 type ConfirmationState =
 	| { status: "missing" | "ready" | "pending" }
@@ -9,7 +19,9 @@ type ConfirmationState =
 
 export function ConfirmSignIn(): JSX.Element {
 	const authentication = useAuthentication();
+	const sessionNotifier = useSessionNotifier();
 	const link = useRef<{ token: string } | null>(null);
+	const submitting = useRef(false);
 	const [state, setState] = useState<ConfirmationState>({ status: "missing" });
 
 	useLayoutEffect(() => {
@@ -17,6 +29,7 @@ export function ConfirmSignIn(): JSX.Element {
 			const token = window.location.hash.slice(1);
 			window.history.replaceState(null, "", window.location.pathname);
 			link.current = token ? { token } : null;
+			submitting.current = false;
 			setState({ status: token ? "ready" : "missing" });
 		}
 		function onHashChange(event: HashChangeEvent): void {
@@ -31,16 +44,20 @@ export function ConfirmSignIn(): JSX.Element {
 		const submitted = link.current;
 		if (
 			!submitted ||
+			submitting.current ||
 			state.status === "pending" ||
 			window.location.href.includes("#")
 		)
 			return;
+		submitting.current = true;
 		setState({ status: "pending" });
 		let failure: string | undefined;
 		try {
 			await authentication.confirmLink(submitted.token);
 		} catch (error) {
 			failure = authenticationMessage(error);
+		} finally {
+			if (submitted === link.current) submitting.current = false;
 		}
 		// A replacement can reach the address bar before its hashchange event runs.
 		if (submitted !== link.current || window.location.href.includes("#"))
@@ -49,29 +66,49 @@ export function ConfirmSignIn(): JSX.Element {
 			setState({ status: "error", message: failure });
 			return;
 		}
+		sessionNotifier.notify();
 		window.location.replace("/");
 	}
 
 	return (
-		<Stack className="entry-form" align="flex-start">
-			<Title order={1}>Sign in</Title>
-			{state.status === "missing" ? (
-				<Text>Open the full sign-in link from your email.</Text>
-			) : (
-				<>
+		<Card className="mx-auto w-full max-w-md">
+			<CardHeader>
+				<CardTitle>
+					<h1 className="text-xl font-semibold tracking-tight">Sign in</h1>
+				</CardTitle>
+				<CardDescription>
+					{state.status === "missing"
+						? "Open the full sign-in link from your email."
+						: "Confirm to sign in to Project desk in this browser."}
+				</CardDescription>
+			</CardHeader>
+			{state.status !== "missing" && (
+				<CardContent className="space-y-4">
 					{state.status === "error" && (
-						<Alert color="red" title="Sign-in not confirmed">
-							{state.message}
-						</Alert>
+						<QueryErrorAlert
+							title="Sign-in not confirmed"
+							message={state.message}
+						/>
 					)}
-					<Button onClick={confirm} loading={state.status === "pending"}>
+					<Button
+						onClick={confirm}
+						disabled={state.status === "pending"}
+						className="w-full sm:w-auto"
+					>
+						{state.status === "pending" && <Spinner />}
 						Confirm sign in
 					</Button>
-				</>
+				</CardContent>
 			)}
-			<Anchor href="/" size="sm">
-				Back to Project desk
-			</Anchor>
-		</Stack>
+			<CardFooter className="border-t pt-4">
+				<a
+					href="/"
+					className="inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground"
+				>
+					<ArrowLeft className="size-3.5" aria-hidden="true" />
+					Back to Project desk
+				</a>
+			</CardFooter>
+		</Card>
 	);
 }

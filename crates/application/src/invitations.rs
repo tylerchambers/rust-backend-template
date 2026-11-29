@@ -1,6 +1,6 @@
 use crate::{
     Actor,
-    authority::{AuthorityMutation, TenantAuthority},
+    authority::{PrecheckedAuthority, UsersLockedAdminAuthority, authorize_admin_mutation},
     transaction::TenantTransaction,
 };
 use async_trait::async_trait;
@@ -19,7 +19,7 @@ pub trait InvitationMailer: Send + Sync {
     ) -> Result<(), Error>;
 }
 
-/// Transaction-scoped invitation persistence; the workflow supplies authorization.
+/// Transaction-scoped admin invitation persistence after authority verification.
 #[async_trait]
 pub trait InvitationRepository: Send {
     async fn insert_invitation(
@@ -29,15 +29,6 @@ pub trait InvitationRepository: Send {
         is_admin: bool,
         expires_at: chrono::DateTime<chrono::Utc>,
     ) -> Result<(), Error>;
-    /// Validate the live actor and matching mailbox, then conditionally consume
-    /// an active invitation and insert membership only when absent. Acceptance
-    /// must preserve an existing member's role and share this transaction's audit.
-    async fn accept_invitation(
-        &mut self,
-        actor: &Actor,
-        id: InvitationId,
-        token: &str,
-    ) -> Result<(), Error>;
     async fn enqueue_invitation(
         &mut self,
         id: InvitationId,
@@ -46,23 +37,76 @@ pub trait InvitationRepository: Send {
     async fn revoke_invitation(&mut self, id: InvitationId) -> Result<(), Error>;
 }
 
-/// Invitation changes publish under the same authority locks as membership changes.
-/// This capability cannot perform arbitrary member-role changes.
+/// Locked invitation acceptance handle after non-locking pre-check,
+/// organization serialization, and actor identity locking.
+#[async_trait]
+pub trait UsersLockedInvitationAcceptance: Send {
+    /// Validate the live actor and matching mailbox, then conditionally consume
+    /// an active invitation and insert membership only when absent. Acceptance
+    /// must preserve an existing member's role and share this transaction's audit.
+    async fn accept_invitation(
+        self: Box<Self>,
+        actor: &Actor,
+        id: InvitationId,
+        token: &str,
+    ) -> Result<Box<dyn TenantTransaction>, Error>;
+}
+
+/// Unchecked invitation transaction entry state. Callers must pass either an
+/// admin pre-check or a pending-invitation pre-check before acquiring locks.
 ///
 /// ```compile_fail,E0599
 /// use application::invitations::InvitationTransaction;
-/// async fn change(tx: &mut dyn InvitationTransaction, user: domain::UserId) {
+/// async fn revoke_before_locking(tx: &mut dyn InvitationTransaction, id: domain::InvitationId) {
+///     tx.revoke_invitation(id).await.unwrap();
+/// }
+/// ```
+#[async_trait]
+pub trait InvitationTransaction: Send {
+    /// Non-locking admin pre-check before acquiring organization or identity locks.
+    async fn precheck_admin(
+        self: Box<Self>,
+        actor: &Actor,
+        organization: OrganizationId,
+    ) -> Result<
+        Box<
+            dyn PrecheckedAuthority<
+                dyn UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction>,
+            >,
+        >,
+        Error,
+    >;
+    /// Non-locking invitation pre-check before acquiring organization or identity locks.
+    async fn precheck_invitation(
+        self: Box<Self>,
+        actor: &Actor,
+        id: InvitationId,
+        token: &str,
+    ) -> Result<Box<dyn PrecheckedAuthority<dyn UsersLockedInvitationAcceptance>>, Error>;
+}
+
+/// Authorized invitation mutation handle after locks and post-wait admin verification.
+/// Cannot perform arbitrary member-role changes, accept invitations, or relock identities.
+///
+/// ```compile_fail,E0599
+/// use application::invitations::AuthorizedInvitationTransaction;
+/// async fn change(tx: &mut dyn AuthorizedInvitationTransaction, user: domain::UserId) {
 ///     tx.set_admin(user, true).await.unwrap();
 /// }
 /// ```
-pub trait InvitationTransaction:
-    TenantAuthority + AuthorityMutation + InvitationRepository + TenantTransaction
-{
-}
-impl<T: TenantAuthority + AuthorityMutation + InvitationRepository + TenantTransaction>
-    InvitationTransaction for T
-{
-}
+///
+/// ```compile_fail,E0599
+/// use application::invitations::AuthorizedInvitationTransaction;
+/// async fn accept(
+///     tx: Box<dyn AuthorizedInvitationTransaction>,
+///     actor: &application::Actor,
+///     id: domain::InvitationId,
+/// ) {
+///     tx.accept_invitation(actor, id, "tok").await.unwrap();
+/// }
+/// ```
+pub trait AuthorizedInvitationTransaction: InvitationRepository + TenantTransaction {}
+impl<T: InvitationRepository + TenantTransaction> AuthorizedInvitationTransaction for T {}
 
 #[async_trait]
 pub trait InvitationUnitOfWork: Send + Sync {
@@ -98,12 +142,13 @@ impl Invitations {
     ) -> Result<InvitationId, Error> {
         let email = domain::EmailAddress::parse(email)?;
         let email = email.as_str();
-        let mut tx = self.uow.begin_invitations(org).await?;
-        tx.lock_organization().await?;
-        tx.lock_users(&[actor.user_id]).await?;
-        if !tx.is_admin(actor, org).await? {
-            return Err(Error::Forbidden);
-        }
+        let prechecked = self
+            .uow
+            .begin_invitations(org)
+            .await?
+            .precheck_admin(actor, org)
+            .await?;
+        let mut tx = authorize_admin_mutation(prechecked, actor, org, &[]).await?;
         let id = self.ids.invitation();
         tx.insert_invitation(
             id,
@@ -130,15 +175,23 @@ impl Invitations {
         id: InvitationId,
         token: &str,
     ) -> Result<(), Error> {
-        let mut tx = self.uow.begin_invitations(org).await?;
-        tx.lock_organization().await?;
-        tx.lock_users(&[actor.user_id]).await?;
-        tx.accept_invitation(actor, id, token).await?;
+        let mut tx = self
+            .uow
+            .begin_invitations(org)
+            .await?
+            .precheck_invitation(actor, id, token)
+            .await?
+            .lock_organization()
+            .await?
+            .lock_users(&[actor.user_id])
+            .await?
+            .accept_invitation(actor, id, token)
+            .await?;
         tx.audit(actor, "invitation.accepted", id.into_uuid())
             .await?;
         tx.commit().await
     }
-    /// Revoke an invitation under the organization lock.
+    /// Revoke a pending invitation under the organization lock.
     ///
     /// # Errors
     /// Rejects insufficient authority; propagates lookup and transaction errors.
@@ -148,12 +201,13 @@ impl Invitations {
         org: OrganizationId,
         id: InvitationId,
     ) -> Result<(), Error> {
-        let mut tx = self.uow.begin_invitations(org).await?;
-        tx.lock_organization().await?;
-        tx.lock_users(&[actor.user_id]).await?;
-        if !tx.is_admin(actor, org).await? {
-            return Err(Error::Forbidden);
-        }
+        let prechecked = self
+            .uow
+            .begin_invitations(org)
+            .await?
+            .precheck_admin(actor, org)
+            .await?;
+        let mut tx = authorize_admin_mutation(prechecked, actor, org, &[]).await?;
         tx.revoke_invitation(id).await?;
         tx.audit(actor, "invitation.revoked", id.into_uuid())
             .await?;
