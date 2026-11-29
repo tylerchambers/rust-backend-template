@@ -37,20 +37,21 @@ uuid = { version = "1", features = ["v7", "serde"] }
 thiserror = "2"
 async-trait = "0.1"
 tokio = { version = "1", features = ["full"] }
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "uuid", "json", "migrate", "macros"] }
 riverqueue = "=0.6.0"
-chrono = { version = "0.4", features = ["serde"] }
+jiff = { version = "0.2", features = ["serde"] }
+jiff-sqlx = { version = "0.2", features = ["postgres"] }
 axum = "0.8"
 tower = { version = "0.5", features = ["util"] }
-utoipa = { version = "5", features = ["uuid", "chrono"] }
+utoipa = { version = "6", features = ["uuid", "jiff_0_2"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 sha2 = "0.11"
 rand = "0.10"
 hex = "0.4"
-redis = { version = "1.8.1", features = ["tokio-comp", "connection-manager"] }
+redis = { version = "1.8.3", features = ["tokio-comp", "connection-manager"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
-email_address = { version = "0.2.9", default-features = false }
-cookie = "0.18.2"
-prometheus-client = "0.25.2"
+email_address = { version = "0.2.10", default-features = false }
+cookie = "0.18.3"
+prometheus-client = "0.26"
 tower-http = { version = "0.7.1", features = ["trace", "set-header"] }

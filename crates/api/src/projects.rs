@@ -52,7 +52,7 @@ impl From<domain::Project> for ProjectResponse {
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=201,body=ProjectResponse),
+        (status=201,description="Project created",body=ProjectResponse),
     )
 )]
 pub(crate) async fn create_project(
@@ -84,7 +84,7 @@ pub(crate) async fn create_project(
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=Vec<ProjectResponse>),
+        (status=200,description="Page of organization projects",body=Vec<ProjectResponse>),
     )
 )]
 pub(crate) async fn list_projects(
@@ -115,7 +115,7 @@ pub(crate) async fn list_projects(
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=ProjectResponse),
+        (status=200,description="Project details",body=ProjectResponse),
     )
 )]
 pub(crate) async fn get_project(
@@ -141,8 +141,8 @@ pub(crate) async fn get_project(
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=ProjectResponse),
-        (status=409,body=ErrorBody),
+        (status=200,description="Renamed project",body=ProjectResponse),
+        (status=409,description="Project version conflict",body=ErrorBody),
     )
 )]
 pub(crate) async fn rename_project(

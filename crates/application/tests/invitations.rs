@@ -13,8 +13,8 @@ use application::{
     transaction::TenantTransaction,
 };
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, Utc};
 use domain::{Error, InvitationId, OrganizationId, ProjectId, UserId};
+use jiff::{SignedDuration, Timestamp};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
@@ -224,7 +224,7 @@ impl InvitationRepository for AuthorizedAdminWork {
         id: InvitationId,
         email: &str,
         is_admin: bool,
-        _: DateTime<Utc>,
+        _: Timestamp,
     ) -> Result<(), Error> {
         self.state.invitations.insert(
             id,
@@ -367,8 +367,8 @@ impl IdGenerator for SequenceIds {
 
 struct FixedClock;
 impl Clock for FixedClock {
-    fn now(&self) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_700_000_000, 0).unwrap() + Duration::seconds(1)
+    fn now(&self) -> Timestamp {
+        Timestamp::from_second(1_700_000_000).unwrap() + SignedDuration::from_secs(1)
     }
 }
 

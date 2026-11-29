@@ -1,7 +1,7 @@
 use crate::{Actor, authority::TenantAuthority};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use domain::{Error, InvitationId, OrganizationId, UserId};
+use jiff::Timestamp;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -16,7 +16,7 @@ pub struct AuditEventSummary {
     pub actor_id: UserId,
     pub action: String,
     pub subject: Uuid,
-    pub occurred_at: DateTime<Utc>,
+    pub occurred_at: Timestamp,
 }
 
 pub struct InvitationSummary {
@@ -24,7 +24,7 @@ pub struct InvitationSummary {
     pub email: String,
     pub is_admin: bool,
     pub status: InvitationStatus,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
 }
 
 pub use domain::InvitationStatus;

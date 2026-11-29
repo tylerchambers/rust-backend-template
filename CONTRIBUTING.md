@@ -14,11 +14,12 @@ from the checkout.
 Integration uses a separate Compose project and database from `just dev`.
 It needs Docker Compose 2.24.4 or later, OpenSSL 1.1.1 or later, curl and
 the system libraries for Playwright Chromium. The recipe installs the pinned
-headless browser under `.local/playwright`. On a minimal Ubuntu runner, install its system libraries first:
+headless browser under `.local/playwright`. On a minimal Ubuntu runner, use the
+Node.js LTS version in [`.node-version`](.node-version) to install Chromium's system libraries:
 
 ```sh
 bun install --frozen-lockfile
-bun sdk/node_modules/playwright/cli.js install-deps chromium
+node sdk/node_modules/playwright/cli.js install-deps chromium
 ```
 
 GitHub Actions runs `just check` and `just integration` on pull requests.

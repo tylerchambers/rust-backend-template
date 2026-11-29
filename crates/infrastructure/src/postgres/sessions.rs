@@ -1,8 +1,8 @@
 use super::{Database, authentication::token_hash};
 use application::Actor;
 use application::authentication::{CurrentAccount, SessionSummary};
-use chrono::{DateTime, Utc};
 use domain::{Error, SessionId};
+use jiff_sqlx::Timestamp;
 use uuid::Uuid;
 fn storage(error: sqlx::Error) -> Error {
     super::errors::unavailable(error, "auth")
@@ -105,7 +105,7 @@ impl Database {
             .map_err(storage)?;
         let (user_id, caller_id) = lock_live_caller_user(&mut tx, &hash).await?;
         touch_live_session(&mut tx, user_id, caller_id, &hash).await?;
-        let rows = sqlx::query_as::<_, (Uuid, DateTime<Utc>, DateTime<Utc>, DateTime<Utc>)>(
+        let rows = sqlx::query_as::<_, (Uuid, Timestamp, Timestamp, Timestamp)>(
             r"
             SELECT id, created_at, last_seen_at, expires_at
             FROM sessions
@@ -130,9 +130,9 @@ impl Database {
                 |(id, created_at, last_seen_at, expires_at)| SessionSummary {
                     id: SessionId::from(id),
                     is_current: id == caller_id,
-                    created_at,
-                    last_seen_at,
-                    expires_at,
+                    created_at: created_at.to_jiff(),
+                    last_seen_at: last_seen_at.to_jiff(),
+                    expires_at: expires_at.to_jiff(),
                 },
             )
             .collect())

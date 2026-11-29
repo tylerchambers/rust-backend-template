@@ -17,10 +17,7 @@ async fn session(db: &Database, email: &str) -> (application::Actor, String) {
     (db.consume_login(&link, &token).await.unwrap(), token)
 }
 
-async fn revocation_record(
-    db: &Database,
-    id: domain::SessionId,
-) -> (chrono::DateTime<chrono::Utc>, i64) {
+async fn revocation_record(db: &Database, id: domain::SessionId) -> (jiff_sqlx::Timestamp, i64) {
     sqlx::query_as(
         "SELECT revoked_at, (SELECT count(*) FROM identity_audit
          WHERE session_id=$1 AND action='session.revoked') FROM sessions WHERE id=$1",

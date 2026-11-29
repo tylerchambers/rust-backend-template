@@ -47,7 +47,7 @@
         },
         "responses": {
           "200": {
-            "description": "",
+            "description": "Login confirmed and session established",
             "content": {
               "application/json": {
                 "schema": {
@@ -57,7 +57,7 @@
             }
           },
           "401": {
-            "description": "",
+            "description": "Login confirmation rejected",
             "content": {
               "application/json": {
                 "schema": {
@@ -137,7 +137,7 @@
         ],
         "responses": {
           "204": {
-            "description": ""
+            "description": "Signed out"
           },
           "default": {
             "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
@@ -195,10 +195,10 @@
         },
         "responses": {
           "202": {
-            "description": ""
+            "description": "Login request accepted"
           },
           "429": {
-            "description": "",
+            "description": "Login request rate limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -240,7 +240,7 @@
         ],
         "responses": {
           "200": {
-            "description": "",
+            "description": "Page of the current account's sessions",
             "content": {
               "application/json": {
                 "schema": {
@@ -298,7 +298,7 @@
         ],
         "responses": {
           "204": {
-            "description": ""
+            "description": "All sessions revoked"
           },
           "default": {
             "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
@@ -346,7 +346,7 @@
         ],
         "responses": {
           "204": {
-            "description": ""
+            "description": "Current session rotated"
           },
           "default": {
             "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
@@ -403,10 +403,10 @@
         ],
         "responses": {
           "204": {
-            "description": ""
+            "description": "Session revoked"
           },
           "404": {
-            "description": "",
+            "description": "Session not found for this account",
             "content": {
               "application/json": {
                 "schema": {
@@ -441,7 +441,7 @@
         "operationId": "get_me",
         "responses": {
           "200": {
-            "description": "",
+            "description": "Current account",
             "content": {
               "application/json": {
                 "schema": {
@@ -488,7 +488,7 @@
         ],
         "responses": {
           "200": {
-            "description": "",
+            "description": "Page of the current account's organizations",
             "content": {
               "application/json": {
                 "schema": {
@@ -554,7 +554,7 @@
         },
         "responses": {
           "201": {
-            "description": "",
+            "description": "Organization created",
             "content": {
               "application/json": {
                 "schema": {
@@ -600,7 +600,7 @@
         ],
         "responses": {
           "200": {
-            "description": "",
+            "description": "Organization summary",
             "content": {
               "application/json": {
                 "schema": {
@@ -656,7 +656,7 @@
         ],
         "responses": {
           "200": {
-            "description": "",
+            "description": "Page of organization audit events",
             "content": {
               "application/json": {
                 "schema": {
@@ -715,7 +715,7 @@
         ],
         "responses": {
           "200": {
-            "description": "",
+            "description": "Page of organization invitations",
             "content": {
               "application/json": {
                 "schema": {
@@ -790,7 +790,7 @@
         },
         "responses": {
           "201": {
-            "description": "",
+            "description": "Invitation created",
             "content": {
               "application/json": {
                 "schema": {
@@ -873,7 +873,7 @@
         },
         "responses": {
           "204": {
-            "description": ""
+            "description": "Invitation accepted"
           },
           "default": {
             "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
@@ -939,7 +939,7 @@
         ],
         "responses": {
           "204": {
-            "description": ""
+            "description": "Invitation revoked"
           },
           "default": {
             "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
@@ -988,7 +988,7 @@
         ],
         "responses": {
           "200": {
-            "description": "",
+            "description": "Page of member directory entries",
             "content": {
               "application/json": {
                 "schema": {
@@ -1047,7 +1047,7 @@
         ],
         "responses": {
           "200": {
-            "description": "",
+            "description": "Page of organization memberships",
             "content": {
               "application/json": {
                 "schema": {
@@ -1123,7 +1123,7 @@
         ],
         "responses": {
           "204": {
-            "description": ""
+            "description": "Member removed from organization"
           },
           "default": {
             "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
@@ -1199,7 +1199,7 @@
         },
         "responses": {
           "204": {
-            "description": ""
+            "description": "Member role updated"
           },
           "default": {
             "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
@@ -1248,7 +1248,7 @@
         ],
         "responses": {
           "200": {
-            "description": "",
+            "description": "Page of organization projects",
             "content": {
               "application/json": {
                 "schema": {
@@ -1323,7 +1323,7 @@
         },
         "responses": {
           "201": {
-            "description": "",
+            "description": "Project created",
             "content": {
               "application/json": {
                 "schema": {
@@ -1378,7 +1378,7 @@
         ],
         "responses": {
           "200": {
-            "description": "",
+            "description": "Project details",
             "content": {
               "application/json": {
                 "schema": {
@@ -1459,7 +1459,7 @@
         },
         "responses": {
           "200": {
-            "description": "",
+            "description": "Renamed project",
             "content": {
               "application/json": {
                 "schema": {
@@ -1469,7 +1469,7 @@
             }
           },
           "409": {
-            "description": "",
+            "description": "Project version conflict",
             "content": {
               "application/json": {
                 "schema": {

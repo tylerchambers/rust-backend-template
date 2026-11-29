@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: docker.io/library/postgres:17-alpine@sha256:18cfe3ef5e6815560c98237d6216d1e5119702fb0f3894c8785dd58b8bbe5d73
+    image: docker.io/library/postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     environment:
       POSTGRES_DB: template
       POSTGRES_PASSWORD: local-template-test
@@ -11,12 +11,12 @@ services:
       timeout: 2s
       retries: 20
   mailpit:
-    image: docker.io/axllent/mailpit:v1.27.8@sha256:6abc8e633df15eaf785cfcf38bae48e66f64beecdc03121e249d0f9ec15f0707
+    image: docker.io/axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
     environment:
       MP_DISABLE_VERSION_CHECK: "true"
     ports: ["127.0.0.1:51029:1025", "127.0.0.1:58029:8025"]
   redis:
-    image: docker.io/library/redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
+    image: docker.io/library/redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
     ports: ["127.0.0.1:56379:6379"]
     profiles: ["redis"]
 # Development credentials only. Migration/runtime role provisioning is explicit.

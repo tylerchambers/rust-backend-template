@@ -72,7 +72,7 @@ impl application::invitations::InvitationRepository for TenantWork {
         id: InvitationId,
         email: &str,
         is_admin: bool,
-        expires_at: chrono::DateTime<chrono::Utc>,
+        expires_at: jiff::Timestamp,
     ) -> Result<(), Error> {
         sqlx::query(
             r"
@@ -84,7 +84,7 @@ impl application::invitations::InvitationRepository for TenantWork {
         .bind(self.organization)
         .bind(email)
         .bind(is_admin)
-        .bind(expires_at)
+        .bind(jiff_sqlx::Timestamp::from(expires_at))
         .execute(&mut *self.tx)
         .await
         .map_err(storage)?;

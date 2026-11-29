@@ -12,9 +12,9 @@ use infrastructure::postgres::Database;
 use infrastructure::system::{SystemIds, SystemSecrets};
 use std::sync::Arc;
 use uuid::Uuid;
-struct FixedClock(chrono::DateTime<chrono::Utc>);
+struct FixedClock(jiff::Timestamp);
 impl application::Clock for FixedClock {
-    fn now(&self) -> chrono::DateTime<chrono::Utc> {
+    fn now(&self) -> jiff::Timestamp {
         self.0
     }
 }
@@ -117,8 +117,7 @@ async fn concurrent_invitation_acceptance_is_mailbox_request_and_token_bound() {
         .create(&admin, "Invitations".into())
         .await
         .unwrap();
-    let fixed_now =
-        chrono::DateTime::from_timestamp(chrono::Utc::now().timestamp() + 300, 0).unwrap();
+    let fixed_now = jiff::Timestamp::from_second(jiff::Timestamp::now().as_second() + 300).unwrap();
     let service = Invitations::new(
         db.clone(),
         Arc::new(SystemIds),
@@ -133,13 +132,16 @@ async fn concurrent_invitation_acceptance_is_mailbox_request_and_token_bound() {
         )
         .await
         .unwrap();
-    let expires_at: chrono::DateTime<chrono::Utc> =
+    let expires_at: jiff_sqlx::Timestamp =
         sqlx::query_scalar("SELECT expires_at FROM invitations WHERE id=$1")
             .bind(invitation.into_uuid())
             .fetch_one(&db.pool)
             .await
             .unwrap();
-    assert_eq!(expires_at, fixed_now + chrono::Duration::hours(24));
+    assert_eq!(
+        expires_at.to_jiff(),
+        fixed_now + jiff::SignedDuration::from_hours(24)
+    );
     assert_undelivered_invitation(&db, invitation).await;
     let token = deliver(&db, org, invitation).await;
     let other_org = organizations
@@ -234,7 +236,7 @@ async fn assert_invitation_controls(
         .revoke_invitation(&other, org, cancelled)
         .await
         .unwrap();
-    let revoked_at: chrono::DateTime<chrono::Utc> =
+    let revoked_at: jiff_sqlx::Timestamp =
         sqlx::query_scalar("SELECT revoked_at FROM invitations WHERE id=$1")
             .bind(cancelled.into_uuid())
             .fetch_one(&db.pool)
@@ -244,7 +246,7 @@ async fn assert_invitation_controls(
         service.revoke_invitation(&other, org, cancelled).await,
         Err(Error::NotFound)
     );
-    let after_repeat: (chrono::DateTime<chrono::Utc>, i64) = sqlx::query_as(
+    let after_repeat: (jiff_sqlx::Timestamp, i64) = sqlx::query_as(
         "SELECT revoked_at, (SELECT count(*) FROM audit_events WHERE organization_id=$1 AND action='invitation.revoked' AND subject=$2) FROM invitations WHERE id=$2",
     )
     .bind(org.into_uuid())

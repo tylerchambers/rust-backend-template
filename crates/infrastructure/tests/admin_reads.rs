@@ -172,7 +172,7 @@ async fn assert_event_pages(
         assert_eq!(row.actor_id.into_uuid(), local.users[0]);
         assert_eq!(row.action, "membership.role_changed");
         assert_eq!(row.subject, local.users[i]);
-        assert_eq!(row.occurred_at.timestamp(), i64::from(i % 2 == 0));
+        assert_eq!(row.occurred_at.as_second(), i64::from(i % 2 == 0));
     }
 }
 
@@ -204,7 +204,7 @@ async fn assert_authorized(
                 | (2, InvitationStatus::Expired)
                 | (3.., InvitationStatus::Pending)
         ));
-        assert_eq!(row.expires_at < chrono::Utc::now(), i < 3);
+        assert_eq!(row.expires_at < jiff::Timestamp::now(), i < 3);
     }
 
     assert_event_pages(service, actor, local, other).await;

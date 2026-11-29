@@ -31,7 +31,7 @@ pub struct MemberSummaryResponse {
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=204),
+        (status=204,description="Member removed from organization"),
     )
 )]
 pub(crate) async fn remove_member(
@@ -64,7 +64,7 @@ pub struct ChangeMemberRoleRequest {
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=204),
+        (status=204,description="Member role updated"),
     )
 )]
 pub(crate) async fn change_role(
@@ -91,7 +91,7 @@ pub(crate) async fn change_role(
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=Vec<MemberSummaryResponse>),
+        (status=200,description="Page of organization memberships",body=Vec<MemberSummaryResponse>),
     )
 )]
 pub(crate) async fn list_members(
@@ -132,7 +132,7 @@ pub struct DirectoryMemberResponse {
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=Vec<DirectoryMemberResponse>),
+        (status=200,description="Page of member directory entries",body=Vec<DirectoryMemberResponse>),
     )
 )]
 pub(crate) async fn list_member_directory(

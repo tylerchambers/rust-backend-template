@@ -9,7 +9,7 @@ use axum::{
     extract::{Path, Query, State as Extract},
     http::HeaderMap,
 };
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -20,7 +20,7 @@ pub struct AuditEventResponse {
     actor_id: Uuid,
     action: String,
     subject: Uuid,
-    occurred_at: DateTime<Utc>,
+    occurred_at: Timestamp,
 }
 
 #[utoipa::path(
@@ -33,7 +33,7 @@ pub struct AuditEventResponse {
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=Vec<AuditEventResponse>),
+        (status=200,description="Page of organization audit events",body=Vec<AuditEventResponse>),
     )
 )]
 pub(crate) async fn list_audit_events(

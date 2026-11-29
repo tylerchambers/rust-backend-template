@@ -178,6 +178,14 @@ fn every_operation_describes_errors_and_html_pages_describe_text() {
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
     for (path, item) in contract["paths"].as_object().unwrap() {
         for operation in item.as_object().unwrap().values() {
+            for (status, response) in operation["responses"].as_object().unwrap() {
+                assert!(
+                    response["description"]
+                        .as_str()
+                        .is_some_and(|text| !text.trim().is_empty()),
+                    "{path} {status}: missing response description"
+                );
+            }
             assert_eq!(
                 operation["responses"]["default"]["content"]["application/json"]["schema"]["$ref"],
                 "#/components/schemas/ErrorBody",

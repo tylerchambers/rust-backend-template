@@ -16,8 +16,8 @@ impl application::IdGenerator for SystemIds {
 }
 pub struct SystemClock;
 impl application::Clock for SystemClock {
-    fn now(&self) -> chrono::DateTime<chrono::Utc> {
-        chrono::Utc::now()
+    fn now(&self) -> jiff::Timestamp {
+        jiff::Timestamp::now()
     }
 }
 

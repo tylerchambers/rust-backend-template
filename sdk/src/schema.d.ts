@@ -473,6 +473,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Login confirmed and session established */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -481,6 +482,7 @@ export interface operations {
                     "application/json": components["schemas"]["IdentityResponse"];
                 };
             };
+            /** @description Login confirmation rejected */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -543,6 +545,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Signed out */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -578,12 +581,14 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Login request accepted */
             202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            /** @description Login request rate limit exceeded */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -615,6 +620,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Page of the current account's sessions */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -648,6 +654,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description All sessions revoked */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -679,6 +686,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Current session rotated */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -712,12 +720,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Session revoked */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            /** @description Session not found for this account */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -746,6 +756,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Current account */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -777,6 +788,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Page of the current account's organizations */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -814,6 +826,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Organization created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -844,6 +857,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Organization summary */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -877,6 +891,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Page of organization audit events */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -910,6 +925,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Page of organization invitations */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -949,6 +965,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Invitation created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -989,6 +1006,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Invitation accepted */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1023,6 +1041,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Invitation revoked */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1054,6 +1073,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Page of member directory entries */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1087,6 +1107,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Page of organization memberships */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1123,6 +1144,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Member removed from organization */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1161,6 +1183,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Member role updated */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1192,6 +1215,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Page of organization projects */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1231,6 +1255,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Project created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1262,6 +1287,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Project details */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1302,6 +1328,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Renamed project */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1310,6 +1337,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectResponse"];
                 };
             };
+            /** @description Project version conflict */
             409: {
                 headers: {
                     [name: string]: unknown;

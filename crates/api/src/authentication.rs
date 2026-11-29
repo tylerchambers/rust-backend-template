@@ -44,7 +44,7 @@ pub struct CurrentAccountResponse {
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=CurrentAccountResponse),
+        (status=200,description="Current account",body=CurrentAccountResponse),
     )
 )]
 pub(crate) async fn get_me(
@@ -75,8 +75,8 @@ pub(crate) async fn get_me(
     ),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=202),
-        (status=429,body=ErrorBody),
+        (status=202,description="Login request accepted"),
+        (status=429,description="Login request rate limit exceeded",body=ErrorBody),
     )
 )]
 pub(crate) async fn request_login(
@@ -97,8 +97,8 @@ pub(crate) async fn request_login(
     ),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=IdentityResponse),
-        (status=401,body=ErrorBody),
+        (status=200,description="Login confirmed and session established",body=IdentityResponse),
+        (status=401,description="Login confirmation rejected",body=ErrorBody),
     )
 )]
 pub(crate) async fn confirm(
@@ -144,7 +144,7 @@ pub(crate) async fn confirmation(Extract(state): Extract<State>) -> Response {
     ),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=204),
+        (status=204,description="Signed out"),
     )
 )]
 pub(crate) async fn logout(

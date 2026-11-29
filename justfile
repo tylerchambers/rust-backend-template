@@ -59,7 +59,7 @@ fmt: _install
 # Live dependency checks: CI on dependency changes and on a schedule.
 audit: _install
     bun audit
-    cargo install --locked --version '=0.20.2' --root .local/tools cargo-deny
+    cargo install --locked --version '=0.22.2' --root .local/tools cargo-deny
     .local/tools/bin/cargo-deny --locked check --deny warnings
 
 # DATABASE_URL must be the deployment/migration credential, not the runtime role.

@@ -7,8 +7,8 @@ use application::{
     transaction::TenantTransaction,
 };
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use domain::{Error, InvitationId, UserId};
+use jiff_sqlx::Timestamp;
 use uuid::Uuid;
 
 fn storage(error: sqlx::Error) -> Error {
@@ -21,7 +21,7 @@ impl AdminReadTransaction for TenantWork {
         &mut self,
         after: Option<InvitationId>,
     ) -> Result<Vec<InvitationSummary>, Error> {
-        let rows = sqlx::query_as::<_, (Uuid, String, bool, DateTime<Utc>, bool, bool, bool)>(
+        let rows = sqlx::query_as::<_, (Uuid, String, bool, Timestamp, bool, bool, bool)>(
             "SELECT id,email,is_admin,expires_at,accepted_at IS NOT NULL,revoked_at IS NOT NULL,
                     expires_at <= clock_timestamp()
              FROM invitations WHERE organization_id=$1 AND ($2::uuid IS NULL OR id>$2)
@@ -40,7 +40,7 @@ impl AdminReadTransaction for TenantWork {
                         email,
                         is_admin,
                         status: InvitationStatus::resolve(accepted, revoked, expired)?,
-                        expires_at,
+                        expires_at: expires_at.to_jiff(),
                     })
                 },
             )
@@ -48,7 +48,7 @@ impl AdminReadTransaction for TenantWork {
     }
 
     async fn audit_events(&mut self, after: Option<Uuid>) -> Result<Vec<AuditEventSummary>, Error> {
-        type EventRow = (Uuid, Uuid, String, Uuid, DateTime<Utc>);
+        type EventRow = (Uuid, Uuid, String, Uuid, Timestamp);
         let query = if let Some(id) = after {
             sqlx::query_as::<_, EventRow>(
                 "SELECT id,actor_id,action,subject,occurred_at FROM audit_events
@@ -75,7 +75,7 @@ impl AdminReadTransaction for TenantWork {
                     actor_id: actor_id.into(),
                     action,
                     subject,
-                    occurred_at,
+                    occurred_at: occurred_at.to_jiff(),
                 },
             )
             .collect())

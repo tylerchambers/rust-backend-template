@@ -1,7 +1,7 @@
 use crate::{Actor, Secrets};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use domain::{Error, SessionId, UserId};
+use jiff::Timestamp;
 use std::sync::Arc;
 
 /// Account identity resolved from a live session.
@@ -15,9 +15,9 @@ pub struct CurrentAccount {
 pub struct SessionSummary {
     pub id: SessionId,
     pub is_current: bool,
-    pub created_at: DateTime<Utc>,
-    pub last_seen_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub last_seen_at: Timestamp,
+    pub expires_at: Timestamp,
 }
 
 /// Newly issued bearer credentials; never include the token in logs.

@@ -10,8 +10,8 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use chrono::{DateTime, Utc};
 use domain::Error;
+use jiff::Timestamp;
 use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -20,9 +20,9 @@ use uuid::Uuid;
 pub struct SessionSummaryResponse {
     id: Uuid,
     is_current: bool,
-    created_at: DateTime<Utc>,
-    last_seen_at: DateTime<Utc>,
-    expires_at: DateTime<Utc>,
+    created_at: Timestamp,
+    last_seen_at: Timestamp,
+    expires_at: Timestamp,
 }
 
 #[utoipa::path(
@@ -34,7 +34,7 @@ pub struct SessionSummaryResponse {
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=Vec<SessionSummaryResponse>),
+        (status=200,description="Page of the current account's sessions",body=Vec<SessionSummaryResponse>),
     )
 )]
 pub(crate) async fn sessions(
@@ -74,8 +74,8 @@ pub(crate) async fn sessions(
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=204),
-        (status=404,body=ErrorBody),
+        (status=204,description="Session revoked"),
+        (status=404,description="Session not found for this account",body=ErrorBody),
     )
 )]
 pub(crate) async fn revoke_session(
@@ -112,7 +112,7 @@ pub(crate) async fn revoke_session(
     ),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=204),
+        (status=204,description="All sessions revoked"),
     )
 )]
 pub(crate) async fn revoke_all(
@@ -143,7 +143,7 @@ pub(crate) async fn revoke_all(
     ),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=204),
+        (status=204,description="Current session rotated"),
     )
 )]
 pub(crate) async fn rotate(

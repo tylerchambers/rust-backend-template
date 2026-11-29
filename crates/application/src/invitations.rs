@@ -27,7 +27,7 @@ pub trait InvitationRepository: Send {
         id: InvitationId,
         email: &str,
         is_admin: bool,
-        expires_at: chrono::DateTime<chrono::Utc>,
+        expires_at: jiff::Timestamp,
     ) -> Result<(), Error>;
     async fn enqueue_invitation(
         &mut self,
@@ -154,7 +154,7 @@ impl Invitations {
             id,
             email,
             is_admin,
-            self.clock.now() + chrono::Duration::hours(24),
+            self.clock.now() + jiff::SignedDuration::from_hours(24),
         )
         .await?;
         tx.enqueue_invitation(id, actor.correlation_id).await?;

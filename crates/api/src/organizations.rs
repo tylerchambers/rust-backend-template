@@ -36,7 +36,7 @@ pub struct OrganizationSummaryResponse {
     ),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=201,body=OrganizationResponse),
+        (status=201,description="Organization created",body=OrganizationResponse),
     )
 )]
 pub(crate) async fn create_org(
@@ -61,7 +61,7 @@ pub(crate) async fn create_org(
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=Vec<OrganizationSummaryResponse>),
+        (status=200,description="Page of the current account's organizations",body=Vec<OrganizationSummaryResponse>),
     )
 )]
 pub(crate) async fn list_organizations(
@@ -94,7 +94,7 @@ pub(crate) async fn list_organizations(
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=OrganizationSummaryResponse),
+        (status=200,description="Organization summary",body=OrganizationSummaryResponse),
     )
 )]
 pub(crate) async fn get_organization(

@@ -10,7 +10,7 @@ use axum::{
     extract::{Path, Query, State as Extract},
     http::{HeaderMap, StatusCode},
 };
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -41,7 +41,7 @@ pub struct InvitationSummaryResponse {
     email: String,
     is_admin: bool,
     status: InvitationStatusResponse,
-    expires_at: DateTime<Utc>,
+    expires_at: Timestamp,
 }
 
 #[utoipa::path(
@@ -54,7 +54,7 @@ pub struct InvitationSummaryResponse {
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,body=Vec<InvitationSummaryResponse>),
+        (status=200,description="Page of organization invitations",body=Vec<InvitationSummaryResponse>),
     )
 )]
 pub(crate) async fn list_invitations(
@@ -100,7 +100,7 @@ pub struct InvitationRequest {
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=204),
+        (status=204,description="Invitation revoked"),
     )
 )]
 pub(crate) async fn revoke_invitation(
@@ -128,7 +128,7 @@ pub(crate) async fn revoke_invitation(
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=201,body=InvitationResponse),
+        (status=201,description="Invitation created",body=InvitationResponse),
     )
 )]
 pub(crate) async fn invite(
@@ -161,7 +161,7 @@ pub(crate) async fn invite(
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=204),
+        (status=204,description="Invitation accepted"),
     )
 )]
 pub(crate) async fn accept(

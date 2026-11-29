@@ -11,6 +11,7 @@
 !apps/server/
 !apps/worker/
 !apps/frontend/package.json
+!apps/frontend/build.ts
 !apps/frontend/index.html
 !apps/frontend/tsconfig.json
 !apps/frontend/src/
