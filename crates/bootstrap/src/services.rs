@@ -1,21 +1,15 @@
-use crate::{Failure, config::Config};
-use application::Authentication;
-use application::Organizations;
-use application::Projects;
-use application::administration::Administration;
-use application::invitations::Invitations;
-use application::memberships::Memberships;
+use crate::Config;
 use infrastructure::InfraResult;
-use infrastructure::postgres::Database;
 use infrastructure::smtp::SmtpMailer;
-use infrastructure::system::SystemClock;
-use infrastructure::system::SystemIds;
-use infrastructure::system::SystemSecrets;
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::{sync::Arc, time::Duration};
 
 impl Config {
-    pub(crate) async fn pool(&self) -> InfraResult<PgPool> {
+    /// Connect the runtime pool with bounded acquisition and database timeouts.
+    ///
+    /// # Errors
+    /// Returns an error if the pool cannot connect or initialize its connections.
+    pub async fn pool(&self) -> InfraResult<PgPool> {
         Ok(PgPoolOptions::new()
             .max_connections(10)
             .acquire_timeout(Duration::from_secs(5))
@@ -25,7 +19,12 @@ impl Config {
             .connect(&self.database)
             .await?)
     }
-    pub(crate) fn mail(&self) -> InfraResult<Arc<SmtpMailer>> {
+
+    /// Construct the mail adapter for the configured delivery mode.
+    ///
+    /// # Errors
+    /// Returns an error for missing or invalid SMTP settings.
+    pub fn mail(&self) -> InfraResult<Arc<SmtpMailer>> {
         if self.capture {
             Ok(Arc::new(SmtpMailer::local_capture(
                 "127.0.0.1",
@@ -45,60 +44,16 @@ impl Config {
         }
     }
 }
-pub(crate) async fn enforce_runtime_role(pool: &PgPool) -> InfraResult<()> {
+
+/// Reject privileged database connections before serving requests or jobs.
+///
+/// # Errors
+/// Returns an error if the role cannot be inspected, owns application tables,
+/// is a superuser or bypasses row-level security.
+pub async fn enforce_runtime_role(pool: &PgPool) -> InfraResult<()> {
     let unsafe_role:bool=sqlx::query_scalar("SELECT rolsuper OR rolbypassrls OR EXISTS(SELECT 1 FROM pg_tables WHERE schemaname='public' AND tableowner=current_user) FROM pg_roles WHERE rolname=current_user").fetch_one(pool).await?;
     if unsafe_role {
         return Err("runtime role must be nonowner and NOBYPASSRLS".into());
     }
     Ok(())
-}
-
-/// Immutable construction result, passed directly to the server composition root.
-/// Application code never looks up dependencies through this bundle.
-pub(crate) struct ServerServices {
-    pub(crate) db: Arc<Database>,
-    pub(crate) state: api::State,
-    pub(crate) redis: Option<Arc<infrastructure::redis::RedisAdapters>>,
-}
-impl ServerServices {
-    pub(crate) async fn build(config: &Config, pool: &PgPool) -> Result<Self, Failure> {
-        let db = Arc::new(Database::new(pool.clone()).map_err(|_| Failure::Dependency)?);
-        let secrets = Arc::new(SystemSecrets);
-        let mail = config.mail().map_err(|_| Failure::Configuration)?;
-        let mut auth = Authentication::new(db.clone(), mail, secrets.clone());
-        let mut projects = Projects::new(db.clone(), Arc::new(SystemIds));
-        let mut redis_metrics = None;
-        if let Ok(url) = std::env::var("REDIS_URL") {
-            let redis = Arc::new(
-                infrastructure::redis::RedisAdapters::connect(
-                    &url,
-                    &std::env::var("ENVIRONMENT").map_err(|_| Failure::Configuration)?,
-                )
-                .await
-                .map_err(|_| Failure::Dependency)?,
-            );
-            auth = auth.with_limiter(redis.clone());
-            redis_metrics = Some(redis.clone());
-            projects = projects.with_cache(redis);
-        }
-        let state = api::State::new(
-            Arc::new(auth),
-            Arc::new(Organizations::new(db.clone(), Arc::new(SystemIds))),
-            Arc::new(projects),
-            secrets,
-            config.origin.clone(),
-            Arc::new(Memberships::new(db.clone())),
-            Arc::new(Invitations::new(
-                db.clone(),
-                Arc::new(SystemIds),
-                Arc::new(SystemClock),
-            )),
-            Arc::new(Administration::new(db.clone())),
-        );
-        Ok(Self {
-            db,
-            state,
-            redis: redis_metrics,
-        })
-    }
 }

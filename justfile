@@ -1,4 +1,6 @@
 compose := "docker compose -f compose.dev.yaml"
+dev_origin := "http://localhost:58039"
+dev_api := "127.0.0.1:58040"
 biome := "bun sdk/node_modules/@biomejs/biome/bin/biome check --error-on-warnings"
 export CARGO_TARGET_DIR := justfile_directory() / "target"
 export RUSTUP_AUTO_INSTALL := "0"
@@ -24,19 +26,29 @@ _install:
     @test "$(bun --version)" = "$(cat .bun-version)" && test "$(bun -p 'require("./package.json").packageManager')" = "bun@$(cat .bun-version)" || { echo "Install Bun $(cat .bun-version); .bun-version and packageManager must agree." >&2; exit 1; }
     bun install --frozen-lockfile
 
-# Start the local workspace. Ctrl-C stops the API and worker.
+# Start the native API, worker and loopback static edge.
 dev: _build _deps
-    @echo 'Workspace: http://localhost:58039 | email: http://localhost:58029 | Ctrl-C to quit'
-    env -u REDIS_URL DATABASE_URL=postgres://template_app:local-app-test@127.0.0.1:55439/template PUBLIC_ORIGIN=http://localhost:58039 BIND_ADDRESS=127.0.0.1:58039 ENVIRONMENT=development MAIL_MODE=capture SMTP_PORT=51029 bun run --parallel dev:server dev:worker
+    #!/usr/bin/env bash
+    set -eu
+    pg=$({{compose}} port postgres 5432)
+    smtp=$({{compose}} port mailpit 1025)
+    echo "Workspace: {{dev_origin}} | email: http://$({{compose}} port mailpit 8025) | Ctrl-C to quit"
+    export PUBLIC_ORIGIN={{quote(dev_origin)}} EDGE_SITE={{quote(dev_origin)}} EDGE_BIND=127.0.0.1
+    export BIND_ADDRESS={{quote(dev_api)}} API_UPSTREAM={{quote(dev_api)}} TRUSTED_PROXIES=127.0.0.1/32
+    export FRONTEND_HTML_ROOT="$PWD/apps/frontend/dist" FRONTEND_ASSETS_ROOT="$PWD/apps/frontend/dist/assets"
+    export DATABASE_URL="postgres://template_app:local-app-test@$pg/template" ENVIRONMENT=development MAIL_MODE=capture SMTP_PORT="${smtp##*:}"
+    unset REDIS_URL
+    exec bun run --parallel dev:edge dev:server dev:worker
 
 _build: _install
     bun run --filter frontend build
-    cargo build --locked -p server -p worker -p cli
+    cargo build --locked -p server --bin server
+    cargo build --locked -p worker --bin worker
 
 # Start local PostgreSQL and Mailpit, migrate, and provision the restricted runtime role.
 _deps:
     {{compose}} up -d --wait --wait-timeout 60 postgres mailpit
-    DATABASE_URL=postgres://postgres:local-template-test@127.0.0.1:55439/template cargo run --locked -p cli -- migrate
+    DATABASE_URL="postgres://postgres:local-template-test@$({{compose}} port postgres 5432)/template" cargo run --locked -p migrate --bin migrate
     {{compose}} exec -T postgres psql -U postgres -d template -v ON_ERROR_STOP=1 -c "ALTER ROLE template_app LOGIN PASSWORD 'local-app-test'"
 
 # Stop the development services; keep the database for next time.
@@ -51,6 +63,17 @@ seed: _deps
 frontend: _install
     bun run --filter frontend dev
 
+# Build and package a static release. No database, API or Rust toolchain required.
+frontend-bundle output_directory: _install
+    #!/usr/bin/env bash
+    set -eu
+    out={{quote(output_directory)}}
+    bun run --filter frontend build
+    mkdir -p "$out"
+    COPYFILE_DISABLE=1 tar -czf "$out/frontend.tar.gz" -C apps/frontend/dist index.html assets
+    cd "$out"
+    if command -v sha256sum >/dev/null; then sha256sum frontend.tar.gz; else shasum -a 256 frontend.tar.gz; fi > frontend.tar.gz.sha256
+
 # Apply safe formatting fixes.
 fmt: _install
     cargo fmt --all
@@ -64,7 +87,7 @@ audit: _install
 
 # DATABASE_URL must be the deployment/migration credential, not the runtime role.
 migrate:
-    cargo run --locked -p cli -- migrate
+    cargo run --locked -p migrate --bin migrate
 
 # Update both checked-in contract artifacts after successful generation.
 openapi: _install (_contract "write")
@@ -75,7 +98,7 @@ _contract mode:
     mkdir -p "$CARGO_TARGET_DIR"
     tmp=$(mktemp -d "$CARGO_TARGET_DIR/contract.XXXXXXXX")
     trap 'rm -rf "$tmp"' EXIT
-    cargo run --locked --quiet -p cli -- openapi > "$tmp/openapi.json"
+    cargo run --locked --quiet -p api --bin openapi > "$tmp/openapi.json"
     bun run --cwd sdk generate.ts "$tmp/openapi.json" "$tmp/schema.d.ts"
     if [[ {{quote(mode)}} == write ]]; then
         mv "$tmp/openapi.json" openapi.json
@@ -86,73 +109,5 @@ _contract mode:
     fi
 
 # Run each product journey once, against disposable services isolated from development.
-integration: _build
-    #!/usr/bin/env bash
-    set -euo pipefail
-    project="rbt-integration-$(bun -p 'crypto.randomUUID()')"
-    compose=(docker compose -p "$project" -f compose.dev.yaml -f compose.integration.yaml --profile redis)
-    scratch=$(mktemp -d "${TMPDIR:-/tmp}/rbt-integration.XXXXXXXX")
-    export TMPDIR="$scratch" TEST_TLS_DIR="$scratch/smtp" TEST_SMTP_CERT="$scratch/smtp/cert.pem"
-    server= worker=
-    cleanup() {
-        status=$?
-        trap - EXIT
-        trap '' INT TERM
-        for pid in $server $worker; do kill "$pid" 2>/dev/null || true; done
-        for pid in $server $worker; do wait "$pid" || true; done
-        if ((status != 0)); then
-            for log in "$scratch"/*.log; do [[ ! -f $log ]] || tail -n 30 "$log" >&2; done
-            "${compose[@]}" logs --tail 20 smoke >&2 || true
-        fi
-        "${compose[@]}" down --volumes --rmi local || status=1
-        rm -rf "$scratch"
-        exit "$status"
-    }
-    trap cleanup EXIT
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
-
-    mkdir "$TEST_TLS_DIR"
-    openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
-        -addext subjectAltName=DNS:localhost -addext basicConstraints=critical,CA:FALSE \
-        -addext extendedKeyUsage=serverAuth -keyout "$TEST_TLS_DIR/key.pem" -out "$TEST_SMTP_CERT"
-    chmod 755 "$TEST_TLS_DIR"
-    chmod 644 "$TEST_TLS_DIR/key.pem" "$TEST_SMTP_CERT"
-    "${compose[@]}" up -d --wait --wait-timeout 60 postgres mailpit redis
-    pg=$("${compose[@]}" port postgres 5432)
-    smtp=$("${compose[@]}" port mailpit 1025)
-    mail=$("${compose[@]}" port mailpit 8025)
-    redis=$("${compose[@]}" port redis 6379)
-    export TEST_DATABASE_URL="postgres://postgres:local-template-test@$pg/template"
-    export DATABASE_URL="postgres://template_app:local-app-test@$pg/template"
-    export SMTP_PORT="${smtp##*:}" MAILPIT_URL="http://$mail" TEST_REDIS_URL="redis://$redis"
-    unset REDIS_URL
-
-    DATABASE_URL="$TEST_DATABASE_URL" target/debug/cli migrate
-    "${compose[@]}" exec -T postgres psql -U postgres -d template -v ON_ERROR_STOP=1 -c "ALTER ROLE template_app LOGIN PASSWORD 'local-app-test'"
-    "${compose[@]}" exec -T postgres createdb -U postgres -T template seed_test
-    pg_container=$("${compose[@]}" ps -q postgres)
-    TEST_POSTGRES_CONTAINER="$pg_container" bun test tests/system/seed.integration.test.mjs
-    "${compose[@]}" exec -T postgres psql -U postgres -d template -v ON_ERROR_STOP=1 < dev/seed.sql
-    cargo test --locked --workspace --exclude domain --exclude application
-
-    "${compose[@]}" up -d --build smoke
-    image_address=$("${compose[@]}" port smoke 8080)
-    curl -fsS --max-time 3 --retry 30 --retry-all-errors --retry-delay 1 --retry-max-time 30 "http://$image_address/ready"
-
-    export BIND_ADDRESS=127.0.0.1:58139 PUBLIC_ORIGIN=http://localhost:58139 ENVIRONMENT=development MAIL_MODE=capture
-    target/debug/server >"$scratch/server.log" 2>&1 & server=$!
-    target/debug/worker >"$scratch/worker.log" 2>&1 & worker=$!
-    deadline=$((SECONDS + 30))
-    until grep -Fq 'server.ready' "$scratch/server.log" && grep -Fq 'worker.ready' "$scratch/worker.log"; do
-        kill -0 "$server" && kill -0 "$worker" || exit 1
-        ((SECONDS < deadline)) || { echo 'Native processes did not start in 30 seconds' >&2; exit 1; }
-        sleep 0.1
-    done
-    curl -fsS --max-time 3 "$PUBLIC_ORIGIN/ready"
-    bun test sdk/tests
-    export PLAYWRIGHT_BROWSERS_PATH="$PWD/.local/playwright"
-    bun sdk/node_modules/playwright/cli.js install --only-shell chromium
-    bun tests/system/frontend.mjs
-    bun tests/system/browser.mjs
-    bun tests/system/observability.mjs "$scratch/server.log" "$scratch/worker.log"
+integration:
+    bash tests/system/integration.sh

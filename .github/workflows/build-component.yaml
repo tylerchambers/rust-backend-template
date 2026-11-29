@@ -1,0 +1,40 @@
+name: Build component by digest
+on:
+  workflow_call:
+    inputs:
+      component: {required: true, type: string}
+      runner: {required: true, type: string}
+      architecture: {required: true, type: string}
+    outputs:
+      digest:
+        value: ${{ jobs.build.outputs.digest }}
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: publish
+        env:
+          COMPONENT: ${{ inputs.component }}
+          ARCH: ${{ inputs.architecture }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}-$COMPONENT"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use --driver docker-container
+          docker buildx build --platform "linux/$ARCH" --build-arg "COMPONENT=$COMPONENT" \
+            --output "type=image,name=$image,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file "$RUNNER_TEMP/build.json" .
+          digest=$(jq -er '.["containerimage.digest"] | select(test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/build.json")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"

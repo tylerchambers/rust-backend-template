@@ -2,6 +2,22 @@
 use std::process::Command;
 
 #[test]
+fn rejects_role_arguments_before_loading_configuration() {
+    for role in ["worker", "migrate", "secret-marker"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_server"))
+            .env_clear()
+            .arg(role)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert_eq!(
+            output.stderr,
+            b"{\"level\":\"error\",\"code\":\"invalid_command\"}\n"
+        );
+    }
+}
+
+#[test]
 fn runtime_role_and_listener_failures_are_distinct() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let admin = std::env::var("TEST_DATABASE_URL").unwrap();

@@ -1,79 +1,33 @@
-# PostgreSQL and SMTP are operator-managed services outside this project.
-name: rust-backend-template-prod
-
-x-backend: &backend
-  image: ${BACKEND_IMAGE:?set reviewed backend image reference with sha256 digest}
-  user: "65532:65532"
-  read_only: true
-  cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true"]
-
-x-runtime: &runtime
-  DATABASE_URL: ${DATABASE_URL:?nonowner NOBYPASSRLS runtime credential required}
-  PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?canonical HTTPS origin required}
-  ENVIRONMENT: production
-  MAIL_MODE: smtp
-  SMTP_HOST: ${SMTP_HOST:?required}
-  SMTP_USERNAME: ${SMTP_USERNAME:?required}
-  SMTP_PASSWORD: ${SMTP_PASSWORD:?required}
-  SMTP_FROM: ${SMTP_FROM:?required}
+name: rbt-edge
 
 services:
-  migrate:
-    <<: *backend
-    command: ["migrate"]
-    environment:
-      DATABASE_URL: ${MIGRATION_DATABASE_URL:?separate deployment credential required}
-    restart: "no"
-
-  api:
-    <<: *backend
-    depends_on:
-      migrate: {condition: service_completed_successfully}
-    environment:
-      <<: *runtime
-      BIND_ADDRESS: 0.0.0.0:8080
-      TRUSTED_PROXIES: 172.30.0.2/32
-      # A value-less key is omitted from the container when unset.
-      REDIS_URL:
-    networks:
-      default: {}
-      edge:
-        ipv4_address: 172.30.0.3
-        aliases: [api-edge]
-    restart: unless-stopped
-    stop_grace_period: 30s
-
-  worker:
-    <<: *backend
-    command: ["worker"]
-    depends_on:
-      migrate: {condition: service_completed_successfully}
-    environment: *runtime
-    restart: unless-stopped
-    stop_grace_period: 30s
-
   caddy:
     image: docker.io/library/caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
-    depends_on: [api]
     environment:
-      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?canonical HTTPS origin required}
+      EDGE_SITE: ${PUBLIC_ORIGIN:?canonical HTTPS origin required}
+      API_UPSTREAM: api-edge:8080
+      FRONTEND_HTML_ROOT: /srv/frontend/current
+      FRONTEND_ASSETS_ROOT: /srv/frontend/assets
     ports: ["80:80", "443:443", "443:443/udp"]
     networks:
-      default: {}
       edge:
         ipv4_address: 172.30.0.2
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - type: bind
+        source: ${FRONTEND_RELEASE_ROOT:?absolute frontend release directory required}
+        target: /srv/frontend
+        read_only: true
+        bind:
+          create_host_path: false
       - caddy_data:/data
       - caddy_config:/config
     restart: unless-stopped
 
 networks:
   edge:
-    ipam:
-      config:
-        - subnet: 172.30.0.0/28
+    external: true
+    name: rbt-edge
 
 volumes:
   caddy_data:

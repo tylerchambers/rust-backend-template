@@ -7,7 +7,7 @@ use application::administration::{Administration, InvitationStatus};
 use application::authentication::IdentityRepository;
 use application::{Actor, Secrets};
 use domain::{Error, OrganizationId};
-use infrastructure::postgres::{Database, migrations};
+use infrastructure::postgres::Database;
 use infrastructure::system::SystemSecrets;
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -247,7 +247,7 @@ async fn admin_reads_enforce_tenant_authority_and_page_without_mutating_history(
     let setup = PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    migrations::migrate(&setup).await.unwrap();
+    migrate::migrate(&setup).await.unwrap();
     let [local, other] = tenant_pair();
     seed(&setup, &local).await;
     seed(&setup, &other).await;

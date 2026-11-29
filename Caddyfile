@@ -1,13 +1,49 @@
-{$PUBLIC_ORIGIN} {
+{
+	admin off
+}
+
+{$EDGE_SITE} {
+	bind {$EDGE_BIND:0.0.0.0}
 	encode zstd gzip
 
-	@metrics path /metrics /metrics/*
-	respond @metrics 404
+	@backend path /v1/* /health /ready /openapi.json
+	@entry {
+		method GET HEAD
+		path / /sign-in /accept-invitation
+	}
+	@asset {
+		method GET HEAD
+		path_regexp asset ^/assets/[A-Za-z0-9_][A-Za-z0-9_.-]*\.[A-Za-z0-9]+$
+	}
+	@hashed path_regexp hashed -[a-z0-9]{8}\.[A-Za-z0-9]+$
 
-	# Caddy is the public edge: overwrite X-Client-IP with the direct TCP peer
-	# so clients cannot spoof source admission, and route over the fixed edge
-	# network where api trusts only Caddy's address in TRUSTED_PROXIES.
-	reverse_proxy api-edge:8080 {
-		header_up X-Client-IP {remote_host}
+	route {
+		reverse_proxy @backend {$API_UPSTREAM} {
+			header_up X-Client-IP {remote_host}
+		}
+		header {
+			Referrer-Policy no-referrer
+			X-Content-Type-Options nosniff
+		}
+		handle @entry {
+			root * "{$FRONTEND_HTML_ROOT:/srv/frontend/current}"
+			header Cache-Control no-cache
+			rewrite * /index.html
+			file_server {
+				disable_canonical_uris
+			}
+		}
+		handle @asset {
+			root * "{$FRONTEND_ASSETS_ROOT:/srv/frontend/assets}"
+			header @hashed Cache-Control "public, max-age=31536000, immutable" {
+				match status 2xx
+			}
+			uri strip_prefix /assets
+			file_server {
+				disable_canonical_uris
+			}
+		}
+		# Includes /metrics, /metrics/* and unknown routes; no SPA fallback.
+		respond 404
 	}
 }

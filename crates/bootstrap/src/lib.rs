@@ -1,12 +1,10 @@
-//! Explicit process composition roots.
-mod cli;
+//! Configuration, resources and process lifecycle shared by API and worker.
 mod config;
-mod server;
+mod failure;
 mod services;
 mod telemetry;
-mod worker;
 
-pub use cli::{Failure, cli, migrate};
 pub use config::Config;
-pub use server::server;
-pub use worker::worker;
+pub use failure::Failure;
+pub use services::enforce_runtime_role;
+pub use telemetry::{logging, shutdown};

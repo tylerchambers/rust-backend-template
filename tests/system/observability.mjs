@@ -1,8 +1,20 @@
 import assert from "node:assert/strict";
 
-const origin = process.env.PUBLIC_ORIGIN ?? "http://localhost:58039";
+const { PUBLIC_ORIGIN, PRIVATE_API_ORIGIN } = process.env;
+assert.ok(
+	PUBLIC_ORIGIN && PRIVATE_API_ORIGIN,
+	"Expected public and private origins",
+);
 for (const path of ["/metrics", "/metrics/http"]) {
-	const response = await fetch(new URL(path, origin));
+	const publicResponse = await fetch(new URL(path, PUBLIC_ORIGIN), {
+		redirect: "manual",
+		signal: AbortSignal.timeout(5000),
+	});
+	assert.equal(publicResponse.status, 404, `public ${path}`);
+	const response = await fetch(new URL(path, PRIVATE_API_ORIGIN), {
+		redirect: "manual",
+		signal: AbortSignal.timeout(5000),
+	});
 	assert.equal(response.status, 200, path);
 	assert.equal(
 		response.headers.get("content-type"),

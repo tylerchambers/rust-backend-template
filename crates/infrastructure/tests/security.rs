@@ -15,9 +15,7 @@ async fn expiry_limits_and_hashed_storage_are_enforced() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Database::new(pool.clone()).unwrap();
     let secret = SystemSecrets;
     let email = format!("{}@example.test", Uuid::now_v7());

@@ -103,9 +103,7 @@ impl Fixture {
         let admin = PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
             .await
             .unwrap();
-        infrastructure::postgres::migrations::migrate(&admin)
-            .await
-            .unwrap();
+        migrate::migrate(&admin).await.unwrap();
         let runtime = PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
             .await
             .unwrap();

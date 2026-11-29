@@ -18,8 +18,8 @@ infrastructure and HTTP handlers.
 
 ## Quick start
 
-Install [just](https://just.systems/), rustup, the exact Bun version in
-[`.bun-version`](.bun-version), and Docker with Compose v2. From the checkout,
+Install [just](https://just.systems/), [Caddy 2](https://caddyserver.com/), rustup,
+the exact Bun version in [`.bun-version`](.bun-version), and Docker with Compose v2. From the checkout,
 `rustup toolchain install` installs the compiler, rustfmt and Clippy specified in
 [`rust-toolchain.toml`](rust-toolchain.toml). Start Docker, then run:
 
@@ -28,14 +28,14 @@ just dev
 ```
 
 This starts PostgreSQL and Mailpit, runs migrations, builds the frontend and
-starts the API and worker. Open [Project desk](http://localhost:58039/) and
+starts the API, worker and Caddy. Open [Project desk](http://localhost:58039/) and
 enter your email. A new account starts with no organizations.
 Choose **New organization** above the table to create one. After creation,
 the table shows your organization and your role.
 
 For the sample organizations, run `just seed` before first signing in as
 `owner@example.test`. The seed is optional; startup never overwrites project edits.
-Ctrl-C stops the API and worker. `just down` stops PostgreSQL and Mailpit
+Ctrl-C stops Caddy, the API and the worker. `just down` stops PostgreSQL and Mailpit
 without deleting the database.
 
 Find the email at <http://localhost:58029> and open its link. Choose
@@ -58,7 +58,9 @@ share the origin and cookies. Development email stays in the capture service.
 ## Development
 
 With `just dev` running, use `just frontend` in a second terminal to rebuild the
-browser assets on save. Refresh the page to see changes.
+browser assets on save. Refresh to see changes; neither Rust process restarts.
+Caddy serves the browser bundle and proxies API requests to `127.0.0.1:58040`.
+`just frontend-bundle <directory>` builds the static release archive without a backend.
 
 Run `just check` for the container-free checks. Run `just integration` for the
 database, worker and browser tests with disposable services. `just --list`

@@ -44,9 +44,7 @@ async fn project_policy_concurrency_and_organization_atomicity() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Arc::new(Database::new(pool.clone()).unwrap());
     let actor = sign_in(&db).await;
     let ids = Arc::new(FixedIds {

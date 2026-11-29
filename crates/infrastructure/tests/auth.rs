@@ -26,9 +26,7 @@ async fn magic_tokens_are_single_use_identity_is_unique_and_logout_revokes() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Arc::new(Database::new(pool.clone()).unwrap());
     let mail = Arc::new(Capture::default());
     let auth = Authentication::new(db.clone(), mail.clone(), Arc::new(SystemSecrets));

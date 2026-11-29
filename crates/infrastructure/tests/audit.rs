@@ -11,9 +11,7 @@ async fn identity_lifecycle_is_audited_without_credentials() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = infrastructure::postgres::Database::new(pool.clone()).unwrap();
     let email = format!("audit-{}@example.test", uuid::Uuid::now_v7());
     let login = infrastructure::system::SystemSecrets.token();

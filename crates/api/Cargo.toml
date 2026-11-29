@@ -24,6 +24,7 @@ prometheus-client.workspace = true
 cookie.workspace = true
 
 [dev-dependencies]
+migrate.workspace = true
 infrastructure.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 sqlx.workspace = true

@@ -16,9 +16,7 @@ async fn every_tenant_table_hides_other_tenants_and_discovery_is_read_only_local
     let pool = PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let user = Uuid::now_v7();
     let other_user = Uuid::now_v7();
     for u in [user, other_user] {

@@ -13,9 +13,7 @@ async fn river_worker_updates_projection_and_runs_scheduled_cleanup() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let org = Uuid::now_v7();
     let project = Uuid::now_v7();
     let (user, stale_revoked, recent_live) = seed_cleanup_sessions(&pool).await;

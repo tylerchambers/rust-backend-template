@@ -8,6 +8,7 @@
 		"apps/frontend"
 	],
 	"scripts": {
+		"dev:edge": "exec caddy run --config Caddyfile --adapter caddyfile",
 		"dev:server": "exec target/debug/server",
 		"dev:worker": "exec target/debug/worker"
 	}

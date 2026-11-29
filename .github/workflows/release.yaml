@@ -1,0 +1,100 @@
+name: Release component
+on:
+  push:
+    tags: ['frontend-v*', 'api-v*', 'worker-v*', 'migrate-v*']
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+permissions: {}
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    outputs:
+      component: ${{ steps.parse.outputs.component }}
+      version: ${{ steps.parse.outputs.version }}
+    steps:
+      - id: parse
+        shell: bash
+        run: |
+          if [[ ! $GITHUB_REF_NAME =~ ^(frontend|api|worker|migrate)-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo 'Expected a component-vX.Y.Z release tag' >&2
+            exit 1
+          fi
+          echo "component=${GITHUB_REF_NAME%%-*}" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME#*-}" >> "$GITHUB_OUTPUT"
+
+  frontend:
+    needs: tag
+    if: needs.tag.outputs.component == 'frontend'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+        with:
+          just-version: '1.59.0'
+      - run: just frontend-bundle "$RUNNER_TEMP/bundle"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes 'Static frontend bundle and SHA-256 checksum.' \
+            "$RUNNER_TEMP/bundle/frontend.tar.gz" "$RUNNER_TEMP/bundle/frontend.tar.gz.sha256"
+
+  amd64:
+    needs: tag
+    if: needs.tag.outputs.component != 'frontend'
+    permissions: {contents: read, packages: write}
+    uses: ./.github/workflows/build-component.yaml
+    with:
+      component: ${{ needs.tag.outputs.component }}
+      runner: ubuntu-24.04
+      architecture: amd64
+
+  arm64:
+    needs: tag
+    if: needs.tag.outputs.component != 'frontend'
+    permissions: {contents: read, packages: write}
+    uses: ./.github/workflows/build-component.yaml
+    with:
+      component: ${{ needs.tag.outputs.component }}
+      runner: ubuntu-24.04-arm
+      architecture: arm64
+
+  manifest:
+    needs: [tag, amd64, arm64]
+    runs-on: ubuntu-24.04
+    permissions: {contents: read, packages: write}
+    steps:
+      - env:
+          COMPONENT: ${{ needs.tag.outputs.component }}
+          VERSION: ${{ needs.tag.outputs.version }}
+          AMD64: ${{ needs.amd64.outputs.digest }}
+          ARM64: ${{ needs.arm64.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY,,}-$COMPONENT"
+          image="ghcr.io/$repo"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          token=$(curl -fsS -u "$GITHUB_ACTOR:$GH_TOKEN" --get --data-urlencode service=ghcr.io \
+            --data-urlencode "scope=repository:$repo:pull" https://ghcr.io/token | jq -er .token)
+          status=$(curl -sS --head -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+            "https://ghcr.io/v2/$repo/manifests/$VERSION")
+          if [[ $status != 404 ]]; then
+            echo "Not publishing $image:$VERSION: registry returned HTTP $status (expected 404)" >&2
+            exit 1
+          fi
+          docker buildx imagetools create --metadata-file "$RUNNER_TEMP/index.json" \
+            -t "$image:$VERSION" "$image@$AMD64" "$image@$ARM64"
+          digest=$(jq -er '.["containerimage.descriptor"].digest' "$RUNNER_TEMP/index.json")
+          printf 'Released %s:%s as %s@%s\n' "$image" "$VERSION" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"

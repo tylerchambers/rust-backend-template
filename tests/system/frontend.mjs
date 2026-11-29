@@ -98,7 +98,7 @@ const server = Bun.serve({
 			});
 		}
 		if (pathname.startsWith("/assets/")) {
-			const file = Bun.file(path.join(DIST, pathname.slice("/assets/".length)));
+			const file = Bun.file(path.join(DIST, pathname));
 			if (await file.exists()) return new Response(file);
 			return new Response("Not found", { status: 404 });
 		}

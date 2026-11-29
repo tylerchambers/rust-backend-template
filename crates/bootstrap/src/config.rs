@@ -1,4 +1,5 @@
 use infrastructure::InfraResult;
+
 pub struct Config {
     pub(crate) database: String,
     pub(crate) origin: String,
@@ -26,7 +27,17 @@ impl Config {
         }
         Ok(())
     }
-    pub(crate) fn load() -> InfraResult<Self> {
+    /// The canonical, externally visible browser origin.
+    #[must_use]
+    pub fn origin(&self) -> &str {
+        &self.origin
+    }
+
+    /// Load the common database, origin and mail settings for a runtime process.
+    ///
+    /// # Errors
+    /// Returns an error for missing or invalid settings.
+    pub fn load() -> InfraResult<Self> {
         let origin = std::env::var("PUBLIC_ORIGIN")?;
         let mail = std::env::var("MAIL_MODE")?;
         Self::validate(
@@ -39,56 +50,5 @@ impl Config {
             origin,
             capture: mail == "capture",
         })
-    }
-}
-
-/// HTTP-only listener settings; workers never load them.
-pub(crate) struct ServerConfig {
-    pub(crate) runtime: Config,
-    pub(crate) bind: String,
-    pub(crate) trusted_proxies: Vec<api::TrustedProxy>,
-}
-impl ServerConfig {
-    pub(crate) fn parse_trusted_proxies(
-        raw: &str,
-    ) -> Result<Vec<api::TrustedProxy>, domain::Error> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Ok(Vec::new());
-        }
-        trimmed.split(',').map(str::parse).collect()
-    }
-    pub(crate) fn load() -> InfraResult<Self> {
-        let trusted_proxies = match std::env::var("TRUSTED_PROXIES") {
-            Ok(raw) => Self::parse_trusted_proxies(&raw)?,
-            Err(std::env::VarError::NotPresent) => Vec::new(),
-            Err(error) => return Err(error.into()),
-        };
-        Ok(Self {
-            runtime: Config::load()?,
-            bind: std::env::var("BIND_ADDRESS").unwrap_or_else(|_| "127.0.0.1:8080".into()),
-            trusted_proxies,
-        })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::ServerConfig;
-
-    #[test]
-    fn trusted_proxies_parsing_accepts_empty_and_csv_and_rejects_malformed() {
-        assert_eq!(ServerConfig::parse_trusted_proxies(""), Ok(Vec::new()));
-        assert_eq!(ServerConfig::parse_trusted_proxies("   "), Ok(Vec::new()));
-        assert_eq!(
-            ServerConfig::parse_trusted_proxies("172.30.0.2/32, fd00::/64").map(|v| v.len()),
-            Ok(2)
-        );
-        for invalid in ["172.30.0.2,", ",172.30.0.2", "172.30.0.2/33", "not-an-ip"] {
-            assert!(
-                ServerConfig::parse_trusted_proxies(invalid).is_err(),
-                "{invalid}"
-            );
-        }
     }
 }

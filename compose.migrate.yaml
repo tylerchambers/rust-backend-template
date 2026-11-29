@@ -1,0 +1,12 @@
+name: rbt-migrate
+
+services:
+  migrate:
+    image: ${MIGRATE_IMAGE:?set reviewed migration image reference with sha256 digest}
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?separate deployment credential required}
+    restart: "no"

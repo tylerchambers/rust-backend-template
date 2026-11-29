@@ -1,9 +1,24 @@
 # Overlay for just integration. Docker assigns host ports inside this project's lifetime.
+x-runtime: &runtime
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-capture: &capture
+  DATABASE_URL: postgres://template_app:local-app-test@postgres/template
+  PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+  ENVIRONMENT: development
+  MAIL_MODE: capture
+  SMTP_PORT: "1025"
+
 services:
   postgres:
     ports: !override ["127.0.0.1::5432"]
   mailpit:
-    ports: !override ["127.0.0.1::1025", "127.0.0.1::8025"]
+    ports: !override ["127.0.0.1::1025", "127.0.0.1::8025", "127.0.0.1::8080"]
+    networks:
+      default:
+        aliases: [api-edge]
     volumes: ["${TEST_TLS_DIR:?integration certificate directory required}:/tls:ro"]
     environment:
       MP_SMTP_TLS_CERT: /tls/cert.pem
@@ -11,18 +26,47 @@ services:
       MP_SMTP_AUTH_ACCEPT_ANY: "true"
   redis:
     ports: !override ["127.0.0.1::6379"]
-  smoke:
-    build: .
+  migrate:
+    <<: *runtime
+    build:
+      context: .
+      args: {COMPONENT: migrate}
+    environment:
+      DATABASE_URL: postgres://postgres:local-template-test@postgres/template
+  api:
+    <<: *runtime
+    build:
+      context: .
+      args: {COMPONENT: api}
+    network_mode: service:mailpit
+    environment:
+      <<: *capture
+      BIND_ADDRESS: 0.0.0.0:8080
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+  worker:
+    <<: *runtime
+    build:
+      context: .
+      args: {COMPONENT: worker}
+    network_mode: service:mailpit
+    environment: *capture
+  edge:
+    image: docker.io/library/caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     ports: ["127.0.0.1::8080"]
     environment:
-      DATABASE_URL: postgres://template_app:local-app-test@postgres/template
-      PUBLIC_ORIGIN: https://smoke.example.test
-      ENVIRONMENT: production
-      MAIL_MODE: smtp
-      SMTP_HOST: mailpit
-      SMTP_USERNAME: capture
-      SMTP_PASSWORD: capture
-      SMTP_FROM: login@example.test
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+      EDGE_SITE: ":8080"
+      API_UPSTREAM: api-edge:8080
+      FRONTEND_HTML_ROOT: /srv/frontend/current
+      FRONTEND_ASSETS_ROOT: /srv/frontend/assets
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${FRONTEND_RELEASE_ROOT:?integration frontend release directory required}:/srv/frontend:ro
+  # Simulate the Linux operator host, not a deployed frontend service. Writer and
+  # Caddy must see the same Linux filesystem (Desktop host bind caches can lag).
+  release-test:
+    <<: *runtime
+    image: docker.io/library/python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+    working_dir: /tmp
+    tmpfs: [/tmp]
+    volumes:
+      - ${FRONTEND_RELEASE_ROOT:?integration frontend release directory required}:/srv/frontend

@@ -1,21 +1,22 @@
 import { watch } from "node:fs";
-import { rm } from "node:fs/promises";
+import { rename, rm } from "node:fs/promises";
 import path from "node:path";
 import tailwind from "bun-plugin-tailwind";
 
 const root = import.meta.dir;
-const outdir = path.join(root, "dist");
+const dist = path.join(root, "dist");
+const assets = path.join(dist, "assets");
 const entrypoint = path.join(root, "index.html");
 const production = process.argv.includes("--production");
 const watching = process.argv.includes("--watch");
 
 async function buildOnce(): Promise<boolean> {
 	if (production) {
-		await rm(outdir, { recursive: true, force: true });
+		await rm(dist, { recursive: true, force: true });
 	}
 	const result = await Bun.build({
 		entrypoints: [entrypoint],
-		outdir,
+		outdir: assets,
 		target: "browser",
 		publicPath: "/assets/",
 		minify: production,
@@ -32,6 +33,7 @@ async function buildOnce(): Promise<boolean> {
 		}
 		return false;
 	}
+	await rename(path.join(assets, "index.html"), path.join(dist, "index.html"));
 	return true;
 }
 

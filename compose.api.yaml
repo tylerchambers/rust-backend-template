@@ -1,0 +1,32 @@
+name: rbt-api
+
+services:
+  api:
+    image: ${API_IMAGE:?set reviewed API image reference with sha256 digest}
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?nonowner NOBYPASSRLS runtime credential required}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?canonical HTTPS origin required}
+      ENVIRONMENT: production
+      MAIL_MODE: smtp
+      SMTP_HOST: ${SMTP_HOST:?required}
+      SMTP_USERNAME: ${SMTP_USERNAME:?required}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?required}
+      SMTP_FROM: ${SMTP_FROM:?required}
+      REDIS_URL:
+      BIND_ADDRESS: 0.0.0.0:8080
+      TRUSTED_PROXIES: 172.30.0.2/32
+    networks:
+      edge:
+        ipv4_address: 172.30.0.3
+        aliases: [api-edge]
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+networks:
+  edge:
+    external: true
+    name: rbt-edge

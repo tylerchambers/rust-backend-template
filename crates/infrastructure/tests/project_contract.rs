@@ -20,9 +20,7 @@ async fn postgres_obeys_shared_project_contract() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Arc::new(Database::new(pool).unwrap());
     let mut actors = Vec::new();
     for _ in 0..2 {

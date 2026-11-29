@@ -55,9 +55,7 @@ async fn confirmation_replays_share_a_mailbox_budget() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Database::new(pool).unwrap();
     let link = SystemSecrets.token();
     db.issue_login(&format!("{}@example.test", Uuid::now_v7()), &link)
@@ -83,9 +81,7 @@ async fn logout_waiting_on_rotation_retires_replacement() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Database::new(pool.clone()).unwrap();
     let login = SystemSecrets.token();
     let old = SystemSecrets.token();
@@ -132,9 +128,7 @@ async fn rotation_retires_old_token_and_account_revocation_retires_all() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Database::new(pool).unwrap();
     let secrets = SystemSecrets;
     let login = secrets.token();
@@ -170,9 +164,7 @@ async fn targeted_revocation_is_owner_scoped_and_preserves_other_sessions() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Database::new(pool).unwrap();
     let email = format!("{}@example.test", Uuid::now_v7());
     let mut identities = Vec::new();
@@ -262,9 +254,7 @@ async fn revoke_all_includes_preceding_login_without_rewriting_prior_revocations
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Database::new(pool.clone()).unwrap();
     let email = format!("{}@example.test", Uuid::now_v7());
     let (caller, token) = session(&db, &email).await;
@@ -306,9 +296,7 @@ async fn revoke_all_rechecks_token_and_identity_after_lock_waits() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Database::new(pool.clone()).unwrap();
     let email = format!("{}@example.test", Uuid::now_v7());
     let (caller, old) = session(&db, &email).await;
@@ -360,9 +348,7 @@ async fn rotate_blocks_on_concurrent_disable_and_rejects_disabled_account() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Database::new(pool.clone()).unwrap();
     let email = format!("{}@example.test", Uuid::now_v7());
     let (caller, old) = session(&db, &email).await;

@@ -8,12 +8,12 @@ from the checkout.
 | `just fmt` | Apply formatting before review. |
 | `just check` | Check formatting, Clippy, crate boundaries, TypeScript, unit tests and generated-contract drift. Does not need Docker or modify the tracked contracts. |
 | `just openapi` | After changing a Rust API definition, regenerate `openapi.json` and the SDK declarations. Review and commit both outputs with the change. |
-| `just integration` | Test migrations, database permissions and concurrent transactions against disposable services. Smoke-test the packaged server on `/ready` and run the native API, worker, SDK and browser journeys once. |
+| `just integration` | Test migrations, permissions and transactions against disposable services. Run SDK and browser journeys through Caddy against the release images; exercise frontend rollback and worker replacement. |
 | `just audit` | Check Rust advisories, licenses and sources with cargo-deny, and workspace dependencies with Bun audit. The recipe installs its pinned cargo-deny in the checkout. |
 
 Integration uses a separate Compose project and database from `just dev`.
-It needs Docker Compose 2.24.4 or later, OpenSSL 1.1.1 or later, curl and
-the system libraries for Playwright Chromium. The recipe installs the pinned
+It needs Docker with Buildx and Compose 2.24.4 or later, OpenSSL 1.1.1 or later,
+curl and the system libraries for Playwright Chromium. The recipe installs the pinned
 headless browser under `.local/playwright`. On a minimal Ubuntu runner, use the
 Node.js LTS version in [`.node-version`](.node-version) to install Chromium's system libraries:
 

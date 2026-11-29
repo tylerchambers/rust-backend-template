@@ -1,18 +1,81 @@
 # Operations
 
+## Publish a component
+
+Tag the exact `main` commit that passed CI. Each component has its own version sequence: `frontend-vX.Y.Z`, `api-vX.Y.Z`, `worker-vX.Y.Z` or `migrate-vX.Y.Z`. For example, with `GREEN_SHA` set to the reviewed commit:
+
+```sh
+git tag api-v1.2.0 "$GREEN_SHA"
+git push origin refs/tags/api-v1.2.0
+```
+
+A frontend tag publishes `frontend.tar.gz` and its SHA-256 checksum to the tag's GitHub Release. A Rust tag publishes one amd64/arm64 image at `ghcr.io/<lowercase-owner>/<lowercase-repo>-<component>:vX.Y.Z`. Record the manifest digest from the release workflow summary and deploy `ghcr.io/<lowercase-owner>/<lowercase-repo>-<component>@sha256:<manifest-digest>`, not the version tag or a platform-specific digest. Publishing does not deploy anything.
+
+## Provision the reference Linux host
+
+Use a dedicated PostgreSQL database and cluster. Point public DNS at Caddy and allow inbound TCP 80 and 443 (UDP 443 for HTTP/3). Allow outbound ACME, database, SMTP and, from the API if configured, Redis traffic. Do not publish the database or API port. Create the external bridge once, after checking that the subnet is free:
+
+```sh
+docker network create --driver bridge --subnet 172.30.0.0/28 rbt-edge
+export FRONTEND_RELEASE_ROOT=/srv/rbt/frontend
+sudo install -d -m 0755 -o "$(id -un)" -g "$(id -gn)" "$FRONTEND_RELEASE_ROOT"
+```
+
+Keep the release root on one filesystem, writable only by the operator. Caddy mounts the parent directory read-only, not the target of `current`. Only the edge and API projects use `rbt-edge`; neither project owns its lifecycle. Caddy (`172.30.0.2`) overwrites `X-Client-IP` with the direct TCP peer and proxies to `api-edge:8080` (`172.30.0.3`). The API trusts only `172.30.0.2/32`. Do not add a CDN or another proxy hop without reviewing that trust boundary. Scrape `/metrics` and `/metrics/http` from a trusted private collector at `api-edge:8080`; both return 404 at the public edge.
+
 ## Deploy with Docker Compose
 
-Production uses [`compose.yaml`](../compose.yaml) and an existing PostgreSQL database. It has its own Compose project name. `just dev` and `just integration` use `compose.dev.yaml` instead.
+From the repository root, use the matching file for each deployment. Supply only that project's section of [`.env.example`](../.env.example) from your deployment system. The examples below use separate mode-0600 env files outside the checkout and assume the shell has no conflicting exported variables. `PUBLIC_ORIGIN` is the same external HTTPS origin for edge, API and worker. Edge needs only the origin and release root. It can start before the API:
 
-1. Build for the deployment host and push the image to your registry. For example, `docker buildx build --platform linux/amd64 -t "$REGISTRY/backend:$VERSION" --push .` (use `linux/arm64` on ARM). Set `BACKEND_IMAGE` to the registry reference **with the digest** returned by the build. The same image runs the server, the worker (`worker`) and the one-shot migrator (`migrate`).
-2. Point the public DNS name in `PUBLIC_ORIGIN` at Caddy. Allow inbound TCP 80 and 443 (UDP 443 for HTTP/3) and outbound traffic to the certificate authority. The API and worker need a private route to PostgreSQL, SMTP and any configured Redis instance. Do not open port 8080 or the database port to the internet.
-3. Inject the variables in [`.env.example`](../.env.example) through your deployment system, or copy it to a mode-0600 `.env` outside version control. Set both database URLs to the database's certificate hostname with `sslmode=verify-full`. SQLx uses rustls with WebPKI roots; for a private CA, mount its PEM read-only into `migrate`, `api` and `worker` and add `&sslrootcert=/path/in/container/ca.pem` to both URLs. Caddy's HTTPS certificate is unrelated to database TLS.
-4. Back up the database, then run `docker compose config --quiet` and `docker compose pull`. On the first install, run `docker compose run --rm migrate` first. Migration 2 creates `template_app` with `NOLOGIN`; provision its login credential or a restricted login with its grants before starting the runtime.
-5. Run `docker compose up -d`. Compose waits for the migrator to exit successfully before starting the API and worker. Check `docker compose ps -a`, `docker compose logs api worker` and the `/ready` URL at your public origin. `/health` checks the HTTP process; `/ready` also checks the database. Neither probe needs a shell inside the API.
+```sh
+docker compose --env-file /etc/rbt/edge.env -f compose.yaml up -d
+```
 
-Caddy redirects HTTP to HTTPS, obtains and renews certificates, and negotiates zstd/gzip. Keep its `/data` and `/config` volumes across deploys; protect `/data` backups as private keys. Do not use `down -v` for routine restarts. Only Caddy publishes ports. The Rust processes run as `65532:65532` with a read-only root, no capabilities and no writable mounts.
+Set both database URLs to the certificate hostname with `sslmode=verify-full`. SQLx uses rustls with WebPKI roots. For a private CA, add a read-only PEM mount to each database client's project and append `&sslrootcert=/path/in/container/ca.pem` to its URL. Caddy's certificate is unrelated to database TLS.
 
-Caddy is the internet-facing hop. It does not trust client-supplied forwarded addresses; it overwrites `X-Client-IP` with the direct TCP peer (`{remote_host}`) and routes to the API over the private `edge` network where `TRUSTED_PROXIES` trusts only Caddy's fixed address (`172.30.0.2/32`). Requests from any other peer ignore forwarded headers and use the direct socket peer. Do not put an untrusted CDN in front without updating proxy trust explicitly. The public proxy excludes `/metrics` and `/metrics/http`; scrape `api:8080` over the private network.
+Serialize migrations and back up the database before running a migration required by a new writer. Only this invocation needs `MIGRATION_DATABASE_URL` (owner credential) and `MIGRATE_IMAGE`:
+
+```sh
+docker compose --env-file /etc/rbt/migrate.env -f compose.migrate.yaml config --quiet
+docker compose --env-file /etc/rbt/migrate.env -f compose.migrate.yaml run --rm migrate
+```
+
+Proceed only on success. On first installation migration 2 creates `template_app` with `NOLOGIN`. In `psql` connected as the database administrator to the application database, set the credential interactively, then enable login:
+
+```sql
+\password template_app
+ALTER ROLE template_app LOGIN;
+```
+
+Put that restricted credential in the runtime `DATABASE_URL`, never the owner credential. The following commands are separate operations. To release just one service, update only its image digest and run only its command. Neither runs migrations or restarts the other:
+
+```sh
+docker compose --env-file /etc/rbt/api.env -f compose.api.yaml up -d --pull always api
+docker compose --env-file /etc/rbt/worker.env -f compose.worker.yaml up -d --pull always worker
+```
+
+Use `config --quiet`, `ps -a` and `logs` with the same `--env-file` and `-f` as the service you're inspecting. Check `/ready` at the public origin; `/health` checks just the HTTP process. To roll back API or worker, restore its previous digest and repeat its `up` command. A binary rollback cannot undo destructive schema changes. Sequence releases so old and new processes agree on the database schema, queued River payloads and browser API throughout the rollout.
+
+Caddy redirects HTTP to HTTPS, renews certificates and negotiates zstd/gzip. Keep its `/data` and `/config` volumes; protect `/data` backups as private keys. Do not use `down -v` for routine restarts.
+
+## Activate or roll back a frontend
+
+Download from the trusted repository's published tag into a fresh directory. From the checkout, with `FRONTEND_RELEASE_ROOT` set to the edge's host directory and Python 3.12+ installed:
+
+```sh
+tag=frontend-v1.2.0
+download=$(mktemp -d)
+gh release download "$tag" -D "$download" -p frontend.tar.gz -p frontend.tar.gz.sha256 &&
+  python3 scripts/activate-frontend.py "$FRONTEND_RELEASE_ROOT" "$tag" --bundle-dir "$download"
+```
+
+The helper verifies the checksum before extraction. It installs the complete assets under `assets/` without replacing existing bytes, preserves the HTML and assets in `releases/<tag>/`, then atomically renames a relative symlink over `current`. It refuses to reinstall a tag or publish different bytes at an existing asset path. Concurrent activations take the same filesystem lock. Keep prior releases and shared assets: a browser with older HTML may still request them. To switch back to a previously installed tag:
+
+```sh
+python3 scripts/activate-frontend.py "$FRONTEND_RELEASE_ROOT" frontend-v1.1.0
+```
+
+Neither operation calls Docker. On an object store or CDN, upload immutable hashed assets first and replace the entry HTML last. Serve `/`, `/sign-in` and `/accept-invitation` with `no-cache`; cache only successful hashed asset responses as immutable for one year. Preserve the same-origin backend routes and static security headers in [`Caddyfile`](../Caddyfile).
 
 ## Runtime configuration
 
@@ -76,8 +139,8 @@ API requests have a deadline; production pools have acquire, statement, lock and
 
 ## Dependency and image checks
 
-The build checks the release ELF for a program interpreter (`PT_INTERP`) and shared libraries (`DT_NEEDED`) before copying it into the Distroless static nonroot image. SQLx's PostgreSQL driver and Lettre's SMTP transport use rustls/ring; neither needs libpq or OpenSSL at runtime. The only loose application files are the browser build, served at `/` and `/assets` so the same paths also work with the development asset watcher.
+The build checks each release ELF for a program interpreter (`PT_INTERP`) and shared libraries (`DT_NEEDED`) before copying it into the Distroless static nonroot image. SQLx's PostgreSQL driver and Lettre's SMTP transport use rustls/ring; neither needs libpq or OpenSSL at runtime. No image contains browser files.
 
-For a local build, `docker buildx build --load -t backend:inspect .` followed by `docker image inspect backend:inspect --format '{{.Os}}/{{.Architecture}} {{.Size}} bytes'` reports the local image size. To audit the binary independently, copy `/usr/local/bin/server` out of a stopped container with `docker cp` and inspect it with `readelf -lW` and `readelf -dW` on the host. No inspection tools belong in the runtime image.
+For a local build, `docker buildx build --build-arg COMPONENT=api --load -t api:inspect .` followed by `docker image inspect api:inspect --format '{{.Os}}/{{.Architecture}} {{.Size}} bytes'` reports the local image size. To audit the binary independently, copy `/usr/local/bin/service` out of a stopped container with `docker cp` and inspect it with `readelf -lW` and `readelf -dW` on the host. No inspection tools belong in the runtime image.
 
 `just audit` checks Rust and Bun advisories; `deny.toml` defines Rust license, source and version policies. `just integration` probes the packaged server's readiness. Neither check scans or signs the image.

@@ -62,9 +62,7 @@ async fn membership_mutations_preserve_the_last_admin() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Arc::new(Database::new(pool).unwrap());
     let app = test_app(&db);
     let login = infrastructure::system::SystemSecrets.token();
@@ -112,9 +110,7 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Arc::new(Database::new(pool.clone()).unwrap());
     let app = test_app(&db);
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
@@ -600,9 +596,7 @@ async fn trusted_proxy_isolates_client_admission_buckets() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Arc::new(Database::new(pool).unwrap());
     let secrets = Arc::new(infrastructure::system::SystemSecrets);
     let proxy_ip = std::net::IpAddr::V6(std::net::Ipv6Addr::from(uuid::Uuid::now_v7().as_u128()));
@@ -676,9 +670,7 @@ async fn revoke_all_and_self_revoke_clear_session_cookie() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Arc::new(Database::new(pool).unwrap());
     let app = test_app(&db);
     let csrf = "b".repeat(64);

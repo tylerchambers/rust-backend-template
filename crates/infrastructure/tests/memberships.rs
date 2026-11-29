@@ -19,9 +19,7 @@ async fn membership_changes_require_a_live_admin_and_only_real_changes_retire_se
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Arc::new(Database::new(pool.clone()).unwrap());
     let secret = SystemSecrets;
     let link = secret.token();

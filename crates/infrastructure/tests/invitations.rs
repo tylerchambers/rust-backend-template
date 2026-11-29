@@ -106,9 +106,7 @@ async fn concurrent_invitation_acceptance_is_mailbox_request_and_token_bound() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
-    infrastructure::postgres::migrations::migrate(&pool)
-        .await
-        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
     let db = Arc::new(Database::new(pool).unwrap());
     let (admin, _) = login(&db).await;
     let (member, email) = login(&db).await;

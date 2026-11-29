@@ -9,4 +9,6 @@ publish.workspace = true
 
 [dependencies]
 bootstrap.workspace = true
+infrastructure.workspace = true
 tokio.workspace = true
+tracing.workspace = true

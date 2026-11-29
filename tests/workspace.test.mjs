@@ -5,10 +5,10 @@ const layers = {
 	application: ["domain"],
 	api: ["domain", "application"],
 	infrastructure: ["domain", "application"],
-	bootstrap: ["domain", "application", "api", "infrastructure"],
-	server: ["bootstrap"],
-	worker: ["bootstrap"],
-	cli: ["bootstrap"],
+	bootstrap: ["domain", "application", "infrastructure"],
+	server: ["bootstrap", "api", "application", "infrastructure", "domain"],
+	worker: ["bootstrap", "infrastructure"],
+	migrate: [],
 };
 
 const frameworkDeps = ["axum", "tower", "tokio", "reqwest", "lettre"];

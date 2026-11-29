@@ -5,7 +5,7 @@
 )]
 
 use infrastructure::postgres::Database;
-use infrastructure::postgres::migrations::migrate;
+use migrate::migrate;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 

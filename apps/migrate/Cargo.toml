@@ -2,11 +2,15 @@
 workspace = true
 
 [package]
-name = "cli"
+name = "migrate"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-bootstrap.workspace = true
+sqlx.workspace = true
+riverqueue.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true
