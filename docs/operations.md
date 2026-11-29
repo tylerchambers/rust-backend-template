@@ -16,7 +16,7 @@ A frontend tag publishes `frontend.tar.gz` and its SHA-256 checksum to the tag's
 Use a dedicated PostgreSQL database and cluster. Point public DNS at Caddy and allow inbound TCP 80 and 443 (UDP 443 for HTTP/3). Allow outbound ACME, database, SMTP and, from the API if configured, Redis traffic. Do not publish the database or API port. Create the external bridge once, after checking that the subnet is free:
 
 ```sh
-docker network create --driver bridge --subnet 172.30.0.0/28 rbt-edge
+docker network create --driver bridge --subnet 172.30.0.0/28 --ip-range 172.30.0.8/29 rbt-edge
 export FRONTEND_RELEASE_ROOT=/srv/rbt/frontend
 sudo install -d -m 0755 -o "$(id -un)" -g "$(id -gn)" "$FRONTEND_RELEASE_ROOT"
 ```

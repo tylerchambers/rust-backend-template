@@ -1,10 +1,17 @@
 use bootstrap::Config;
 use infrastructure::InfraResult;
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct RedisConfig {
+    pub(crate) url: String,
+    pub(crate) environment: String,
+}
+
 pub(crate) struct ServerConfig {
     pub(crate) runtime: Config,
     pub(crate) bind: String,
     pub(crate) trusted_proxies: Vec<api::TrustedProxy>,
+    pub(crate) redis: Option<RedisConfig>,
 }
 
 impl ServerConfig {
@@ -16,23 +23,58 @@ impl ServerConfig {
         trimmed.split(',').map(str::parse).collect()
     }
 
-    pub(crate) fn load() -> InfraResult<Self> {
-        let trusted_proxies = match std::env::var("TRUSTED_PROXIES") {
-            Ok(raw) => Self::parse_trusted_proxies(&raw)?,
-            Err(std::env::VarError::NotPresent) => Vec::new(),
-            Err(error) => return Err(error.into()),
+    fn parse_redis(
+        raw_url: Option<&str>,
+        raw_environment: Option<&str>,
+    ) -> Result<Option<RedisConfig>, domain::Error> {
+        let Some(url) = raw_url else {
+            return Ok(None);
         };
+        if url.trim().is_empty() {
+            return Err(domain::Error::Invalid);
+        }
+        let environment = raw_environment.unwrap_or("production");
+        if environment.is_empty()
+            || !environment
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            return Err(domain::Error::Invalid);
+        }
+        Ok(Some(RedisConfig {
+            url: url.to_owned(),
+            environment: environment.to_owned(),
+        }))
+    }
+
+    fn optional_env(name: &str) -> InfraResult<Option<String>> {
+        match std::env::var(name) {
+            Ok(value) => Ok(Some(value)),
+            Err(std::env::VarError::NotPresent) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(crate) fn load() -> InfraResult<Self> {
+        let trusted_proxies = Self::optional_env("TRUSTED_PROXIES")?
+            .as_deref()
+            .map_or_else(|| Ok(Vec::new()), Self::parse_trusted_proxies)?;
+        let redis = Self::parse_redis(
+            Self::optional_env("REDIS_URL")?.as_deref(),
+            Self::optional_env("ENVIRONMENT")?.as_deref(),
+        )?;
         Ok(Self {
             runtime: Config::load()?,
-            bind: std::env::var("BIND_ADDRESS").unwrap_or_else(|_| "127.0.0.1:8080".into()),
+            bind: Self::optional_env("BIND_ADDRESS")?.unwrap_or_else(|| "127.0.0.1:8080".into()),
             trusted_proxies,
+            redis,
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::ServerConfig;
+    use super::{RedisConfig, ServerConfig};
 
     #[test]
     fn trusted_proxies_parsing_accepts_empty_and_csv_and_rejects_malformed() {
@@ -48,5 +90,30 @@ mod tests {
                 "{invalid}"
             );
         }
+    }
+
+    #[test]
+    fn redis_parsing_defaults_environment_and_rejects_blank_or_invalid_namespace() {
+        assert_eq!(ServerConfig::parse_redis(None, None), Ok(None));
+        assert_eq!(
+            ServerConfig::parse_redis(Some("redis://redis.internal:6379/0"), None),
+            Ok(Some(RedisConfig {
+                url: "redis://redis.internal:6379/0".into(),
+                environment: "production".into(),
+            }))
+        );
+        assert_eq!(
+            ServerConfig::parse_redis(Some("redis://127.0.0.1:6379"), Some("staging-1")),
+            Ok(Some(RedisConfig {
+                url: "redis://127.0.0.1:6379".into(),
+                environment: "staging-1".into(),
+            }))
+        );
+        assert!(ServerConfig::parse_redis(Some(""), Some("production")).is_err());
+        assert!(ServerConfig::parse_redis(Some("   "), Some("production")).is_err());
+        assert!(ServerConfig::parse_redis(Some("redis://127.0.0.1:6379"), Some("")).is_err());
+        assert!(
+            ServerConfig::parse_redis(Some("redis://127.0.0.1:6379"), Some("bad_env")).is_err()
+        );
     }
 }

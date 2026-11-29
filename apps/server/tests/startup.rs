@@ -77,3 +77,22 @@ fn startup_failures_are_classified_without_echoing_configuration() {
         assert!(!stderr.contains("secret-marker"), "{stderr}");
     }
 }
+
+#[test]
+fn blank_redis_url_is_rejected_during_configuration() {
+    let output = Command::new(env!("CARGO_BIN_EXE_server"))
+        .env_clear()
+        .env(
+            "DATABASE_URL",
+            "postgres://secret-marker:secret-marker@127.0.0.1:1/missing",
+        )
+        .env("PUBLIC_ORIGIN", "http://localhost:58039")
+        .env("ENVIRONMENT", "development")
+        .env("MAIL_MODE", "capture")
+        .env("REDIS_URL", "")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(stderr, "{\"level\":\"error\",\"code\":\"configuration\"}\n");
+}

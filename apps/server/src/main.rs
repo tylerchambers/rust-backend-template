@@ -29,7 +29,7 @@ async fn server() -> Result<(), Failure> {
     enforce_runtime_role(&pool)
         .await
         .map_err(|_| Failure::RuntimeRole)?;
-    let services = ServerServices::build(&config.runtime, &pool).await?;
+    let services = ServerServices::build(&config, &pool).await?;
     let state = services.state.with_trusted_proxies(config.trusted_proxies);
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await

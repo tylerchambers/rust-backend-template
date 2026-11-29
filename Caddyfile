@@ -1,9 +1,9 @@
 {
 	admin off
+	default_bind {$EDGE_BIND}
 }
 
 {$EDGE_SITE} {
-	bind {$EDGE_BIND:0.0.0.0}
 	encode zstd gzip
 
 	@backend path /v1/* /health /ready /openapi.json

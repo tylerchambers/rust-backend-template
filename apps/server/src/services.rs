@@ -1,10 +1,11 @@
+use crate::config::ServerConfig;
 use application::Authentication;
 use application::Organizations;
 use application::Projects;
 use application::administration::Administration;
 use application::invitations::Invitations;
 use application::memberships::Memberships;
-use bootstrap::{Config, Failure};
+use bootstrap::Failure;
 use infrastructure::postgres::Database;
 use infrastructure::redis::RedisAdapters;
 use infrastructure::system::{SystemClock, SystemIds, SystemSecrets};
@@ -18,21 +19,18 @@ pub(crate) struct ServerServices {
 }
 
 impl ServerServices {
-    pub(crate) async fn build(config: &Config, pool: &PgPool) -> Result<Self, Failure> {
+    pub(crate) async fn build(config: &ServerConfig, pool: &PgPool) -> Result<Self, Failure> {
         let db = Arc::new(Database::new(pool.clone()).map_err(|_| Failure::Dependency)?);
         let secrets = Arc::new(SystemSecrets);
-        let mail = config.mail().map_err(|_| Failure::Configuration)?;
+        let mail = config.runtime.mail().map_err(|_| Failure::Configuration)?;
         let mut auth = Authentication::new(db.clone(), mail, secrets.clone());
         let mut projects = Projects::new(db.clone(), Arc::new(SystemIds));
         let mut redis_metrics = None;
-        if let Ok(url) = std::env::var("REDIS_URL") {
+        if let Some(redis_config) = &config.redis {
             let redis = Arc::new(
-                RedisAdapters::connect(
-                    &url,
-                    &std::env::var("ENVIRONMENT").map_err(|_| Failure::Configuration)?,
-                )
-                .await
-                .map_err(|_| Failure::Dependency)?,
+                RedisAdapters::connect(&redis_config.url, &redis_config.environment)
+                    .await
+                    .map_err(|_| Failure::Dependency)?,
             );
             auth = auth.with_limiter(redis.clone());
             redis_metrics = Some(redis.clone());
@@ -43,7 +41,7 @@ impl ServerServices {
             Arc::new(Organizations::new(db.clone(), Arc::new(SystemIds))),
             Arc::new(projects),
             secrets,
-            config.origin().to_owned(),
+            config.runtime.origin().to_owned(),
             Arc::new(Memberships::new(db.clone())),
             Arc::new(Invitations::new(
                 db.clone(),

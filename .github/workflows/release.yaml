@@ -45,8 +45,9 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes 'Static frontend bundle and SHA-256 checksum.' \
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes 'Static frontend bundle and SHA-256 checksum.' \
             "$RUNNER_TEMP/bundle/frontend.tar.gz" "$RUNNER_TEMP/bundle/frontend.tar.gz.sha256"
+          gh release edit "$GITHUB_REF_NAME" --draft=false
 
   amd64:
     needs: tag
@@ -94,7 +95,10 @@ jobs:
             echo "Not publishing $image:$VERSION: registry returned HTTP $status (expected 404)" >&2
             exit 1
           fi
+          source_url="https://github.com/$GITHUB_REPOSITORY"
           docker buildx imagetools create --metadata-file "$RUNNER_TEMP/index.json" \
+            --annotation "index:org.opencontainers.image.source=$source_url" \
+            --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" \
             -t "$image:$VERSION" "$image@$AMD64" "$image@$ARM64"
-          digest=$(jq -er '.["containerimage.descriptor"].digest' "$RUNNER_TEMP/index.json")
+          digest=$(jq -er '.["containerimage.descriptor"].digest | select(test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/index.json")
           printf 'Released %s:%s as %s@%s\n' "$image" "$VERSION" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"

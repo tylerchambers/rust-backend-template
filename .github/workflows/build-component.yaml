@@ -33,7 +33,12 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY,,}-$COMPONENT"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx create --use --driver docker-container
+          source_url="https://github.com/$GITHUB_REPOSITORY"
           docker buildx build --platform "linux/$ARCH" --build-arg "COMPONENT=$COMPONENT" \
+            --label "org.opencontainers.image.source=$source_url" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --annotation "index,manifest:org.opencontainers.image.source=$source_url" \
+            --annotation "index,manifest:org.opencontainers.image.revision=$GITHUB_SHA" \
             --output "type=image,name=$image,push-by-digest=true,name-canonical=true,push=true" \
             --metadata-file "$RUNNER_TEMP/build.json" .
           digest=$(jq -er '.["containerimage.digest"] | select(test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/build.json")

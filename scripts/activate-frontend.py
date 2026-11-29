@@ -10,6 +10,43 @@ import tarfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+ASSET_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.[A-Za-z0-9]+")
+
+
+def publish_assets(source_dir: Path, assets_dir: Path, parser: argparse.ArgumentParser) -> list[Path]:
+    if not source_dir.is_dir():
+        parser.exit(1, f"Missing assets directory: {source_dir}\n")
+    sources = sorted(source_dir.iterdir())
+    if not sources or any(
+        p.is_symlink() or not p.is_file() or not ASSET_NAME.fullmatch(p.name)
+        for p in sources
+    ):
+        parser.exit(1, f"Invalid assets in {source_dir}\n")
+    for source in sources:
+        dest = assets_dir / source.name
+        if dest.exists() or dest.is_symlink():
+            if dest.is_symlink() or not dest.is_file():
+                parser.exit(1, f"Non-file at existing asset path: {dest}\n")
+            if not filecmp.cmp(source, dest, shallow=False):
+                parser.exit(1, f"Different bytes at existing asset path: {dest}\n")
+    assets_dir.mkdir(exist_ok=True)
+    created: list[Path] = []
+    try:
+        for source in sources:
+            dest = assets_dir / source.name
+            try:
+                # A link publishes complete bytes without replacing an existing asset.
+                os.link(source, dest)
+                created.append(dest)
+            except FileExistsError:
+                if dest.is_symlink() or not dest.is_file() or not filecmp.cmp(source, dest, shallow=False):
+                    parser.exit(1, f"Different bytes at existing asset path: {dest}\n")
+    except BaseException:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
+    return created
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -35,36 +72,42 @@ def main() -> None:
                 if not re.fullmatch(digest + r"\s+\*?frontend\.tar\.gz", checksum):
                     parser.exit(1, "frontend.tar.gz SHA-256 mismatch\n")
                 archive.seek(0)
+                seen: set[Path] = set()
                 with tarfile.open(fileobj=archive, mode="r:gz") as tar:
                     for member in tar:
                         path = Path(member.name)
                         if path.is_absolute() or ".." in path.parts or not path.parts:
                             parser.exit(1, f"Invalid bundle path: {path}\n")
-                        if member.isdir() and path.parts[0] == "assets":
+                        if member.isdir() and path == Path("assets"):
                             continue
-                        if not member.isfile() or not (path == Path("index.html") or path.parts[0] == "assets" and len(path.parts) > 1):
+                        is_asset = (
+                            len(path.parts) == 2
+                            and path.parts[0] == "assets"
+                            and ASSET_NAME.fullmatch(path.parts[1]) is not None
+                        )
+                        if not member.isfile() or not (path == Path("index.html") or is_asset):
                             parser.exit(1, f"Unexpected bundle member: {path}\n")
+                        if path in seen:
+                            parser.exit(1, f"Duplicate bundle member: {path}\n")
+                        seen.add(path)
                         tar.extract(member, stage, filter="data", set_attrs=False)
                         (stage / path).chmod(0o444)
 
             if not (stage / "index.html").is_file() or not (stage / "assets").is_dir():
                 parser.exit(1, "Missing index.html or assets in bundle\n")
-            for source in (stage / "assets").rglob("*"):
-                if source.is_dir():
-                    continue
-                dest = assets / source.relative_to(stage / "assets")
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    # A link publishes complete bytes without replacing an existing asset.
-                    os.link(source, dest)
-                except FileExistsError:
-                    if not filecmp.cmp(source, dest, shallow=False):
-                        parser.exit(1, f"Different bytes at existing asset path: {dest}\n")
-            release.parent.mkdir(exist_ok=True)
-            stage.rename(release)
+            created = publish_assets(stage / "assets", assets, parser)
+            try:
+                release.parent.mkdir(exist_ok=True)
+                stage.rename(release)
+            except BaseException:
+                for path in created:
+                    path.unlink(missing_ok=True)
+                raise
+        else:
+            if not (release / "index.html").is_file():
+                parser.exit(1, f"Release not installed: {release}\n")
+            publish_assets(release / "assets", assets, parser)
 
-        if not (release / "index.html").is_file():
-            parser.exit(1, f"Release not installed: {release}\n")
         link = Path(scratch) / "current"
         link.symlink_to(release.relative_to(root))
         link.replace(root / "current")
