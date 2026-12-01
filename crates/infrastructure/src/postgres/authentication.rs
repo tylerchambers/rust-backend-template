@@ -28,20 +28,26 @@ fn storage(error: sqlx::Error) -> Error {
     super::errors::unavailable(error, "auth")
 }
 
+pub(super) async fn admit_budget(pool: &sqlx::PgPool, key: &str, limit: i32) -> Result<(), Error> {
+    let attempts: i32 = sqlx::query_scalar(ADMIT_ATTEMPT)
+        .bind(token_hash(key))
+        .fetch_one(pool)
+        .await
+        .map_err(storage)?;
+    if attempts > limit {
+        Err(Error::RateLimited)
+    } else {
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl IdentityRepository for Database {
     async fn admit_source(&self, source: &str) -> Result<(), Error> {
-        let key = token_hash(&format!("auth-source:{source}"));
-        let attempts: i32 = sqlx::query_scalar(ADMIT_ATTEMPT)
-            .bind(key)
-            .fetch_one(&self.pool)
-            .await
-            .map_err(storage)?;
-        if attempts > 120 {
-            Err(Error::RateLimited)
-        } else {
-            Ok(())
-        }
+        admit_budget(&self.pool, &format!("auth-source:{source}"), 120).await
+    }
+    async fn admit_write_source(&self, source: &str) -> Result<(), Error> {
+        admit_budget(&self.pool, &format!("write-source:{source}"), 300).await
     }
     async fn issue_login(&self, email: &str, token: &str) -> Result<(), Error> {
         let mut tx = riverqueue::database::begin_postgres(&self.pool)
@@ -77,14 +83,7 @@ impl IdentityRepository for Database {
                 .await
                 .map_err(storage)?;
         if let Some(email) = mailbox {
-            let attempts: i32 = sqlx::query_scalar(ADMIT_ATTEMPT)
-                .bind(token_hash(&format!("confirm-email:{email}")))
-                .fetch_one(&self.pool)
-                .await
-                .map_err(storage)?;
-            if attempts > 5 {
-                return Err(Error::RateLimited);
-            }
+            admit_budget(&self.pool, &format!("confirm-email:{email}"), 5).await?;
         }
         let mut tx = riverqueue::database::begin_postgres(&self.pool)
             .await

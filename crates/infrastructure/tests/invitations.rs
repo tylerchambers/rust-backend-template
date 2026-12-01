@@ -296,3 +296,66 @@ async fn assert_invitation_controls(
     );
     assert_database_lifecycle_guards(db, grant, cancelled, expired).await;
 }
+
+#[tokio::test]
+async fn invitation_budgets_cap_recipient_and_organization_volume_independently() {
+    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
+    let db = Arc::new(Database::new(pool).unwrap());
+    let (admin, _) = login(&db).await;
+    let organizations = Organizations::new(db.clone(), Arc::new(SystemIds));
+    let org_a = organizations.create(&admin, "Org A".into()).await.unwrap();
+    let org_b = organizations.create(&admin, "Org B".into()).await.unwrap();
+    let service = Invitations::new(
+        db.clone(),
+        Arc::new(SystemIds),
+        Arc::new(FixedClock(jiff::Timestamp::now())),
+    );
+
+    // Per-recipient cap: 5 invitations per 15 minutes across organizations.
+    let targeted = format!("{}@example.test", Uuid::now_v7());
+    for _ in 0..5 {
+        service
+            .invite(&admin, org_a, &targeted, false)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        service.invite(&admin, org_a, &targeted, false).await,
+        Err(Error::RateLimited)
+    );
+    assert_eq!(
+        service.invite(&admin, org_b, &targeted, false).await,
+        Err(Error::RateLimited)
+    );
+    let targeted_count: i64 = sqlx::query_scalar("SELECT count(*) FROM invitations WHERE email=$1")
+        .bind(&targeted)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(targeted_count, 5);
+
+    // Per-organization cap: 20 attempts per 15 minutes; once exhausted, it must not
+    // consume an innocent recipient's quota in another organization.
+    let org_c = organizations.create(&admin, "Org C".into()).await.unwrap();
+    for i in 0..20 {
+        let recipient = format!("{i}-{}@example.test", Uuid::now_v7());
+        service
+            .invite(&admin, org_c, &recipient, false)
+            .await
+            .unwrap();
+    }
+    let bystander = format!("bystander-{}@example.test", Uuid::now_v7());
+    for _ in 0..6 {
+        assert_eq!(
+            service.invite(&admin, org_c, &bystander, false).await,
+            Err(Error::RateLimited)
+        );
+    }
+    service
+        .invite(&admin, org_b, &bystander, false)
+        .await
+        .unwrap();
+}

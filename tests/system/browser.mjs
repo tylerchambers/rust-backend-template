@@ -59,6 +59,17 @@ async function assertFitsViewport(page) {
 const browser = await chromium.launch({ headless: true });
 try {
 	const context = await browser.newContext({ baseURL: origin });
+	const cspViolations = [];
+	context.on("page", (tab) => {
+		tab.on("console", (message) => {
+			if (
+				message.type() === "error" &&
+				/Content Security Policy/i.test(message.text())
+			) {
+				cspViolations.push(message.text());
+			}
+		});
+	});
 	const page = await context.newPage();
 	const openReplacement = async (tab, fragment) => {
 		await tab.evaluate((value) => {
@@ -124,13 +135,20 @@ try {
 	const cookies = await page.context().cookies();
 	const session = cookies.find((cookie) => cookie.name === "__Host-session");
 	assert.ok(session?.httpOnly && session.secure && session.sameSite === "Lax");
+	const csrfCookie = cookies.find((cookie) => cookie.name === "__Host-csrf");
+	assert.ok(
+		csrfCookie &&
+			!csrfCookie.httpOnly &&
+			csrfCookie.secure &&
+			csrfCookie.sameSite === "Strict",
+	);
 	const post = async (path, body, includeCsrf = true) =>
 		page.evaluate(
 			async ({ path, body, includeCsrf }) => {
 				const csrf = document.cookie
 					.split("; ")
-					.find((part) => part.startsWith("csrf="))
-					?.slice(5);
+					.find((part) => part.startsWith("__Host-csrf="))
+					?.slice("__Host-csrf=".length);
 				const headers = { "content-type": "application/json" };
 				if (includeCsrf) headers["x-csrf-token"] = csrf ?? "";
 				const response = await fetch(path, {
@@ -514,6 +532,7 @@ try {
 	assert.equal(new URL(adminPage.url()).hash, "#/");
 	assert.equal(await profile.count(), 0);
 	assert.equal(await adminPage.getByText("Renamed project").count(), 0);
+	assert.deepEqual(cspViolations, [], "Unexpected CSP violations");
 	console.log(
 		"PASS: admin and member project editing, session rotation, roster permissions, audit history and emailed invitation acceptance",
 	);

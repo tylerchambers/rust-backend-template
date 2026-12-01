@@ -93,7 +93,7 @@ pub struct InvitationRequest {
     path="/v1/organizations/{organization}/invitations/{invitation}/revoke",
     params(
         ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
         ("invitation"=Uuid,Path),
     ),
@@ -121,7 +121,7 @@ pub(crate) async fn revoke_invitation(
     path="/v1/organizations/{organization}/invitations",
     params(
         ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
     ),
     request_body=InvitationRequest,
@@ -129,6 +129,7 @@ pub(crate) async fn revoke_invitation(
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=201,description="Invitation created",body=InvitationResponse),
+        (status=429,description="Invitation rate limit exceeded",body=ErrorBody),
     )
 )]
 pub(crate) async fn invite(
@@ -153,7 +154,7 @@ pub(crate) async fn invite(
     path="/v1/organizations/{organization}/invitations/{invitation}/accept",
     params(
         ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
         ("invitation"=Uuid,Path),
     ),

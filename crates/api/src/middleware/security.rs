@@ -42,17 +42,18 @@ pub(super) async fn security(
     request: Request,
     next: Next,
 ) -> Response {
-    let mut csrf_denied = false;
-    if !matches!(
+    let is_mutation = !matches!(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
-    ) {
+    );
+    let mut csrf_denied = false;
+    if is_mutation {
         let headers = request.headers();
         let csrf = single_header(headers, "x-csrf-token");
         if single_header(headers, "origin") != Some(state.origin.as_str())
             || csrf.is_none()
             || csrf.map(str::len) != Some(64)
-            || csrf != cookie(headers, "csrf").as_deref()
+            || csrf != cookie(headers, "__Host-csrf").as_deref()
         {
             csrf_denied = true;
         }
@@ -63,13 +64,21 @@ pub(super) async fn security(
         .map_or("unmatched", axum::extract::MatchedPath::as_str)
         .to_owned();
     let start = std::time::Instant::now();
-    let admission = if !csrf_denied
-        && request.method() == axum::http::Method::POST
-        && matches!(route.as_str(), "/v1/auth/request" | "/v1/auth/confirm")
-    {
-        match source_address(&request, &state) {
-            Ok(source) => state.auth.admit_source(&source).await,
-            Err(error) => Err(error),
+    let admission = if !csrf_denied && is_mutation {
+        if request.method() == axum::http::Method::POST
+            && matches!(route.as_str(), "/v1/auth/request" | "/v1/auth/confirm")
+        {
+            match source_address(&request, &state) {
+                Ok(source) => state.auth.admit_source(&source).await,
+                Err(error) => Err(error),
+            }
+        } else if route != "unmatched" {
+            match source_address(&request, &state) {
+                Ok(source) => state.auth.admit_write_source(&source).await,
+                Err(error) => Err(error),
+            }
+        } else {
+            Ok(())
         }
     } else {
         Ok(())

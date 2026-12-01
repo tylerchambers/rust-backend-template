@@ -461,7 +461,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path?: never;
@@ -537,7 +537,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path?: never;
@@ -569,7 +569,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path?: never;
@@ -646,7 +646,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path?: never;
@@ -678,7 +678,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path?: never;
@@ -710,7 +710,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {
@@ -814,7 +814,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path?: never;
@@ -951,7 +951,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {
@@ -974,6 +974,15 @@ export interface operations {
                     "application/json": components["schemas"]["InvitationResponse"];
                 };
             };
+            /** @description Invitation rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
             default: {
                 headers: {
@@ -991,7 +1000,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {
@@ -1030,7 +1039,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {
@@ -1133,7 +1142,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {
@@ -1168,7 +1177,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {
@@ -1241,7 +1250,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {
@@ -1313,7 +1322,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {

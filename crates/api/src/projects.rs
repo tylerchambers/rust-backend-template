@@ -45,7 +45,7 @@ impl From<domain::Project> for ProjectResponse {
     path="/v1/organizations/{organization}/projects",
     params(
         ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
     ),
     request_body=CreateProjectRequest,
@@ -133,7 +133,7 @@ pub(crate) async fn get_project(
     path="/v1/organizations/{organization}/projects/{project}",
     params(
         ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
         ("project"=Uuid,Path),
     ),

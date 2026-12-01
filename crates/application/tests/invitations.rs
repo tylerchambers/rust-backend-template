@@ -5,6 +5,7 @@
 
 use application::{
     Actor, Clock, IdGenerator,
+    authentication::SecurityLimiter,
     authority::{OrganizationLockedAuthority, PrecheckedAuthority, UsersLockedAdminAuthority},
     invitations::{
         AuthorizedInvitationTransaction, InvitationRepository, InvitationTransaction,
@@ -45,6 +46,7 @@ struct State {
     members: BTreeMap<UserId, bool>,
     events: Vec<(String, Uuid)>,
     locks_acquired: usize,
+    admit_error: Option<Error>,
 }
 
 #[derive(Clone, Default)]
@@ -219,6 +221,13 @@ impl UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction> for UsersLoc
 
 #[async_trait]
 impl InvitationRepository for AuthorizedAdminWork {
+    async fn admit_invitation(&mut self, _: &str) -> Result<(), Error> {
+        if let Some(error) = self.state.admit_error {
+            return Err(error);
+        }
+        Ok(())
+    }
+
     async fn insert_invitation(
         &mut self,
         id: InvitationId,
@@ -486,4 +495,82 @@ async fn invitation_workflows_enforce_precheck_locking_and_terminal_transitions(
             ("invitation.revoked".into(), revoked_id.into_uuid()),
         ]
     );
+}
+
+struct RecordingLimiter {
+    keys: Mutex<Vec<String>>,
+    result: Mutex<Result<(), Error>>,
+}
+impl RecordingLimiter {
+    fn new(result: Result<(), Error>) -> Self {
+        Self {
+            keys: Mutex::new(Vec::new()),
+            result: Mutex::new(result),
+        }
+    }
+}
+#[async_trait]
+impl SecurityLimiter for RecordingLimiter {
+    async fn admit(&self, key: &str) -> Result<(), Error> {
+        self.keys.lock().unwrap().push(key.into());
+        *self.result.lock().unwrap()
+    }
+}
+
+#[tokio::test]
+async fn invitation_rate_limits_run_after_authorization_and_publish_nothing_on_rejection() {
+    let memory = Memory::default();
+    let admin = actor();
+    let outsider = actor();
+    let org: OrganizationId = Uuid::now_v7().into();
+    memory.0.lock().unwrap().admins.insert(admin.user_id);
+
+    let limiter = Arc::new(RecordingLimiter::new(Err(Error::RateLimited)));
+    let service = Invitations::new(
+        Arc::new(memory.clone()),
+        Arc::new(SequenceIds(Mutex::new(100))),
+        Arc::new(FixedClock),
+    )
+    .with_limiter(limiter.clone());
+
+    // Non-admins fail authorization before touching the supplemental limiter.
+    assert_eq!(
+        service
+            .invite(&outsider, org, "victim@example.test", false)
+            .await,
+        Err(Error::Forbidden)
+    );
+    assert!(limiter.keys.lock().unwrap().is_empty());
+
+    // Supplemental limiter rejection aborts before inserting, enqueuing, or auditing.
+    assert_eq!(
+        service
+            .invite(&admin, org, "  VICTIM@EXAMPLE.TEST ", false)
+            .await,
+        Err(Error::RateLimited)
+    );
+    assert_eq!(
+        limiter.keys.lock().unwrap().as_slice(),
+        ["invite:victim@example.test"]
+    );
+    {
+        let state = memory.0.lock().unwrap();
+        assert!(state.invitations.is_empty());
+        assert_eq!(state.enqueued, []);
+        assert_eq!(state.events, []);
+    }
+
+    // Repository durable budget rejection also aborts cleanly without side effects.
+    *limiter.result.lock().unwrap() = Ok(());
+    memory.0.lock().unwrap().admit_error = Some(Error::RateLimited);
+    assert_eq!(
+        service
+            .invite(&admin, org, "victim@example.test", false)
+            .await,
+        Err(Error::RateLimited)
+    );
+    let state = memory.0.lock().unwrap();
+    assert!(state.invitations.is_empty());
+    assert_eq!(state.enqueued, []);
+    assert_eq!(state.events, []);
 }
