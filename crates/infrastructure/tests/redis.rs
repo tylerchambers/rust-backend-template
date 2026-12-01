@@ -13,10 +13,20 @@ use uuid::Uuid;
 async fn cache_is_tenant_scoped_and_security_limiter_fails_closed() {
     let url = std::env::var("TEST_REDIS_URL").unwrap();
     let redis = RedisAdapters::connect(&url, "integration").await.unwrap();
+    let raw = redis::Client::open(url).unwrap();
+    let mut connection = raw.get_multiplexed_async_connection().await.unwrap();
     let a = domain::OrganizationId::from(Uuid::now_v7());
     let b = domain::OrganizationId::from(Uuid::now_v7());
     let p = Project::new(Uuid::now_v7().into(), a, "cached".into()).unwrap();
     redis.put(a, std::slice::from_ref(&p)).await.unwrap();
+    let ttl: i64 = redis::cmd("PTTL")
+        .arg(format!(
+            "rust-backend-template:integration:tenant:{a}:projects:v1"
+        ))
+        .query_async(&mut connection)
+        .await
+        .unwrap();
+    assert!((1..=30_000).contains(&ttl));
     assert_eq!(redis.get(a).await.unwrap().unwrap()[0].id, p.id);
     assert!(redis.get(b).await.unwrap().is_none());
     redis.invalidate(a).await.unwrap();
@@ -27,8 +37,6 @@ async fn cache_is_tenant_scoped_and_security_limiter_fails_closed() {
     }
     assert!(redis.admit(&key).await.is_err());
     let broken = format!("broken-{key}");
-    let raw = redis::Client::open(url).unwrap();
-    let mut connection = raw.get_multiplexed_async_connection().await.unwrap();
     let redis_key = format!(
         "rust-backend-template:integration:auth:{}",
         hex::encode(infrastructure::postgres::token_hash(&broken))

@@ -156,3 +156,27 @@ pub(crate) async fn list_member_directory(
             .collect(),
     ))
 }
+
+#[utoipa::path(
+    post, path="/v1/organizations/{organization}/leave",
+    params(
+        ("organization"=Uuid,Path),
+        ("Origin"=String,Header,description="Exact configured public origin"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
+    ),
+    security(("session"=[])),
+    responses(
+        (status=204,description="Caller left the organization"),
+        (status=409,description="The last enabled administrator cannot leave",body=ErrorBody),
+        (status="default",description="Stable JSON error envelope, including authentication, authorization and availability failures",body=ErrorBody),
+    )
+)]
+pub(crate) async fn leave_organization(
+    Extract(state): Extract<State>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let actor = actor(&state, &headers).await?;
+    state.memberships.leave(&actor, org.into()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

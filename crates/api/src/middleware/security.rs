@@ -61,24 +61,24 @@ pub(super) async fn security(
     let route = request
         .extensions()
         .get::<axum::extract::MatchedPath>()
-        .map_or("unmatched", axum::extract::MatchedPath::as_str)
-        .to_owned();
+        .map_or("unmatched", axum::extract::MatchedPath::as_str);
     let start = std::time::Instant::now();
-    let admission = if !csrf_denied && is_mutation {
-        if request.method() == axum::http::Method::POST
-            && matches!(route.as_str(), "/v1/auth/request" | "/v1/auth/confirm")
-        {
-            match source_address(&request, &state) {
-                Ok(source) => state.auth.admit_source(&source).await,
-                Err(error) => Err(error),
+    let admission = if !csrf_denied && is_mutation && route != "unmatched" {
+        match source_address(&request, &state) {
+            Ok(source)
+                if request.method() == axum::http::Method::POST
+                    && matches!(
+                        route,
+                        "/v1/auth/request"
+                            | "/v1/auth/confirm"
+                            | "/v1/me/email/request"
+                            | "/v1/me/email/confirm"
+                    ) =>
+            {
+                state.auth.admit_source(&source).await
             }
-        } else if route != "unmatched" {
-            match source_address(&request, &state) {
-                Ok(source) => state.auth.admit_write_source(&source).await,
-                Err(error) => Err(error),
-            }
-        } else {
-            Ok(())
+            Ok(source) => state.auth.admit_write_source(&source).await,
+            Err(error) => Err(error),
         }
     } else {
         Ok(())

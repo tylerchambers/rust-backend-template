@@ -21,9 +21,12 @@ async fn postgres_obeys_shared_project_contract() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool).unwrap());
+    let runtime = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let db = Arc::new(Database::new(runtime).unwrap());
     let mut actors = Vec::new();
-    for _ in 0..2 {
+    for _ in 0..3 {
         let link = SystemSecrets.token();
         let session = SystemSecrets.token();
         db.issue_login(&format!("{}@example.test", Uuid::now_v7()), &link)
@@ -35,10 +38,16 @@ async fn postgres_obeys_shared_project_contract() {
         .create(&actors[0], "Contract".into())
         .await
         .unwrap();
+    sqlx::query("INSERT INTO memberships(organization_id,user_id,is_admin) VALUES($1,$2,false)")
+        .bind(org.into_uuid())
+        .bind(actors[1].user_id.into_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
     contract::project_contract(
         &Projects::new(db, Arc::new(SystemIds)),
-        &actors[0],
         &actors[1],
+        &actors[2],
         org,
     )
     .await;

@@ -22,6 +22,12 @@ pub trait ProjectRepository: Send {
     async fn insert_project(&mut self, project: &Project) -> Result<(), Error>;
     async fn load_project(&mut self, id: ProjectId) -> Result<Project, Error>;
     async fn save_project(&mut self, project: &Project, expected: i64) -> Result<(), Error>;
+    async fn delete_project(&mut self, id: ProjectId, expected: i64) -> Result<(), Error>;
+    async fn search_projects(
+        &mut self,
+        prefix: &str,
+        after: Option<ProjectId>,
+    ) -> Result<Vec<Project>, Error>;
     async fn list_projects(&mut self, after: Option<ProjectId>) -> Result<Vec<Project>, Error>;
 }
 
@@ -40,8 +46,12 @@ pub trait ProjectRepository: Send {
 ///     tx.remove_member(user).await.unwrap();
 /// }
 /// ```
-pub trait ProjectTransaction: TenantAuthority + ProjectRepository + TenantTransaction {}
-impl<T: TenantAuthority + ProjectRepository + TenantTransaction> ProjectTransaction for T {}
+#[async_trait]
+pub trait ProjectTransaction: TenantAuthority + ProjectRepository + TenantTransaction {
+    /// After potential project/queue lock waits, check the already-locked actor's
+    /// database-time session validity before publishing a write.
+    async fn commit_change(self: Box<Self>, actor: &Actor) -> Result<(), Error>;
+}
 
 /// Begins project work with no organization or membership mutation capability.
 #[async_trait]
@@ -92,14 +102,8 @@ impl Projects {
         let project = Project::new(self.ids.project(), org, name)?;
         let mut tx = self.authorized(actor, org).await?;
         tx.insert_project(&project).await?;
-        tx.enqueue_project_change(project.id, actor.correlation_id)
+        self.publish_change(tx, actor, &project, "project.created")
             .await?;
-        tx.audit(actor, "project.created", project.id.into_uuid())
-            .await?;
-        tx.commit().await?;
-        if let Some(cache) = &self.cache {
-            let _ = cache.invalidate(org).await;
-        }
         Ok(project)
     }
     /// Rename a project with optimistic concurrency and atomic publication.
@@ -119,13 +123,95 @@ impl Projects {
         let mut project = tx.load_project(id).await?;
         project.rename(expected, name)?;
         tx.save_project(&project, expected).await?;
-        tx.enqueue_project_change(id, actor.correlation_id).await?;
-        tx.audit(actor, "project.updated", id.into_uuid()).await?;
-        tx.commit().await?;
+        self.publish_change(tx, actor, &project, "project.updated")
+            .await?;
+        Ok(project)
+    }
+    /// Change archive status at the reviewed version and publish the new state.
+    ///
+    /// # Errors
+    /// Rejects missing authority, a missing project or a conflicting transition.
+    pub async fn set_archived(
+        &self,
+        actor: &Actor,
+        org: OrganizationId,
+        id: ProjectId,
+        expected: i64,
+        archived: bool,
+    ) -> Result<Project, Error> {
+        let mut tx = self.authorized(actor, org).await?;
+        let mut project = tx.load_project(id).await?;
+        project.set_archived(expected, archived)?;
+        tx.save_project(&project, expected).await?;
+        let action = if archived {
+            "project.archived"
+        } else {
+            "project.unarchived"
+        };
+        self.publish_change(tx, actor, &project, action).await?;
+        Ok(project)
+    }
+
+    async fn publish_change(
+        &self,
+        mut tx: Box<dyn ProjectTransaction>,
+        actor: &Actor,
+        project: &Project,
+        action: &str,
+    ) -> Result<(), Error> {
+        tx.enqueue_project_change(project.id, actor.correlation_id)
+            .await?;
+        tx.audit(actor, action, project.id.into_uuid()).await?;
+        tx.commit_change(actor).await?;
+        self.invalidate(project.organization_id).await;
+        Ok(())
+    }
+
+    /// Permanently delete a project and its projection at the reviewed version.
+    ///
+    /// # Errors
+    /// Requires current admin authority. Rejects a missing or stale project.
+    pub async fn delete(
+        &self,
+        actor: &Actor,
+        org: OrganizationId,
+        id: ProjectId,
+        expected: i64,
+    ) -> Result<(), Error> {
+        let mut tx = self.uow.begin_projects(org).await?;
+        if !tx.is_admin(actor, org).await? {
+            return Err(Error::Forbidden);
+        }
+        tx.load_project(id).await?.expect_version(expected)?;
+        tx.delete_project(id, expected).await?;
+        tx.audit(actor, "project.deleted", id.into_uuid()).await?;
+        tx.commit_change(actor).await?;
+        self.invalidate(org).await;
+        Ok(())
+    }
+
+    async fn invalidate(&self, org: OrganizationId) {
         if let Some(cache) = &self.cache {
             let _ = cache.invalidate(org).await;
         }
-        Ok(project)
+    }
+
+    /// Search one page of asynchronously indexed project names by literal prefix.
+    ///
+    /// # Errors
+    /// Rejects an invalid prefix or missing membership; propagates transaction errors.
+    pub async fn search(
+        &self,
+        actor: &Actor,
+        org: OrganizationId,
+        prefix: &str,
+        after: Option<ProjectId>,
+    ) -> Result<Vec<Project>, Error> {
+        domain::validate_name(prefix)?;
+        let mut tx = self.authorized(actor, org).await?;
+        let projects = tx.search_projects(prefix, after).await?;
+        tx.commit().await?;
+        Ok(projects)
     }
     /// Load one project within the caller's organization.
     ///

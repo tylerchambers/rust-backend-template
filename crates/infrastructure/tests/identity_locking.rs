@@ -25,8 +25,13 @@ async fn identity_locking_regressions() {
         shared_actors_in_opposite_organizations_use_one_identity_order().await;
         login_committed_before_change_is_included_in_retirement().await;
         authority_expired_during_identity_wait_cannot_publish().await;
-        for remove_first in [false, true] {
-            concurrent_admin_exits_preserve_last_admin(remove_first).await;
+        revoked_sessions_cannot_delete_or_leave_after_organization_wait().await;
+        for (first, second) in [
+            (Exit::Demote, Exit::Remove),
+            (Exit::Remove, Exit::Demote),
+            (Exit::Leave, Exit::Leave),
+        ] {
+            concurrent_admin_exits_preserve_last_admin(first, second).await;
         }
         unauthorized_caller_does_not_block_on_foreign_locks().await;
     })
@@ -80,7 +85,7 @@ async fn authority_expired_during_identity_wait_cannot_publish() {
             .await
             .unwrap()
             .unwrap(),
-        Err(domain::Error::Forbidden)
+        Err(domain::Error::Unauthenticated)
     );
     let state: (bool, bool, i64) = sqlx::query_as(r"
         SELECT m.is_admin, s.revoked_at IS NULL,
@@ -354,7 +359,67 @@ async fn login_committed_before_change_is_included_in_retirement() {
     assert_eq!(live, 0);
 }
 
-async fn concurrent_admin_exits_preserve_last_admin(remove_first: bool) {
+async fn revoked_sessions_cannot_delete_or_leave_after_organization_wait() {
+    let f = Fixture::new().await;
+    let mut barrier = f.admin.begin().await.unwrap();
+    sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR UPDATE")
+        .bind(f.org.into_uuid())
+        .execute(&mut *barrier)
+        .await
+        .unwrap();
+    let blocker = pid(&mut barrier).await;
+    let org = f.org;
+    let admin = f.actors[0].clone();
+    let organizations = Organizations::new(f.db.clone(), Arc::new(SystemIds));
+    let delete = tokio::spawn(async move { organizations.delete(&admin, org).await });
+    let delete_pid = blocked_by(&f.admin, blocker).await;
+    let memberships = f.service();
+    let member = f.actors[1].clone();
+    let leave = tokio::spawn(async move { memberships.leave(&member, org).await });
+    blocked_by_except(&f.admin, blocker, delete_pid).await;
+    // Both callers passed the nonlocking precheck, but neither owns the
+    // organization yet. Their prechecked session must not authorize a write.
+    sqlx::query("UPDATE sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)")
+        .bind(f.actors[0].session_id.into_uuid())
+        .bind(f.actors[1].session_id.into_uuid())
+        .execute(&mut *barrier)
+        .await
+        .unwrap();
+    barrier.commit().await.unwrap();
+    assert_eq!(delete.await.unwrap(), Err(domain::Error::Unauthenticated));
+    assert_eq!(leave.await.unwrap(), Err(domain::Error::Unauthenticated));
+    let members: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM memberships WHERE organization_id=$1")
+            .bind(org.into_uuid())
+            .fetch_one(&f.admin)
+            .await
+            .unwrap();
+    assert_eq!(members, 2);
+}
+
+#[derive(Clone, Copy)]
+enum Exit {
+    Demote,
+    Remove,
+    Leave,
+}
+
+impl Exit {
+    async fn apply(
+        self,
+        service: Memberships,
+        actor: Actor,
+        org: OrganizationId,
+    ) -> Result<(), domain::Error> {
+        match self {
+            Self::Demote => service.change_role(&actor, org, actor.user_id, false).await,
+            Self::Remove => service.remove(&actor, org, actor.user_id).await,
+            Self::Leave => service.leave(&actor, org).await,
+        }
+    }
+}
+
+async fn concurrent_admin_exits_preserve_last_admin(first_action: Exit, second_action: Exit) {
     let f = Fixture::new().await;
     let org = f.org;
     sqlx::query("UPDATE memberships SET is_admin=true WHERE organization_id=$1 AND user_id=$2")
@@ -374,26 +439,10 @@ async fn concurrent_admin_exits_preserve_last_admin(remove_first: bool) {
         .unwrap();
     let blocker = pid(&mut barrier).await;
     let first = f.actors[0].clone();
-    let service = f.service();
-    let first_exit = tokio::spawn(async move {
-        if remove_first {
-            service.remove(&first, org, first.user_id).await
-        } else {
-            service.change_role(&first, org, first.user_id, false).await
-        }
-    });
+    let first_exit = tokio::spawn(first_action.apply(f.service(), first, org));
     let first_pid = blocked_by(&f.admin, blocker).await;
     let second = f.actors[1].clone();
-    let service = f.service();
-    let second_exit = tokio::spawn(async move {
-        if remove_first {
-            service
-                .change_role(&second, org, second.user_id, false)
-                .await
-        } else {
-            service.remove(&second, org, second.user_id).await
-        }
-    });
+    let second_exit = tokio::spawn(second_action.apply(f.service(), second, org));
     blocked_by(&f.admin, first_pid).await;
     barrier.commit().await.unwrap();
     assert_eq!(first_exit.await.unwrap(), Ok(()));
@@ -406,7 +455,10 @@ async fn concurrent_admin_exits_preserve_last_admin(remove_first: bool) {
             .await
             .unwrap();
     assert_eq!(admins, [f.actors[1].user_id.into_uuid()]);
-    for (actor, expected_live) in [(&f.actors[0], remove_first), (&f.actors[1], true)] {
+    for (actor, expected_live) in [
+        (&f.actors[0], !matches!(first_action, Exit::Demote)),
+        (&f.actors[1], true),
+    ] {
         let live: bool = sqlx::query_scalar("SELECT revoked_at IS NULL FROM sessions WHERE id=$1")
             .bind(actor.session_id.into_uuid())
             .fetch_one(&f.admin)

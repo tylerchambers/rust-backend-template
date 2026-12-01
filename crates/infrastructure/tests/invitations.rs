@@ -4,12 +4,14 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
+use application::administration::{Administration, InvitationStatus};
 use application::authentication::IdentityRepository;
 use application::invitations::Invitations;
 use application::{Actor, Organizations, Secrets};
 use domain::{Error, InvitationId, OrganizationId};
 use infrastructure::postgres::Database;
 use infrastructure::system::{SystemIds, SystemSecrets};
+use sqlx::PgPool;
 use std::sync::Arc;
 use uuid::Uuid;
 struct FixedClock(jiff::Timestamp);
@@ -358,4 +360,321 @@ async fn invitation_budgets_cap_recipient_and_organization_volume_independently(
         .invite(&admin, org_b, &bystander, false)
         .await
         .unwrap();
+}
+
+struct InboxFixture {
+    setup: PgPool,
+    db: Arc<Database>,
+    offers: Arc<Invitations>,
+    organizations: Organizations,
+    sender: Actor,
+    recipient: Actor,
+    email: String,
+}
+
+impl InboxFixture {
+    async fn new() -> Self {
+        let setup = PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        migrate::migrate(&setup).await.unwrap();
+        let runtime = PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        let db = Arc::new(Database::new(runtime).unwrap());
+        let (sender, _) = login(&db).await;
+        let (recipient, email) = login(&db).await;
+        let organizations = Organizations::new(db.clone(), Arc::new(SystemIds));
+        let offers = Arc::new(Invitations::new(
+            db.clone(),
+            Arc::new(SystemIds),
+            Arc::new(FixedClock(jiff::Timestamp::now())),
+        ));
+        Self {
+            setup,
+            db,
+            offers,
+            organizations,
+            sender,
+            recipient,
+            email,
+        }
+    }
+
+    async fn organization(&self, name: &str) -> OrganizationId {
+        self.organizations
+            .create(&self.sender, name.into())
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn inbox_pages_only_addressed_live_offers_and_grants_no_tenant_write_access() {
+    let f = InboxFixture::new().await;
+    let a = f.organization("First").await;
+    let b = f.organization("Second").await;
+    let hidden = f.organization("Hidden").await;
+    // Membership in one tenant must neither hide its offers nor be required for others.
+    sqlx::query("INSERT INTO memberships(organization_id,user_id,is_admin) VALUES($1,$2,false)")
+        .bind(a.into_uuid())
+        .bind(f.recipient.user_id.into_uuid())
+        .execute(&f.setup)
+        .await
+        .unwrap();
+    let mut ids = (0..56).map(|_| Uuid::now_v7()).collect::<Vec<_>>();
+    ids.sort_unstable();
+    // 51 pending for this mailbox across two tenants. The hidden tenant has
+    // only expired, accepted, revoked, declined, or differently addressed offers.
+    sqlx::query(
+        "INSERT INTO invitations(id,organization_id,email,is_admin,expires_at,token_hash,accepted_at,revoked_at,declined_at)
+         SELECT id,CASE WHEN n>51 THEN $3::uuid WHEN n%2=1 THEN $1::uuid ELSE $2::uuid END,
+             CASE WHEN n=56 THEN id::text||'@example.test' ELSE $4 END,n%2=1,
+             CASE WHEN n=52 THEN now()-interval '1 day' ELSE now()+interval '1 day' END,
+             CASE WHEN n=53 THEN sha256(uuid_send(id)) END,CASE WHEN n=53 THEN now() END,
+             CASE WHEN n=54 THEN now() END,CASE WHEN n=55 THEN now() END
+         FROM unnest($5::uuid[]) WITH ORDINALITY AS seed(id,n) ORDER BY n DESC"
+    ).bind(a.into_uuid()).bind(b.into_uuid()).bind(hidden.into_uuid()).bind(&f.email).bind(&ids)
+        .execute(&f.setup).await.unwrap();
+    let page = f
+        .offers
+        .received_invitations(&f.recipient, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        page.iter().map(|i| i.id.into_uuid()).collect::<Vec<_>>(),
+        ids[..50]
+    );
+    for (i, offer) in page.iter().enumerate() {
+        let first = i.is_multiple_of(2);
+        assert_eq!(offer.organization_id, if first { a } else { b });
+        assert_eq!(
+            offer.organization_name,
+            if first { "First" } else { "Second" }
+        );
+        assert_eq!(offer.is_admin, first);
+    }
+    let next = f
+        .offers
+        .received_invitations(&f.recipient, Some(ids[49].into()))
+        .await
+        .unwrap();
+    assert_eq!(
+        next.iter().map(|i| i.id.into_uuid()).collect::<Vec<_>>(),
+        [ids[50]]
+    );
+    for id in &ids[51..] {
+        assert_eq!(
+            f.offers
+                .decline_invitation(&f.recipient, (*id).into())
+                .await,
+            Err(Error::NotFound)
+        );
+    }
+    assert_read_only_inbox_scope(&f, a, b, &ids[..51]).await;
+}
+
+async fn assert_read_only_inbox_scope(
+    f: &InboxFixture,
+    a: OrganizationId,
+    b: OrganizationId,
+    expected: &[Uuid],
+) {
+    let mut connection = f.db.pool.acquire().await.unwrap();
+    let mut scope = sqlx::Connection::begin(&mut *connection).await.unwrap();
+    sqlx::query("SELECT set_config('app.invitation_recipient',$1,true)")
+        .bind(&f.email)
+        .execute(&mut *scope)
+        .await
+        .unwrap();
+    let visible: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM invitations ORDER BY id")
+        .fetch_all(&mut *scope)
+        .await
+        .unwrap();
+    assert_eq!(visible, expected);
+    let visible_orgs: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM organizations")
+        .fetch_all(&mut *scope)
+        .await
+        .unwrap();
+    assert_eq!(visible_orgs.len(), 2);
+    assert!(visible_orgs.contains(&a.into_uuid()) && visible_orgs.contains(&b.into_uuid()));
+    for query in [
+        "UPDATE organizations SET name='forbidden' WHERE id=$1",
+        "UPDATE invitations SET declined_at=now() WHERE organization_id=$1",
+        "DELETE FROM memberships WHERE organization_id=$1",
+    ] {
+        assert_eq!(
+            sqlx::query(query)
+                .bind(a.into_uuid())
+                .execute(&mut *scope)
+                .await
+                .unwrap()
+                .rows_affected(),
+            0
+        );
+    }
+    scope.commit().await.unwrap();
+    let leaked: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM invitations) OR EXISTS(SELECT 1 FROM organizations)",
+    )
+    .fetch_one(&mut *connection)
+    .await
+    .unwrap();
+    assert!(!leaked, "recipient scope must not survive the transaction");
+}
+
+#[tokio::test]
+async fn concurrent_declines_publish_one_terminal_event_and_block_accept_revoke_and_delivery() {
+    let f = InboxFixture::new().await;
+    let org = f.organization("Decline").await;
+    let id = f
+        .offers
+        .invite(&f.sender, org, &f.email, true)
+        .await
+        .unwrap();
+    let token = deliver(&f.db, org, id).await;
+    assert_eq!(
+        f.offers.decline_invitation(&f.sender, id).await,
+        Err(Error::NotFound)
+    );
+    let (a, b) = tokio::join!(
+        f.offers.decline_invitation(&f.recipient, id),
+        f.offers.decline_invitation(&f.recipient, id)
+    );
+    assert!(matches!(
+        (a, b),
+        (Ok(()), Err(Error::NotFound)) | (Err(Error::NotFound), Ok(()))
+    ));
+    assert_eq!(
+        f.offers.accept(&f.recipient, org, id, &token).await,
+        Err(Error::Forbidden)
+    );
+    assert_eq!(
+        f.offers.revoke_invitation(&f.sender, org, id).await,
+        Err(Error::NotFound)
+    );
+    assert_eq!(
+        f.db.prepare_invitation_delivery(org.into_uuid(), id.into_uuid(), &SystemSecrets.token())
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        f.offers
+            .received_invitations(&f.recipient, None)
+            .await
+            .unwrap(),
+        []
+    );
+    let history = Administration::new(f.db.clone())
+        .invitations(&f.sender, org, None)
+        .await
+        .unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(
+        (history[0].id, history[0].status),
+        (id, InvitationStatus::Declined)
+    );
+    assert_decline_record(&f, org, id).await;
+}
+
+async fn assert_decline_record(f: &InboxFixture, org: OrganizationId, id: InvitationId) {
+    let audit: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+        "SELECT actor_id,subject,correlation_id FROM audit_events WHERE organization_id=$1 AND action='invitation.declined'"
+    ).bind(org.into_uuid()).fetch_all(&f.setup).await.unwrap();
+    assert_eq!(
+        audit,
+        [(
+            f.recipient.user_id.into_uuid(),
+            id.into_uuid(),
+            f.recipient.correlation_id
+        )]
+    );
+    let joined: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM memberships WHERE organization_id=$1 AND user_id=$2)",
+    )
+    .bind(org.into_uuid())
+    .bind(f.recipient.user_id.into_uuid())
+    .fetch_one(&f.setup)
+    .await
+    .unwrap();
+    assert!(!joined);
+    assert!(
+        sqlx::query("UPDATE invitations SET declined_at=NULL WHERE id=$1")
+            .bind(id.into_uuid())
+            .execute(&f.setup)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn decline_rechecks_current_recipient_after_organization_lock_wait() {
+    let f = InboxFixture::new().await;
+    let org = f.organization("Address change").await;
+    let id = f
+        .offers
+        .invite(&f.sender, org, &f.email, false)
+        .await
+        .unwrap();
+    let mut barrier = f.setup.begin().await.unwrap();
+    let blocker: i32 = sqlx::query_scalar(
+        "SELECT pg_backend_pid() FROM organizations WHERE id=$1 FOR NO KEY UPDATE",
+    )
+    .bind(org.into_uuid())
+    .fetch_one(&mut *barrier)
+    .await
+    .unwrap();
+    let service = f.offers.clone();
+    let recipient = f.recipient.clone();
+    let decline = tokio::spawn(async move { service.decline_invitation(&recipient, id).await });
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))",
+            )
+            .bind(blocker)
+            .fetch_one(&f.setup)
+            .await
+            .unwrap();
+            if waiting {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("decline reached its organization lock");
+    sqlx::query("UPDATE users SET email=$1 WHERE id=$2")
+        .bind(format!("{}@example.test", Uuid::now_v7()))
+        .bind(f.recipient.user_id.into_uuid())
+        .execute(&mut *barrier)
+        .await
+        .unwrap();
+    barrier.commit().await.unwrap();
+    assert_eq!(decline.await.unwrap(), Err(Error::NotFound));
+    assert_eq!(
+        f.offers
+            .received_invitations(&f.recipient, None)
+            .await
+            .unwrap(),
+        []
+    );
+    sqlx::query("UPDATE sessions SET revoked_at=now() WHERE id=$1")
+        .bind(f.recipient.session_id.into_uuid())
+        .execute(&f.setup)
+        .await
+        .unwrap();
+    assert_eq!(
+        f.offers.received_invitations(&f.recipient, None).await,
+        Err(Error::Unauthenticated)
+    );
+    assert_eq!(
+        f.offers.decline_invitation(&f.recipient, id).await,
+        Err(Error::Unauthenticated)
+    );
+    let state: (bool, i64) = sqlx::query_as(
+        "SELECT declined_at IS NULL,(SELECT count(*) FROM audit_events WHERE subject=$1 AND action='invitation.declined') FROM invitations WHERE id=$1"
+    ).bind(id.into_uuid()).fetch_one(&f.setup).await.unwrap();
+    assert_eq!(state, (true, 0));
 }

@@ -142,6 +142,114 @@ export class Authentication {
 		}
 	}
 
+	async requestEmailChange(email: string): Promise<void> {
+		const header = await this.prepareWrite();
+		const { response, error } = await this.#client.POST(
+			"/v1/me/email/request",
+			{
+				params: { header },
+				body: { email: email.trim() },
+				parseAs: "text",
+				redirect: "error",
+			},
+		);
+		if (response.status !== 202) {
+			throw this.#accountError(
+				response.status,
+				error,
+				"Check that the new email address is valid and differs from your current one.",
+			);
+		}
+	}
+
+	async confirmEmailChange(token: string): Promise<void> {
+		const header = await this.prepareWrite();
+		const { response, error } = await this.#client.POST(
+			"/v1/me/email/confirm",
+			{
+				params: { header },
+				body: { token: token.trim() },
+				parseAs: "text",
+				redirect: "error",
+			},
+		);
+		if (response.status === 409)
+			throw new AuthenticationError(
+				"That address already belongs to an account. Your sign-in email has not changed.",
+				409,
+			);
+		if (response.status !== 204) {
+			throw this.#accountError(
+				response.status,
+				error,
+				"This code is invalid, expired, or was requested in a different session. Request a new code in this browser.",
+			);
+		}
+	}
+
+	async deleteAccount(): Promise<void> {
+		const header = await this.prepareWrite();
+		const { response, error } = await this.#client.DELETE("/v1/me", {
+			params: { header },
+			parseAs: "text",
+			redirect: "error",
+		});
+		if (response.status === 409)
+			throw new AuthenticationError(
+				"Make another active member an administrator or delete the organization before deleting your account.",
+				409,
+			);
+		if (response.status !== 204) {
+			throw this.#accountError(
+				response.status,
+				error,
+				"The account could not be deleted.",
+			);
+		}
+	}
+
+	#accountError(
+		status: number,
+		error: unknown,
+		invalid: string,
+	): AuthenticationError {
+		if (
+			status === 403 &&
+			z.object({ code: z.literal("recent_sign_in_required") }).safeParse(error)
+				.success
+		) {
+			return new AuthenticationError(
+				"Sign out and sign in again using a new email link, then retry within 10 minutes.",
+				status,
+			);
+		}
+		switch (status) {
+			case 400:
+			case 422:
+				return new AuthenticationError(invalid, status);
+			case 401:
+				return new AuthenticationError(
+					"Your session has expired. Sign in again.",
+					status,
+				);
+			case 403:
+				return new AuthenticationError(
+					"Refresh the page and try again.",
+					status,
+				);
+			case 429:
+				return new AuthenticationError(
+					"Too many requests. Wait before trying again.",
+					status,
+				);
+			default:
+				return new AuthenticationError(
+					"The request could not be completed. Please try again.",
+					status,
+				);
+		}
+	}
+
 	async prepareWrite(signal?: AbortSignal): Promise<WriteHeaders> {
 		signal?.throwIfAborted();
 		let header = this.#headers();

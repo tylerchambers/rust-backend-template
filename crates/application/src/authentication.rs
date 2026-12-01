@@ -36,6 +36,7 @@ pub trait SecurityLimiter: Send + Sync {
 #[async_trait]
 pub trait LoginMailer: Send + Sync {
     async fn send_login(&self, email: &str, token: &str) -> Result<(), Error>;
+    async fn send_email_change(&self, email: &str, proof: &str) -> Result<(), Error>;
 }
 /// Atomic identity operations. The adapter owns database-time validity, budgets,
 /// token hashing and conditional consumption; these are not generic user CRUD.
@@ -49,6 +50,21 @@ pub trait IdentityRepository: Send + Sync {
     async fn consume_login(&self, token: &str, session: &str) -> Result<Actor, Error>;
     async fn authenticate(&self, token: &str) -> Result<Actor, Error>;
     async fn current_account(&self, token: &str) -> Result<CurrentAccount, Error>;
+    /// Validate session freshness and a different target before debiting the caller's Redis budget.
+    async fn email_change_requester(&self, session: &str, email: &str) -> Result<UserId, Error>;
+    async fn issue_email_change(
+        &self,
+        session: &str,
+        email: &str,
+        proof: &str,
+    ) -> Result<(), Error>;
+    async fn confirm_email_change(
+        &self,
+        session: &str,
+        proof: &str,
+        correlation: uuid::Uuid,
+    ) -> Result<(), Error>;
+    async fn delete_account(&self, session: &str, correlation_id: uuid::Uuid) -> Result<(), Error>;
     async fn revoke(&self, token: &str) -> Result<(), Error>;
     async fn list_sessions(
         &self,
@@ -141,6 +157,54 @@ impl Authentication {
     /// Propagates authentication and repository errors.
     pub async fn current_account(&self, token: &str) -> Result<CurrentAccount, Error> {
         self.identities.current_account(token).await
+    }
+    /// Send a single-use confirmation code to the proposed sign-in address.
+    ///
+    /// # Errors
+    /// Rejects invalid addresses, inactive sessions and exhausted budgets; mail may fail.
+    pub async fn request_email_change(&self, session: &str, email: &str) -> Result<(), Error> {
+        let email = domain::EmailAddress::parse(email)?;
+        if let Some(limiter) = &self.limiter {
+            let user = self
+                .identities
+                .email_change_requester(session, email.as_str())
+                .await?;
+            limiter.admit(&format!("change-email:{user}")).await?;
+        }
+        let proof = self.secrets.token();
+        self.identities
+            .issue_email_change(session, email.as_str(), &proof)
+            .await?;
+        self.mail.send_email_change(email.as_str(), &proof).await
+    }
+
+    /// Verify the new address and sign the account out everywhere.
+    ///
+    /// # Errors
+    /// Rejects invalid sessions, invalid or expired codes, and address collisions.
+    pub async fn confirm_email_change(
+        &self,
+        session: &str,
+        proof: &str,
+        correlation: uuid::Uuid,
+    ) -> Result<(), Error> {
+        self.identities
+            .confirm_email_change(session, proof, correlation)
+            .await
+    }
+
+    /// Erase the account's identity and access without orphaning an organization.
+    ///
+    /// # Errors
+    /// Rejects inactive sessions and deletion by a sole active administrator.
+    pub async fn delete_account(
+        &self,
+        session: &str,
+        correlation_id: uuid::Uuid,
+    ) -> Result<(), Error> {
+        self.identities
+            .delete_account(session, correlation_id)
+            .await
     }
     /// List at most 50 live sessions in ascending ID order after an exclusive cursor.
     /// Continue with the last returned ID until an empty page; concurrent creation

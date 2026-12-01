@@ -1,5 +1,6 @@
 import type { JSX } from "react";
 import { Badge } from "../../components/ui/badge";
+import type { InvitationStatus } from "../../domain/team";
 import { roleLabel } from "../../domain/workspace";
 
 export function RoleBadge({ isAdmin }: { isAdmin: boolean }): JSX.Element {
@@ -25,7 +26,7 @@ export function ProjectStatusBadge({
 export function InvitationStatusBadge({
 	status,
 }: {
-	status: "pending" | "accepted" | "revoked" | "expired";
+	status: InvitationStatus;
 }): JSX.Element {
 	const variant =
 		status === "pending"

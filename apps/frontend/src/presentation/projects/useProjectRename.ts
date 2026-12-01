@@ -8,6 +8,7 @@ import {
 	projectDetail,
 	projectDetailKey,
 	projectList,
+	projectSearchPrefix,
 	renameProject,
 } from "../../infrastructure/projects";
 import {
@@ -19,6 +20,7 @@ import {
 type Conflict =
 	| { kind: "pending"; fetching: boolean }
 	| { kind: "failed"; message: string; retry: () => void }
+	| { kind: "archived" }
 	| { kind: "ready"; name: string; version: number; accept: () => void };
 
 type ProjectRename = {
@@ -80,7 +82,8 @@ export function useProjectRename(
 		project.id,
 		project.organizationId,
 	]);
-	const canSave = !hasConflict && parsed.success && name !== base.name;
+	const conflict = conflictState();
+	const canSave = !conflict && parsed.success && name !== base.name;
 
 	function setName(next: string): void {
 		setDraftName(next);
@@ -106,9 +109,13 @@ export function useProjectRename(
 					),
 				},
 		);
+		void cache.invalidateQueries({
+			queryKey: projectSearchPrefix(updated.organizationId),
+		});
 	}
 
 	function conflictState(): Conflict | null {
+		if (project.archived) return { kind: "archived" };
 		if (!hasConflict) return null;
 		if (latest.isFetching) return { kind: "pending", fetching: true };
 		if (latest.isError) {
@@ -120,6 +127,7 @@ export function useProjectRename(
 		}
 		const current = latest.data;
 		if (!current) return { kind: "pending", fetching: false };
+		if (current.archived) return { kind: "archived" };
 		return {
 			kind: "ready",
 			name: current.name,
@@ -141,8 +149,8 @@ export function useProjectRename(
 		canSave,
 		isSaving: rename.isPending,
 		saveError:
-			!hasConflict && rename.isError ? workspaceError(rename.error) : null,
-		conflict: conflictState(),
+			!conflict && rename.isError ? workspaceError(rename.error) : null,
+		conflict,
 		save: () => {
 			if (canSave && !rename.isPending) {
 				rename.mutate(parsed.data, {

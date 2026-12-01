@@ -21,6 +21,7 @@ pub enum InvitationStatusResponse {
     Pending,
     Accepted,
     Revoked,
+    Declined,
     Expired,
 }
 
@@ -30,6 +31,7 @@ impl From<InvitationStatus> for InvitationStatusResponse {
             InvitationStatus::Pending => Self::Pending,
             InvitationStatus::Accepted => Self::Accepted,
             InvitationStatus::Revoked => Self::Revoked,
+            InvitationStatus::Declined => Self::Declined,
             InvitationStatus::Expired => Self::Expired,
         }
     }
@@ -79,6 +81,76 @@ pub(crate) async fn list_invitations(
             })
             .collect(),
     ))
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ReceivedInvitationResponse {
+    id: Uuid,
+    organization_id: Uuid,
+    organization_name: String,
+    is_admin: bool,
+    expires_at: Timestamp,
+}
+
+#[utoipa::path(
+    get,
+    path="/v1/me/invitations",
+    params(("after"=Option<Uuid>,Query,description="Exclusive invitation ID cursor. Returns up to 50 pending offers in ascending ID order.")),
+    security(("session"=[])),
+    responses(
+        (status="default",description="Stable JSON error envelope, including transport, authentication and availability failures",body=ErrorBody),
+        (status=200,description="Pending invitations addressed to the current account",body=Vec<ReceivedInvitationResponse>),
+    )
+)]
+pub(crate) async fn list_received_invitations(
+    Extract(state): Extract<State>,
+    Query(page): Query<UuidCursor>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<ReceivedInvitationResponse>>, ApiError> {
+    let actor = actor(&state, &headers).await?;
+    let rows = state
+        .invitations
+        .received_invitations(&actor, page.after.map(Into::into))
+        .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|row| ReceivedInvitationResponse {
+                id: row.id.into_uuid(),
+                organization_id: row.organization_id.into_uuid(),
+                organization_name: row.organization_name,
+                is_admin: row.is_admin,
+                expires_at: row.expires_at,
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path="/v1/me/invitations/{invitation}/decline",
+    params(
+        ("Origin"=String,Header,description="Exact configured public origin"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
+        ("invitation"=Uuid,Path),
+    ),
+    security(("session"=[])),
+    responses(
+        (status="default",description="Stable JSON error envelope, including transport, authentication and availability failures",body=ErrorBody),
+        (status=404,description="No matching pending invitation for this account",body=ErrorBody),
+        (status=204,description="Invitation declined"),
+    )
+)]
+pub(crate) async fn decline_invitation(
+    Extract(state): Extract<State>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let actor = actor(&state, &headers).await?;
+    state
+        .invitations
+        .decline_invitation(&actor, id.into())
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize, ToSchema)]

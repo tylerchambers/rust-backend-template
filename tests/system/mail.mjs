@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+
+export const origin = process.env.PUBLIC_ORIGIN ?? "http://localhost:58039";
+const mail = process.env.MAILPIT_URL ?? "http://127.0.0.1:58029";
+const readMessages = new Set();
+
+export async function mailText(email, subject) {
+	const deadline = Date.now() + 15000;
+	while (Date.now() < deadline) {
+		const response = await fetch(`${mail}/api/v1/messages`);
+		assert.equal(response.status, 200);
+		const { messages } = await response.json();
+		const message = messages.find(
+			(item) =>
+				!readMessages.has(item.ID) &&
+				item.Subject === subject &&
+				item.To.some((to) => to.Address === email),
+		);
+		if (message) {
+			readMessages.add(message.ID);
+			const content = await fetch(`${mail}/api/v1/message/${message.ID}`);
+			assert.equal(content.status, 200);
+			return (await content.json()).Text;
+		}
+		await Bun.sleep(100);
+	}
+	throw new Error(`Missing captured email: ${subject}`);
+}
+
+export async function emailedSignInUrl(email) {
+	const text = await mailText(email, "Confirm sign in");
+	const link = /^https?:\/\/\S+/m.exec(text)?.[0];
+	assert.ok(link, "The sign-in email must include a link");
+	const url = new URL(link);
+	assert.equal(url.origin, origin);
+	assert.equal(url.pathname, "/sign-in");
+	assert.equal(url.search, "");
+	assert.ok(/^#[a-f0-9]{64}$/.test(url.hash));
+	return url;
+}

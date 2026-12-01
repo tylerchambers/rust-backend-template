@@ -13,13 +13,101 @@ mod row_tests {
             ").fetch_one(&pool).await;
         assert!(matches!(result, Err(sqlx::Error::ColumnDecode { .. })));
     }
+
+    #[tokio::test]
+    #[allow(
+        clippy::unwrap_used,
+        reason = "Test setup and assertions must fail immediately"
+    )]
+    async fn delayed_index_refresh_cannot_resurrect_a_project_during_or_after_deletion() {
+        let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        migrate::migrate(&pool).await.unwrap();
+        let db = super::Database::new(pool.clone()).unwrap();
+        let org = uuid::Uuid::now_v7();
+        let id = uuid::Uuid::now_v7();
+        sqlx::query("INSERT INTO organizations(id,name) VALUES($1,'Index worker')")
+            .bind(org)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO projects(organization_id,id,name) VALUES($1,$2,'Stable')")
+            .bind(org)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        db.refresh_project_index(org, id).await.unwrap();
+        sqlx::query("UPDATE projects SET archived=true,version=2 WHERE id=$1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        db.refresh_project_index(org, id).await.unwrap();
+        let indexed: (bool, i64) =
+            sqlx::query_as("SELECT archived,version FROM project_index WHERE project_id=$1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(indexed, (true, 2));
+
+        let mut deletion = pool.begin().await.unwrap();
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *deletion)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM projects WHERE id=$1")
+            .bind(id)
+            .execute(&mut *deletion)
+            .await
+            .unwrap();
+        let (refresh, ()) = tokio::join!(db.refresh_project_index(org, id), async {
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))",
+                    ).bind(pid).fetch_one(&pool).await.unwrap();
+                    if blocked { break; }
+                    tokio::task::yield_now().await;
+                }
+            }).await.unwrap();
+            deletion.commit().await.unwrap();
+        });
+        refresh.unwrap();
+        db.refresh_project_index(org, id).await.unwrap();
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT FROM project_index WHERE project_id=$1)")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(!exists);
+    }
 }
 use super::{Database, transaction::TenantWork};
 use async_trait::async_trait;
 use domain::{Error, Project, ProjectId};
 use uuid::Uuid;
 fn storage(error: sqlx::Error) -> Error {
+    if error
+        .as_database_error()
+        .and_then(sqlx::error::DatabaseError::constraint)
+        == Some("projects_archived_name")
+    {
+        return Error::Conflict;
+    }
     super::errors::unavailable(error, "projects")
+}
+#[async_trait]
+impl application::projects::ProjectTransaction for TenantWork {
+    async fn commit_change(mut self: Box<Self>, actor: &application::Actor) -> Result<(), Error> {
+        super::authority::live_email(&mut self.tx, actor)
+            .await?
+            .ok_or(Error::Unauthenticated)?;
+        application::transaction::TenantTransaction::commit(self).await
+    }
 }
 use application::projects::ProjectRepository;
 #[derive(sqlx::FromRow)]
@@ -106,6 +194,46 @@ impl ProjectRepository for TenantWork {
             .rows_affected();
         if n == 1 { Ok(()) } else { Err(Error::Conflict) }
     }
+    async fn delete_project(&mut self, id: ProjectId, expected: i64) -> Result<(), Error> {
+        let deleted =
+            sqlx::query("DELETE FROM projects WHERE organization_id=$1 AND id=$2 AND version=$3")
+                .bind(self.organization)
+                .bind(id.into_uuid())
+                .bind(expected)
+                .execute(&mut *self.tx)
+                .await
+                .map_err(storage)?;
+        if deleted.rows_affected() == 1 {
+            Ok(())
+        } else {
+            Err(Error::Conflict)
+        }
+    }
+    async fn search_projects(
+        &mut self,
+        prefix: &str,
+        after: Option<ProjectId>,
+    ) -> Result<Vec<Project>, Error> {
+        Ok(sqlx::query_as::<_, ProjectRow>(
+            // The exclusive bound is the prefix followed by 120 maximum Unicode
+            // scalars. A name has at most 120 input scalars and lower() never
+            // produces U+10FFFF from another scalar. Even a run of U+10FFFF in
+            // a matching suffix therefore sorts below the bound.
+            r"SELECT project_id AS id, organization_id, name, version, archived
+            FROM project_index WHERE organization_id=$1 AND search_name >= lower($2)
+            AND search_name < lower($2) || repeat(chr(1114111), 120)
+            AND ($3::uuid IS NULL OR project_id>$3) ORDER BY project_id LIMIT 50",
+        )
+        .bind(self.organization)
+        .bind(prefix)
+        .bind(after.map(ProjectId::into_uuid))
+        .fetch_all(&mut *self.tx)
+        .await
+        .map_err(storage)?
+        .into_iter()
+        .map(Into::into)
+        .collect())
+    }
     async fn list_projects(&mut self, after: Option<ProjectId>) -> Result<Vec<Project>, Error> {
         Ok(sqlx::query_as::<_, ProjectRow>(
             r"
@@ -135,8 +263,30 @@ impl Database {
         project: Uuid,
     ) -> Result<(), Error> {
         let mut tx = self.begin_tenant(organization).await.map_err(storage)?;
-        sqlx::query("INSERT INTO project_index(organization_id,project_id,name,version) SELECT organization_id,id,name,version FROM projects WHERE organization_id=$1 AND id=$2 ON CONFLICT(project_id) DO UPDATE SET name=EXCLUDED.name,version=EXCLUDED.version WHERE project_index.version<=EXCLUDED.version")
-            .bind(organization).bind(project).execute(&mut *tx).await.map_err(storage)?;
+        // Tenant deletion takes the organization exclusively before validating
+        // authority; join that ordering before taking any project/index locks.
+        sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR KEY SHARE")
+            .bind(organization)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        // Lock source before projection: deletion either wins first (no source),
+        // or waits until our upsert commits and cascades the resulting index row.
+        sqlx::query(
+            "INSERT INTO project_index(organization_id,project_id,name,version,archived)
+             SELECT organization_id,id,name,version,archived FROM (
+                SELECT organization_id,id,name,version,archived FROM projects
+                WHERE organization_id=$1 AND id=$2 FOR SHARE
+             ) current_project
+             ON CONFLICT(project_id) DO UPDATE SET name=EXCLUDED.name,
+                 version=EXCLUDED.version,archived=EXCLUDED.archived
+             WHERE project_index.version<=EXCLUDED.version",
+        )
+        .bind(organization)
+        .bind(project)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
         tx.commit().await.map_err(storage)
     }
 }

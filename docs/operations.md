@@ -114,10 +114,21 @@ with the updated client; the old role-based contract is not supported.
 - Login links: 256-bit random token, SHA-256 persistence, ten-minute TTL, atomic one-time consumption. GET is inert; sign-in requires an explicit CSRF-protected POST.
 - Administrative actions require a valid session and admin membership in the target organization. They do not require separate email verification. The browser asks for confirmation before sending the mutation.
 - Sessions: seven-day absolute and thirty-minute idle expiry. Session listing, rotation, targeted revocation, and account-wide revocation each validate the live session and enabled account in one transaction. Rotation retires the old authentication token but preserves a revocation-only lineage handle. Subsequent targeted revocations preserve the original revocation time and do not duplicate the audit event. Revoking all sessions or the current session clears `__Host-session`. Disabled users cannot authenticate or rotate credentials. Periodic cleanup prunes `magic_links`, `auth_limits`, and expired or revoked `sessions` (cascading `session_revocation_handles`) older than one day while retaining `identity_audit`.
-- Rate limits: PostgreSQL normalized-email login issuance and confirmation buckets (five per fifteen minutes), auth source bucket across sign-in requests and confirmations (120 per fifteen minutes), general source write bucket across other matched mutating routes (300 per fifteen minutes), and invitation issuance budgets (20 per organization and five per recipient email per fifteen minutes, enforced after admin authorization). Configured Redis adds a fail-closed distributed limiter for login and invitation emails. Required budgets stay in PostgreSQL.
-- A stolen admin session can change that organization's membership until revoked or expired. On suspected compromise, disable the user through a reviewed deployment/database operation and revoke their sessions.
+- Each source gets 120 sign-in and email-change requests or confirmations per fifteen minutes, independent of its budget of 300 other writes. Login issuance and email-change requests share a PostgreSQL budget of five per recipient mailbox per fifteen minutes. Login confirmations have a separate five-attempt budget. Invitation issuance allows 20 per organization and five per recipient per fifteen minutes after admin authorization. Configured Redis adds fail-closed limits; the PostgreSQL budgets apply with or without Redis.
+- Starting an email change or deleting an account requires a sign-in within the last ten minutes; rotating a session does not count. A change request checks the live session, recent sign-in and proposed address before debiting the caller's Redis limit. The confirmation code goes to the new mailbox. Confirmation signs out every session.
+- Changing or deleting an account revokes pending invitations to the old address. Historical invitations retain the address, and audit records retain the opaque user ID. Deletion also removes memberships and is refused if it would leave an organization without an active admin. A later sign-in at the released address creates a new account.
 
 Never enable raw SQL bind logging, request-body logging or SMTP error display. No log field should contain a mailbox, cookie, raw token, DSN or full magic-link URL.
+
+### Disable a compromised account
+
+Confirm the database and the user's immutable UUID against the incident record. Use an operator `psql` service configured for that database with verified TLS and credentials outside the command line. The role needs to read the target identity and sessions and update `users.disabled` and `sessions.revoked_at`; it does not need superuser access. From the checkout:
+
+```sh
+PGSERVICE=rbt-incident psql -X -v user_id="$USER_ID" -f scripts/disable-user.sql
+```
+
+The script locks that identity, disables it and revokes every unrevoked session in one transaction. A missing UUID or lock timeout stops the script without committing. A retry keeps the original revocation times and does not duplicate audit events. Record the returned UUID and count in the incident record. Containment also blocks a sole admin; arrange another trusted admin for affected organizations rather than keeping a compromised account active.
 
 ## River
 
@@ -125,7 +136,7 @@ River 0.6.0 owns fetching, concurrency, retries, leader election, stuck-job resc
 
 `jobs.rs` integration tests kill a real worker subprocess while its projection write is blocked, advance only that fixture's persisted attempt timestamp, start a replacement worker and require River's rescue error plus attempt two and one projection row. A second test forces delivery failure and advances only the fixture's scheduled retries, requiring five recorded attempts and terminal `discarded`. Test timestamp advancement accelerates library policy; it does not replace production leasing or retry code.
 
-Project indexing is idempotent by project/version. SMTP cannot provide exactly-once external delivery: a connection loss after acceptance can yield duplicate email on retry. Each retry replaces the invitation hash, so only the newest invitation link remains valid. Accepted/revoked/expired invitations are not sent. Discarded jobs stay observable; inspect the job ID/kind/attempt and safe failure category, repair the dependency and use reviewed River operations. Do not replay privileged application mutations by editing queue state.
+Project search reads River's name index; new and renamed projects may take time to appear. Deleting a project also removes its index row. SMTP cannot provide exactly-once external delivery: a connection loss after acceptance can yield duplicate email on retry. Each retry replaces the invitation hash, so only the newest invitation link remains valid. Delivery skips accepted, declined, revoked and expired invitations. Discarded jobs stay observable; inspect the job ID/kind/attempt and safe failure category, repair the dependency and use reviewed River operations. Do not replay privileged application mutations by editing queue state.
 
 ## Observability
 

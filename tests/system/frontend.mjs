@@ -187,6 +187,10 @@ const server = Bun.serve({
 			return Response.json({ code: "unauthenticated" }, { status: 401 });
 		}
 
+		if (pathname === "/v1/me/invitations" && request.method === "GET") {
+			return Response.json([]);
+		}
+
 		if (pathname === "/v1/auth/sessions" && request.method === "GET") {
 			const after = url.searchParams.get("after");
 			if (state.sessionsMode === "pair") {

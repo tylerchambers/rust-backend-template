@@ -15,22 +15,30 @@ use domain::Error;
 use infrastructure::postgres::Database;
 use std::sync::Arc;
 use tower::ServiceExt;
-struct Mail;
+#[derive(Default)]
+struct Mail {
+    email_change: std::sync::Mutex<Option<(String, String)>>,
+}
 #[async_trait]
 impl LoginMailer for Mail {
     async fn send_login(&self, _: &str, _: &str) -> Result<(), Error> {
         Ok(())
     }
+
+    async fn send_email_change(&self, email: &str, proof: &str) -> Result<(), Error> {
+        *self.email_change.lock().unwrap() = Some((email.to_owned(), proof.to_owned()));
+        Ok(())
+    }
 }
 
 fn test_app(db: &Arc<Database>) -> axum::Router {
+    test_app_with_mail(db, Arc::new(Mail::default()))
+}
+
+fn test_app_with_mail(db: &Arc<Database>, mail: Arc<Mail>) -> axum::Router {
     let secrets = Arc::new(infrastructure::system::SystemSecrets);
     let state = api::State::new(
-        Arc::new(Authentication::new(
-            db.clone(),
-            Arc::new(Mail),
-            secrets.clone(),
-        )),
+        Arc::new(Authentication::new(db.clone(), mail, secrets.clone())),
         Arc::new(Organizations::new(
             db.clone(),
             std::sync::Arc::new(infrastructure::system::SystemIds),
@@ -549,16 +557,14 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
             .body(Body::from("{}"))
             .unwrap()
     };
-    let limited = app
-        .clone()
-        .oneshot(post_request("/v1/auth/request"))
-        .await
-        .unwrap();
-    assert_eq!(
-        limited.status(),
-        429,
-        "initiation must share socket admission even for new addresses"
-    );
+    for path in [
+        "/v1/auth/request",
+        "/v1/me/email/request",
+        "/v1/me/email/confirm",
+    ] {
+        let limited = app.clone().oneshot(post_request(path)).await.unwrap();
+        assert_eq!(limited.status(), 429, "{path} must share socket admission");
+    }
     // Hold the rotated response in the test instead of delivering its cookie to
     // the browser; logout still arrives with the original cookie.
     let rotated = app
@@ -615,7 +621,7 @@ async fn trusted_proxy_isolates_client_admission_buckets() {
     let state = api::State::new(
         Arc::new(Authentication::new(
             db.clone(),
-            Arc::new(Mail),
+            Arc::new(Mail::default()),
             secrets.clone(),
         )),
         Arc::new(Organizations::new(
@@ -829,17 +835,137 @@ async fn mutating_endpoints_enforce_source_and_invitation_rate_limits() {
     }
     let limited_write = app.clone().oneshot(unauthenticated_write()).await.unwrap();
     assert_eq!(limited_write.status(), 429);
-    // Auth source bucket stays independent of the write source bucket.
-    let auth_request = Request::builder()
-        .method("POST")
-        .uri("/v1/auth/confirm")
-        .header("origin", "http://localhost:58039")
-        .header("cookie", format!("__Host-csrf={csrf}"))
-        .header("x-csrf-token", &csrf)
-        .header("content-type", "application/json")
-        .body(Body::from(
-            serde_json::json!({"token": "d".repeat(64)}).to_string(),
-        ))
+    assert_lifecycle_admission_buckets(&app, &csrf).await;
+}
+
+async fn assert_lifecycle_admission_buckets(app: &axum::Router, csrf: &str) {
+    // A full write-source bucket does not block sign-in or either email-proof route.
+    for (method, path, body, expected) in [
+        ("POST", "/v1/auth/confirm", r#"{"token":"invalid"}"#, 401),
+        (
+            "POST",
+            "/v1/me/email/request",
+            r#"{"email":"test@example.test"}"#,
+            401,
+        ),
+        (
+            "POST",
+            "/v1/me/email/confirm",
+            r#"{"token":"invalid"}"#,
+            401,
+        ),
+        ("DELETE", "/v1/me", "", 429),
+        (
+            "POST",
+            "/v1/organizations/00000000-0000-0000-0000-000000000001/leave",
+            "",
+            429,
+        ),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("origin", "http://localhost:58039")
+            .header("cookie", format!("__Host-csrf={csrf}"))
+            .header("x-csrf-token", csrf)
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(request).await.unwrap().status(),
+            expected,
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn verified_email_change_and_account_deletion_clear_the_session_cookie() {
+    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
         .unwrap();
-    assert_eq!(app.oneshot(auth_request).await.unwrap().status(), 401);
+    migrate::migrate(&pool).await.unwrap();
+    let db = Arc::new(Database::new(pool).unwrap());
+    let mail = Arc::new(Mail::default());
+    let app = test_app_with_mail(&db, mail.clone());
+    let csrf = "d".repeat(64);
+    let secret = infrastructure::system::SystemSecrets;
+    let old_email = format!("{}@example.test", uuid::Uuid::now_v7());
+    let new_email = format!("{}@example.test", uuid::Uuid::now_v7());
+    let login = secret.token();
+    let session = secret.token();
+    db.issue_login(&old_email, &login).await.unwrap();
+    let actor = db.consume_login(&login, &session).await.unwrap();
+    let request = |method: &str, path: &str, session: &str, body: Body| {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header("origin", "http://localhost:58039")
+            .header(
+                "cookie",
+                format!("__Host-csrf={csrf}; __Host-session={session}"),
+            )
+            .header("x-csrf-token", &csrf)
+            .header("content-type", "application/json")
+            .body(body)
+            .unwrap()
+    };
+    let issued = app
+        .clone()
+        .oneshot(request(
+            "POST",
+            "/v1/me/email/request",
+            &session,
+            Body::from(serde_json::json!({"email": new_email}).to_string()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(issued.status(), 202);
+    let (recipient, proof) = mail.email_change.lock().unwrap().take().unwrap();
+    assert_eq!(recipient, new_email);
+    assert_eq!(db.current_account(&session).await.unwrap().email, old_email);
+    let confirmed = app
+        .clone()
+        .oneshot(request(
+            "POST",
+            "/v1/me/email/confirm",
+            &session,
+            Body::from(serde_json::json!({"token": proof}).to_string()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(confirmed.status(), 204);
+    assert!(
+        confirmed.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .contains("__Host-session=;")
+    );
+    assert!(matches!(
+        db.current_account(&session).await,
+        Err(Error::Unauthenticated)
+    ));
+
+    let login = secret.token();
+    let session = secret.token();
+    db.issue_login(&new_email, &login).await.unwrap();
+    assert_eq!(
+        db.consume_login(&login, &session).await.unwrap().user_id,
+        actor.user_id
+    );
+    let deleted = app
+        .oneshot(request("DELETE", "/v1/me", &session, Body::empty()))
+        .await
+        .unwrap();
+    assert_eq!(deleted.status(), 204);
+    assert!(
+        deleted.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .contains("__Host-session=;")
+    );
+    assert!(matches!(
+        db.current_account(&session).await,
+        Err(Error::Unauthenticated)
+    ));
 }

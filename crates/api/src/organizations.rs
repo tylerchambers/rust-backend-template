@@ -116,3 +116,60 @@ pub(crate) async fn get_organization(
 pub struct CreateOrganizationRequest {
     name: String,
 }
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RenameOrganizationRequest {
+    name: String,
+}
+
+#[utoipa::path(
+    patch, path="/v1/organizations/{organization}",
+    request_body=RenameOrganizationRequest,
+    params(
+        ("organization"=Uuid,Path),
+        ("Origin"=String,Header,description="Exact configured public origin"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
+    ),
+    security(("session"=[])),
+    responses(
+        (status=204,description="Organization renamed by a current administrator"),
+        (status="default",description="Stable JSON error envelope, including validation, authentication, authorization and availability failures",body=ErrorBody),
+    )
+)]
+pub(crate) async fn rename_organization(
+    Extract(state): Extract<State>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+    Json(input): Json<RenameOrganizationRequest>,
+) -> Result<StatusCode, ApiError> {
+    let actor = actor(&state, &headers).await?;
+    state
+        .organizations
+        .rename(&actor, org.into(), &input.name)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    delete, path="/v1/organizations/{organization}",
+    params(
+        ("organization"=Uuid,Path),
+        ("Origin"=String,Header,description="Exact configured public origin"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
+    ),
+    security(("session"=[])),
+    responses(
+        (status=204,description="Organization and its contents deleted by a current administrator"),
+        (status="default",description="Stable JSON error envelope, including authentication, authorization and availability failures",body=ErrorBody),
+    )
+)]
+pub(crate) async fn delete_organization(
+    Extract(state): Extract<State>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let actor = actor(&state, &headers).await?;
+    state.organizations.delete(&actor, org.into()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

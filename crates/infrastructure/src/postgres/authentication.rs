@@ -28,17 +28,48 @@ fn storage(error: sqlx::Error) -> Error {
     super::errors::unavailable(error, "auth")
 }
 
-pub(super) async fn admit_budget(pool: &sqlx::PgPool, key: &str, limit: i32) -> Result<(), Error> {
+pub(super) async fn charge_budget<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    key: &str,
+    limit: i32,
+) -> Result<bool, Error> {
     let attempts: i32 = sqlx::query_scalar(ADMIT_ATTEMPT)
         .bind(token_hash(key))
-        .fetch_one(pool)
+        .fetch_one(executor)
         .await
         .map_err(storage)?;
-    if attempts > limit {
-        Err(Error::RateLimited)
-    } else {
+    Ok(attempts <= limit)
+}
+
+pub(super) async fn admit_budget(pool: &sqlx::PgPool, key: &str, limit: i32) -> Result<(), Error> {
+    if charge_budget(pool, key, limit).await? {
         Ok(())
+    } else {
+        Err(Error::RateLimited)
     }
+}
+
+/// Serialize login issuance/consumption with changes of mailbox ownership.
+/// Unlike a user row, this lock exists even before the address has an account.
+/// Sorting lock keys keeps opposite-direction changes in the same order.
+pub(super) async fn lock_mailboxes(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    first: &str,
+    second: Option<&str>,
+) -> Result<(), Error> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(key) FROM (
+             SELECT DISTINCT hashtextextended(address, 710016) AS key
+             FROM (VALUES ($1::text), ($2::text)) AS mailboxes(address)
+             WHERE address IS NOT NULL ORDER BY key
+         ) ordered",
+    )
+    .bind(first)
+    .bind(second)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    Ok(())
 }
 
 #[async_trait]
@@ -53,12 +84,8 @@ impl IdentityRepository for Database {
         let mut tx = riverqueue::database::begin_postgres(&self.pool)
             .await
             .map_err(storage)?;
-        let attempts: i32 = sqlx::query_scalar(ADMIT_ATTEMPT)
-            .bind(token_hash(email))
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(storage)?;
-        if attempts > 5 {
+        lock_mailboxes(&mut tx, email, None).await?;
+        if !charge_budget(&mut *tx, email, 5).await? {
             tx.commit().await.map_err(storage)?;
             return Err(Error::RateLimited);
         }
@@ -82,12 +109,12 @@ impl IdentityRepository for Database {
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(storage)?;
-        if let Some(email) = mailbox {
-            admit_budget(&self.pool, &format!("confirm-email:{email}"), 5).await?;
-        }
+        let mailbox = mailbox.ok_or(Error::Unauthenticated)?;
+        admit_budget(&self.pool, &format!("confirm-email:{mailbox}"), 5).await?;
         let mut tx = riverqueue::database::begin_postgres(&self.pool)
             .await
             .map_err(storage)?;
+        lock_mailboxes(&mut tx, &mailbox, None).await?;
         let email: Option<String> = sqlx::query_scalar(
             r"
             UPDATE magic_links
@@ -137,6 +164,32 @@ impl IdentityRepository for Database {
     async fn current_account(&self, token: &str) -> Result<CurrentAccount, Error> {
         self.session_current_account(token).await
     }
+    async fn email_change_requester(
+        &self,
+        session: &str,
+        email: &str,
+    ) -> Result<domain::UserId, Error> {
+        self.check_email_change_request(session, email).await
+    }
+    async fn issue_email_change(
+        &self,
+        session: &str,
+        email: &str,
+        proof: &str,
+    ) -> Result<(), Error> {
+        self.store_email_change(session, email, proof).await
+    }
+    async fn confirm_email_change(
+        &self,
+        session: &str,
+        proof: &str,
+        correlation: Uuid,
+    ) -> Result<(), Error> {
+        self.apply_email_change(session, proof, correlation).await
+    }
+    async fn delete_account(&self, session: &str, correlation_id: Uuid) -> Result<(), Error> {
+        self.erase_account(session, correlation_id).await
+    }
     async fn revoke(&self, token: &str) -> Result<(), Error> {
         self.session_revoke(token).await
     }
@@ -163,6 +216,10 @@ impl Database {
     /// Deleting long-expired or long-revoked sessions cascades to
     /// `session_revocation_handles` while preserving `identity_audit`.
     pub(crate) async fn cleanup_identity_records(&self) -> Result<(), Error> {
+        sqlx::query("DELETE FROM email_change_proofs WHERE expires_at<clock_timestamp()")
+            .execute(&self.pool)
+            .await
+            .map_err(storage)?;
         sqlx::query("DELETE FROM magic_links WHERE expires_at<clock_timestamp()-interval '1 day'")
             .execute(&self.pool)
             .await

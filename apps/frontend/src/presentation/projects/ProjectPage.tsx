@@ -21,6 +21,7 @@ import {
 import { LoadingNotice, QueryErrorAlert } from "../shared/Feedback";
 import { ProjectStatusBadge } from "../shared/StatusBadge";
 import { WorkspaceBreadcrumbs } from "../WorkspaceBreadcrumbs";
+import { ProjectLifecycle } from "./ProjectLifecycle";
 import { RenameProject } from "./RenameProject";
 
 type ProjectParams = { organizationId: string; projectId: string };
@@ -46,23 +47,27 @@ function ProjectDetails({
 				organizationId={organizationId}
 				organizationName={org?.name}
 			/>
-			<ProjectContent project={project} />
+			<ProjectContent project={project} isAdmin={org?.isAdmin === true} />
 		</div>
 	);
 }
 
 function ProjectContent({
 	project,
+	isAdmin,
 }: {
 	project: UseQueryResult<Project>;
+	isAdmin: boolean;
 }): JSX.Element {
 	const [editing, setEditing] = useState(false);
 	const renameButtonRef = useRef<HTMLButtonElement | null>(null);
+	const headingRef = useRef<HTMLHeadingElement | null>(null);
 	const wasEditing = useRef(false);
 
 	useEffect(() => {
 		if (wasEditing.current && !editing) {
-			renameButtonRef.current?.focus({ preventScroll: true });
+			const target = renameButtonRef.current ?? headingRef.current;
+			target?.focus({ preventScroll: true });
 		}
 		wasEditing.current = editing;
 	}, [editing]);
@@ -89,20 +94,26 @@ function ProjectContent({
 				/>
 			) : (
 				<div className="flex flex-wrap items-center gap-2">
-					<h1 className="text-2xl font-semibold tracking-tight text-foreground">
+					<h1
+						ref={headingRef}
+						tabIndex={-1}
+						className="text-2xl font-semibold tracking-tight text-foreground"
+					>
 						{project.data.name}
 					</h1>
-					<Button
-						ref={renameButtonRef}
-						variant="ghost"
-						size="icon-sm"
-						className="text-muted-foreground hover:text-foreground"
-						aria-label="Rename project"
-						title="Rename project"
-						onClick={() => setEditing(true)}
-					>
-						<Pencil className="size-4" aria-hidden="true" />
-					</Button>
+					{!project.data.archived && (
+						<Button
+							ref={renameButtonRef}
+							variant="ghost"
+							size="icon-sm"
+							className="text-muted-foreground hover:text-foreground"
+							aria-label="Rename project"
+							title="Rename project"
+							onClick={() => setEditing(true)}
+						>
+							<Pencil className="size-4" aria-hidden="true" />
+						</Button>
+					)}
 				</div>
 			)}
 			<div className="flex flex-wrap items-center gap-2.5 text-sm text-muted-foreground">
@@ -114,6 +125,9 @@ function ProjectContent({
 					Version {project.data.version}
 				</span>
 			</div>
+			{!editing && (
+				<ProjectLifecycle project={project.data} isAdmin={isAdmin} />
+			)}
 		</div>
 	);
 }

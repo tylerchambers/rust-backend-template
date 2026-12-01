@@ -116,4 +116,11 @@ impl LoginMailer for SmtpMailer {
     async fn send_login(&self, email: &str, token: &str) -> Result<(), Error> {
         self.send_message(email, "Confirm sign in", format!("Open Project desk and choose Confirm sign in. This link expires in 10 minutes.\n{}/sign-in#{}\nIgnore this email if you did not request it.", self.origin, token)).await
     }
+    async fn send_email_change(&self, email: &str, proof: &str) -> Result<(), Error> {
+        self.send_message(
+            email,
+            "Confirm your new sign-in email",
+            format!("Enter this code in Account settings in the browser where you requested the change. It expires in 10 minutes.\n\n{proof}\n\nIf you didn't request this change, do not share the code."),
+        ).await
+    }
 }

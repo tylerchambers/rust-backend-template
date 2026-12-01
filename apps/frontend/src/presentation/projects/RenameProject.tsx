@@ -115,6 +115,12 @@ export function RenameProject({
 										</Button>
 									</>
 								)}
+								{conflict.kind === "archived" && (
+									<p>
+										This project was archived. Cancel this edit and restore the
+										project before renaming it.
+									</p>
+								)}
 								{conflict.kind === "ready" && (
 									<>
 										<p>

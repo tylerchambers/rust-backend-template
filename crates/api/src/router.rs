@@ -20,7 +20,26 @@ pub(crate) fn routes() -> Router<State> {
             "/openapi.json",
             get(|| async { ([(header::CONTENT_TYPE, "application/json")], openapi()) }),
         )
-        .route("/v1/me", get(authentication::get_me))
+        .route(
+            "/v1/me",
+            get(authentication::get_me).delete(authentication::delete_account),
+        )
+        .route(
+            "/v1/me/email/request",
+            post(authentication::request_email_change),
+        )
+        .route(
+            "/v1/me/email/confirm",
+            post(authentication::confirm_email_change),
+        )
+        .route(
+            "/v1/me/invitations",
+            get(invitations::list_received_invitations),
+        )
+        .route(
+            "/v1/me/invitations/{invitation}/decline",
+            post(invitations::decline_invitation),
+        )
         .route("/v1/auth/request", post(authentication::request_login))
         .route("/v1/auth/confirm", post(authentication::confirm))
         .route("/v1/auth/confirmation", get(authentication::confirmation))
@@ -62,7 +81,13 @@ pub(crate) fn routes() -> Router<State> {
         )
         .route(
             "/v1/organizations/{organization}",
-            get(organizations::get_organization),
+            get(organizations::get_organization)
+                .patch(organizations::rename_organization)
+                .delete(organizations::delete_organization),
+        )
+        .route(
+            "/v1/organizations/{organization}/leave",
+            post(memberships::leave_organization),
         )
         .route(
             "/v1/organizations/{organization}/members",
@@ -78,6 +103,12 @@ pub(crate) fn routes() -> Router<State> {
         )
         .route(
             "/v1/organizations/{organization}/projects/{project}",
-            get(projects::get_project).patch(projects::rename_project),
+            get(projects::get_project)
+                .patch(projects::rename_project)
+                .delete(projects::delete_project),
+        )
+        .route(
+            "/v1/organizations/{organization}/projects/{project}/status",
+            axum::routing::patch(projects::set_project_status),
         )
 }

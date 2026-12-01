@@ -290,3 +290,51 @@ test("blocked cookies during workspace writes fail before sending the write with
 		"Allow cookies for this site to continue.",
 	);
 });
+
+test("account writes send the CSRF header and put confirmation codes only in the request body", async () => {
+	const writes: [string, string, unknown][] = [];
+	const auth = adapter(async (request) => {
+		const path = new URL(request.url).pathname;
+		expect(request.headers.get("x-csrf-token")).toBe(cookie);
+		expect(request.headers.get("Origin")).toBe(origin);
+		writes.push([
+			request.method,
+			path,
+			request.body ? await request.json() : null,
+		]);
+		return new Response(null, {
+			status: path.endsWith("/request") ? 202 : 204,
+		});
+	});
+	await auth.requestEmailChange("  person@example.test ");
+	await auth.confirmEmailChange(" proof ");
+	await auth.deleteAccount();
+	expect(writes).toEqual([
+		["POST", "/v1/me/email/request", { email: "person@example.test" }],
+		["POST", "/v1/me/email/confirm", { token: "proof" }],
+		["DELETE", "/v1/me", null],
+	]);
+});
+
+test("only a recent-sign-in rejection tells the user to sign out and use a new link", async () => {
+	const denied = (code: string) =>
+		adapter(() => Response.json({ code }, { status: 403 }));
+	await expect(
+		denied("recent_sign_in_required").deleteAccount(),
+	).rejects.toThrow("Sign out and sign in again");
+	await expect(
+		denied("recent_sign_in_required").requestEmailChange(account.email),
+	).rejects.toThrow("within 10 minutes");
+	await expect(denied("forbidden").deleteAccount()).rejects.toThrow(
+		"Refresh the page",
+	);
+	const conflict = adapter(() =>
+		Response.json({ code: "conflict" }, { status: 409 }),
+	);
+	await expect(conflict.confirmEmailChange("proof")).rejects.toThrow(
+		"already belongs to an account",
+	);
+	await expect(conflict.deleteAccount()).rejects.toThrow(
+		"another active member an administrator",
+	);
+});

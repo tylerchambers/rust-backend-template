@@ -19,6 +19,11 @@ INSERT INTO projects(id,organization_id,name) VALUES
  ('00000000-0000-7000-8000-000000001001','00000000-0000-7000-8000-000000000101','North example'),
  ('00000000-0000-7000-8000-000000001002','00000000-0000-7000-8000-000000000102','South example')
 ON CONFLICT(id) DO NOTHING;
+INSERT INTO project_index(organization_id,project_id,name,version,archived)
+SELECT organization_id,id,name,version,archived FROM projects
+WHERE id IN ('00000000-0000-7000-8000-000000001001','00000000-0000-7000-8000-000000001002')
+ON CONFLICT(project_id) DO UPDATE SET
+ name=EXCLUDED.name,version=EXCLUDED.version,archived=EXCLUDED.archived;
 -- Validate before commit: a conflict rolls back every insert.
 DO $$
 BEGIN
