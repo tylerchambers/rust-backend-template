@@ -40,7 +40,10 @@ test("generated client reads its account, project, and tenant administration dat
 		}
 	};
 	captureCookies(await fetch(`${origin}/v1/auth/confirmation`));
-	const client = createBackendClient(origin, () => cookies.get("csrf") ?? "");
+	const client = createBackendClient(
+		origin,
+		() => cookies.get("__Host-csrf") ?? "",
+	);
 	client.use({
 		onRequest({ request }) {
 			request.headers.set("Origin", origin);
@@ -55,7 +58,10 @@ test("generated client reads its account, project, and tenant administration dat
 			return response;
 		},
 	});
-	const headers = { Origin: origin, "x-csrf-token": cookies.get("csrf") ?? "" };
+	const headers = {
+		Origin: origin,
+		"x-csrf-token": cookies.get("__Host-csrf") ?? "",
+	};
 	const email = `${crypto.randomUUID()}@example.test`;
 	const signIn = async () => {
 		const requested = await client.POST("/v1/auth/request", {

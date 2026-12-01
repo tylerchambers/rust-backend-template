@@ -25,6 +25,8 @@ impl ServerServices {
         let mail = config.runtime.mail().map_err(|_| Failure::Configuration)?;
         let mut auth = Authentication::new(db.clone(), mail, secrets.clone());
         let mut projects = Projects::new(db.clone(), Arc::new(SystemIds));
+        let mut invitations =
+            Invitations::new(db.clone(), Arc::new(SystemIds), Arc::new(SystemClock));
         let mut redis_metrics = None;
         if let Some(redis_config) = &config.redis {
             let redis = Arc::new(
@@ -33,6 +35,7 @@ impl ServerServices {
                     .map_err(|_| Failure::Dependency)?,
             );
             auth = auth.with_limiter(redis.clone());
+            invitations = invitations.with_limiter(redis.clone());
             redis_metrics = Some(redis.clone());
             projects = projects.with_cache(redis);
         }
@@ -43,11 +46,7 @@ impl ServerServices {
             secrets,
             config.runtime.origin().to_owned(),
             Arc::new(Memberships::new(db.clone())),
-            Arc::new(Invitations::new(
-                db.clone(),
-                Arc::new(SystemIds),
-                Arc::new(SystemClock),
-            )),
+            Arc::new(invitations),
             Arc::new(Administration::new(db.clone())),
         );
         Ok(Self {

@@ -173,8 +173,13 @@ test("sign-out uses the backend; a server failure is not a confirmed sign-out", 
 });
 
 test("CSRF cookie parsing tolerates whitespace and rejects duplicate csrf cookies", () => {
-	expect(parseCsrfCookie(`other=1;csrf=${cookie}; another=2`)).toBe(cookie);
-	expect(parseCsrfCookie(`csrf=${cookie}; csrf=${"b".repeat(64)}`)).toBe("");
+	expect(parseCsrfCookie(`other=1;__Host-csrf=${cookie}; another=2`)).toBe(
+		cookie,
+	);
+	expect(
+		parseCsrfCookie(`__Host-csrf=${cookie}; __Host-csrf=${"b".repeat(64)}`),
+	).toBe("");
+	expect(parseCsrfCookie(`csrf=${cookie}`)).toBe("");
 	expect(parseCsrfCookie("other=1")).toBe("");
 });
 

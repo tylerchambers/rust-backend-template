@@ -53,6 +53,18 @@ impl Database {
 }
 #[async_trait::async_trait]
 impl application::invitations::InvitationRepository for TenantWork {
+    async fn admit_invitation(&mut self, email: &str) -> Result<(), Error> {
+        // Check the organization bucket first so an abusive tenant cannot
+        // consume recipient quotas across other organizations.
+        super::authentication::admit_budget(
+            &self.db.pool,
+            &format!("invite-org:{}", self.organization),
+            20,
+        )
+        .await?;
+        super::authentication::admit_budget(&self.db.pool, &format!("invite-email:{email}"), 5)
+            .await
+    }
     async fn revoke_invitation(&mut self, id: InvitationId) -> Result<(), Error> {
         let n = sqlx::query(concat!(
             "UPDATE invitations SET revoked_at=clock_timestamp() ",

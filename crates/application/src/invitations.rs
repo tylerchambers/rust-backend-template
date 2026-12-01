@@ -1,5 +1,6 @@
 use crate::{
     Actor,
+    authentication::SecurityLimiter,
     authority::{PrecheckedAuthority, UsersLockedAdminAuthority, authorize_admin_mutation},
     transaction::TenantTransaction,
 };
@@ -22,6 +23,8 @@ pub trait InvitationMailer: Send + Sync {
 /// Transaction-scoped admin invitation persistence after authority verification.
 #[async_trait]
 pub trait InvitationRepository: Send {
+    /// Enforce durable organization and recipient invitation budgets before publishing.
+    async fn admit_invitation(&mut self, email: &str) -> Result<(), Error>;
     async fn insert_invitation(
         &mut self,
         id: InvitationId,
@@ -120,6 +123,7 @@ pub struct Invitations {
     uow: Arc<dyn InvitationUnitOfWork>,
     ids: Arc<dyn crate::IdGenerator>,
     clock: Arc<dyn crate::Clock>,
+    limiter: Option<Arc<dyn SecurityLimiter>>,
 }
 impl Invitations {
     pub fn new(
@@ -127,12 +131,22 @@ impl Invitations {
         ids: Arc<dyn crate::IdGenerator>,
         clock: Arc<dyn crate::Clock>,
     ) -> Self {
-        Self { uow, ids, clock }
+        Self {
+            uow,
+            ids,
+            clock,
+            limiter: None,
+        }
+    }
+    #[must_use]
+    pub fn with_limiter(mut self, limiter: Arc<dyn SecurityLimiter>) -> Self {
+        self.limiter = Some(limiter);
+        self
     }
     /// Publish an invitation and its delivery job atomically.
     ///
     /// # Errors
-    /// Rejects invalid email or insufficient authority; propagates transaction errors.
+    /// Rejects invalid email, insufficient authority or exhausted budgets; propagates transaction errors.
     pub async fn invite(
         &self,
         actor: &Actor,
@@ -149,6 +163,10 @@ impl Invitations {
             .precheck_admin(actor, org)
             .await?;
         let mut tx = authorize_admin_mutation(prechecked, actor, org, &[]).await?;
+        if let Some(limiter) = &self.limiter {
+            limiter.admit(&format!("invite:{email}")).await?;
+        }
+        tx.admit_invitation(email).await?;
         let id = self.ids.invitation();
         tx.insert_invitation(
             id,

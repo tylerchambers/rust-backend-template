@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // Reuse the browser journey's signed-in admin and member, including their real cookies.
 async function tenantClient(context, origin) {
 	const csrf = (await context.cookies()).find(
-		(cookie) => cookie.name === "csrf",
+		(cookie) => cookie.name === "__Host-csrf",
 	);
 	assert.ok(csrf);
 	const headers = { Origin: origin, "x-csrf-token": csrf.value };

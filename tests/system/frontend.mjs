@@ -77,7 +77,7 @@ const state = {
 };
 
 function csrfCookieHeader() {
-	return `csrf=${CSRF_TOKEN}; Path=/; SameSite=Strict`;
+	return `__Host-csrf=${CSRF_TOKEN}; Secure; Path=/; SameSite=Strict`;
 }
 
 const server = Bun.serve({
@@ -109,8 +109,8 @@ const server = Bun.serve({
 			const cookieCsrf = cookieHeader
 				.split(";")
 				.map((s) => s.trim())
-				.find((s) => s.startsWith("csrf="))
-				?.slice(5);
+				.find((s) => s.startsWith("__Host-csrf="))
+				?.slice("__Host-csrf=".length);
 			if (headerCsrf?.length !== 64 || headerCsrf !== cookieCsrf) {
 				return Response.json({ code: "forbidden" }, { status: 403 });
 			}
@@ -500,7 +500,7 @@ try {
 	);
 	assert.equal(await orgInput.inputValue(), "Focus Org");
 
-	await context.clearCookies({ name: "csrf" });
+	await context.clearCookies({ name: "__Host-csrf" });
 	state.requestLog.length = 0;
 	await page.getByRole("button", { name: "Create organization" }).click();
 	await page.waitForURL(`${origin}/#/`);

@@ -40,6 +40,11 @@ async fn timeout_retains_json_and_outer_transport_policy() {
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     assert_eq!(response.headers()["referrer-policy"], "no-referrer");
     assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(response.headers()["x-frame-options"], "DENY");
+    assert_eq!(
+        response.headers()[header::CONTENT_SECURITY_POLICY],
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    );
     assert_eq!(
         Uuid::parse_str(response.headers()["x-request-id"].to_str().unwrap())
             .unwrap()
@@ -149,6 +154,11 @@ async fn confirmation_pages_render_assets_without_issuing_a_session() {
             "text/html; charset=utf-8"
         );
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(response.headers()["x-frame-options"], "DENY");
+        assert_eq!(
+            response.headers()[header::CONTENT_SECURITY_POLICY],
+            "default-src 'none'; script-src 'sha256-GWvDRI9iVd1v96j7gJdXiLvhplv/k3iGWsEUWy6C2+E='; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        );
         let cookies = response
             .headers()
             .get_all(header::SET_COOKIE)
@@ -162,13 +172,19 @@ async fn confirmation_pages_render_assets_without_issuing_a_session() {
             "{path}"
         );
         assert!(
-            cookies.iter().any(|value| value.starts_with("csrf=")),
+            cookies
+                .iter()
+                .any(|value| value.starts_with("__Host-csrf=")),
             "{path}"
         );
         let body = axum::body::to_bytes(response.into_body(), 4096)
             .await
             .unwrap();
         assert_eq!(std::str::from_utf8(&body).unwrap(), expected, "{path}");
+        assert!(
+            expected.contains("<script>location.replace('/sign-in' + location.hash);</script>"),
+            "Update CONFIRMATION_CSP sha256 hash when changing pages/authentication.html"
+        );
     }
 }
 
@@ -211,31 +227,32 @@ async fn trusted_proxy_fails_closed_when_client_ip_header_is_missing_ambiguous_o
         )),
     ));
     let csrf = "a".repeat(64);
-    for headers in [
-        vec![],
-        vec!["not-an-ip"],
-        vec!["203.0.113.1, 203.0.113.2"],
-        vec!["203.0.113.1", "203.0.113.2"],
+    for (uri, body) in [
+        ("/v1/auth/confirm", r#"{"token":"x"}"#),
+        ("/v1/organizations", r#"{"name":"Acme"}"#),
     ] {
-        let mut request = Request::builder()
-            .method("POST")
-            .uri("/v1/auth/confirm")
-            .header("origin", "http://localhost")
-            .header("cookie", format!("csrf={csrf}"))
-            .header("x-csrf-token", &csrf)
-            .header("content-type", "application/json");
-        for value in headers {
-            request = request.header("x-client-ip", value);
+        for headers in [
+            vec![],
+            vec!["not-an-ip"],
+            vec!["203.0.113.1, 203.0.113.2"],
+            vec!["203.0.113.1", "203.0.113.2"],
+        ] {
+            let mut request = Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header("origin", "http://localhost")
+                .header("cookie", format!("__Host-csrf={csrf}"))
+                .header("x-csrf-token", &csrf)
+                .header("content-type", "application/json");
+            for value in headers {
+                request = request.header("x-client-ip", value);
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(axum::body::Body::from(body)).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{uri}");
         }
-        let response = app
-            .clone()
-            .oneshot(
-                request
-                    .body(axum::body::Body::from(r#"{"token":"x"}"#))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }

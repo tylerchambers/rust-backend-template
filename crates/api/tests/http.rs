@@ -84,7 +84,10 @@ async fn membership_mutations_preserve_the_last_admin() {
     ] {
         let mut request = Request::post(format!("{member}/{action}"))
             .header("origin", "http://localhost:58039")
-            .header("cookie", format!("csrf={csrf}; __Host-session={session}"))
+            .header(
+                "cookie",
+                format!("__Host-csrf={csrf}; __Host-session={session}"),
+            )
             .header("x-csrf-token", &csrf);
         let body = if let Some(json) = body {
             request = request.header("content-type", "application/json");
@@ -249,7 +252,10 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
                 .uri(format!("/v1/auth/sessions/{hidden}/revoke"))
                 .header("origin", "http://localhost:58039")
                 .header("x-csrf-token", &csrf)
-                .header("cookie", format!("csrf={csrf}; __Host-session={session}"))
+                .header(
+                    "cookie",
+                    format!("__Host-csrf={csrf}; __Host-session={session}"),
+                )
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -368,13 +374,13 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
         .unwrap()
         .to_str()
         .unwrap();
-    assert!(cookie.starts_with("csrf="));
+    assert!(cookie.starts_with("__Host-csrf="));
     assert!(!cookie.contains("session="));
     let csrf = cookie
         .split(';')
         .next()
         .unwrap()
-        .strip_prefix("csrf=")
+        .strip_prefix("__Host-csrf=")
         .unwrap();
     for (origin, token) in [
         ("https://foreign.example", csrf),
@@ -388,7 +394,7 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
                     .uri("/v1/auth/confirm")
                     .header("origin", origin)
                     .header("x-csrf-token", token)
-                    .header("cookie", format!("csrf={csrf}"))
+                    .header("cookie", format!("__Host-csrf={csrf}"))
                     .header("content-type", "application/json")
                     .body(Body::from("{}"))
                     .unwrap(),
@@ -403,13 +409,16 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
             .uri("/v1/auth/logout")
             .header("origin", "http://localhost:58039")
             .header("x-csrf-token", csrf)
-            .header("cookie", format!("csrf={csrf}; __Host-session={session}"));
+            .header(
+                "cookie",
+                format!("__Host-csrf={csrf}; __Host-session={session}"),
+            );
         request = request.header(
             ambiguous,
             match ambiguous {
                 "origin" => "http://localhost:58039".to_owned(),
                 "x-csrf-token" => csrf.to_owned(),
-                _ => format!("csrf={csrf}"),
+                _ => format!("__Host-csrf={csrf}"),
             },
         );
         assert_eq!(
@@ -429,7 +438,7 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
                 .uri("/v1/auth/confirm")
                 .header("content-type", "application/json")
                 .header("origin", "http://localhost:58039")
-                .header("cookie", format!("csrf={csrf}"))
+                .header("cookie", format!("__Host-csrf={csrf}"))
                 .header("x-csrf-token", csrf)
                 .body(Body::from("{"))
                 .unwrap(),
@@ -447,7 +456,7 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
     for _ in 0..60 {
         let response = app.clone().oneshot(Request::builder().method("POST")
             .uri("/v1/auth/request").header("content-type", "application/json")
-            .header("origin", "http://localhost:58039").header("cookie", format!("csrf={csrf}"))
+            .header("origin", "http://localhost:58039").header("cookie", format!("__Host-csrf={csrf}"))
             .header("x-csrf-token", csrf).header("x-forwarded-for", uuid::Uuid::now_v7().to_string())
             .body(Body::from(serde_json::json!({"email":format!("{}@example.test",uuid::Uuid::now_v7())}).to_string())).unwrap()).await.unwrap();
         assert_eq!(response.status(), 202);
@@ -462,7 +471,7 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
                     .uri("/v1/auth/confirm")
                     .header("content-type", "application/json")
                     .header("origin", "http://localhost:58039")
-                    .header("cookie", format!("csrf={csrf}"))
+                    .header("cookie", format!("__Host-csrf={csrf}"))
                     .header("x-csrf-token", csrf)
                     .header("x-forwarded-for", uuid::Uuid::now_v7().to_string())
                     .header("x-client-ip", "203.0.113.99")
@@ -531,7 +540,10 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
             .method("POST")
             .uri(path)
             .header("origin", "http://localhost:58039")
-            .header("cookie", format!("csrf={csrf}; __Host-session={session}"))
+            .header(
+                "cookie",
+                format!("__Host-csrf={csrf}; __Host-session={session}"),
+            )
             .header("x-csrf-token", csrf)
             .header("content-type", "application/json")
             .body(Body::from("{}"))
@@ -637,7 +649,7 @@ async fn trusted_proxy_isolates_client_admission_buckets() {
             .method("POST")
             .uri("/v1/auth/confirm")
             .header("origin", "http://localhost:58039")
-            .header("cookie", format!("csrf={csrf}"))
+            .header("cookie", format!("__Host-csrf={csrf}"))
             .header("x-csrf-token", &csrf)
             .header("x-client-ip", client.to_string())
             .header("content-type", "application/json")
@@ -687,7 +699,10 @@ async fn revoke_all_and_self_revoke_clear_session_cookie() {
             .method("POST")
             .uri(uri)
             .header("origin", "http://localhost:58039")
-            .header("cookie", format!("csrf={csrf}; __Host-session={token}"))
+            .header(
+                "cookie",
+                format!("__Host-csrf={csrf}; __Host-session={token}"),
+            )
             .header("x-csrf-token", &csrf)
             .body(Body::empty())
             .unwrap()
@@ -731,4 +746,100 @@ async fn revoke_all_and_self_revoke_clear_session_cookie() {
             .unwrap()
             .contains("Max-Age=0")
     );
+}
+
+#[tokio::test]
+async fn mutating_endpoints_enforce_source_and_invitation_rate_limits() {
+    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
+    let db = Arc::new(Database::new(pool).unwrap());
+    let app = test_app(&db);
+    let login = infrastructure::system::SystemSecrets.token();
+    let session = infrastructure::system::SystemSecrets.token();
+    db.issue_login(&format!("{}@example.test", uuid::Uuid::now_v7()), &login)
+        .await
+        .unwrap();
+    let admin = db.consume_login(&login, &session).await.unwrap();
+    let org = Organizations::new(db, Arc::new(infrastructure::system::SystemIds))
+        .create(&admin, "Rate limits".into())
+        .await
+        .unwrap();
+    let csrf = "c".repeat(64);
+    let invite_uri = format!("/v1/organizations/{org}/invitations");
+    let recipient = format!("{}@example.test", uuid::Uuid::now_v7());
+    let invite_request = || {
+        Request::builder()
+            .method("POST")
+            .uri(&invite_uri)
+            .header("origin", "http://localhost:58039")
+            .header(
+                "cookie",
+                format!("__Host-csrf={csrf}; __Host-session={session}"),
+            )
+            .header("x-csrf-token", &csrf)
+            .header("content-type", "application/json")
+            .body(Body::from(
+                serde_json::json!({"email": recipient, "is_admin": false}).to_string(),
+            ))
+            .unwrap()
+    };
+    for _ in 0..5 {
+        assert_eq!(
+            app.clone()
+                .oneshot(invite_request())
+                .await
+                .unwrap()
+                .status(),
+            201
+        );
+    }
+    let limited_invite = app.clone().oneshot(invite_request()).await.unwrap();
+    assert_eq!(limited_invite.status(), 429);
+    let bytes = axum::body::to_bytes(limited_invite.into_body(), 1024)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+        serde_json::json!({"code": "rate_limited"})
+    );
+
+    // Exhaust the remaining per-source write budget (300 total; 6 requests used above).
+    let unauthenticated_write = || {
+        Request::builder()
+            .method("POST")
+            .uri("/v1/organizations")
+            .header("origin", "http://localhost:58039")
+            .header("cookie", format!("__Host-csrf={csrf}"))
+            .header("x-csrf-token", &csrf)
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"name":"Flood"}"#))
+            .unwrap()
+    };
+    for _ in 0..294 {
+        assert_eq!(
+            app.clone()
+                .oneshot(unauthenticated_write())
+                .await
+                .unwrap()
+                .status(),
+            401
+        );
+    }
+    let limited_write = app.clone().oneshot(unauthenticated_write()).await.unwrap();
+    assert_eq!(limited_write.status(), 429);
+    // Auth source bucket stays independent of the write source bucket.
+    let auth_request = Request::builder()
+        .method("POST")
+        .uri("/v1/auth/confirm")
+        .header("origin", "http://localhost:58039")
+        .header("cookie", format!("__Host-csrf={csrf}"))
+        .header("x-csrf-token", &csrf)
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::json!({"token": "d".repeat(64)}).to_string(),
+        ))
+        .unwrap();
+    assert_eq!(app.oneshot(auth_request).await.unwrap().status(), 401);
 }

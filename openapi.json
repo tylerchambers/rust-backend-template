@@ -28,7 +28,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -128,7 +128,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -176,7 +176,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -289,7 +289,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -337,7 +337,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -385,7 +385,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -535,7 +535,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -762,7 +762,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -795,6 +795,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InvitationResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Invitation rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -836,7 +846,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -912,7 +922,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -1096,7 +1106,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -1162,7 +1172,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -1295,7 +1305,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -1422,7 +1432,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"

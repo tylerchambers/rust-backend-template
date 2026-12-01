@@ -43,6 +43,8 @@ pub trait LoginMailer: Send + Sync {
 pub trait IdentityRepository: Send + Sync {
     /// Bound untrusted authentication traffic independently of account existence.
     async fn admit_source(&self, source: &str) -> Result<(), Error>;
+    /// Bound authenticated mutating requests per source independently of auth traffic.
+    async fn admit_write_source(&self, source: &str) -> Result<(), Error>;
     async fn issue_login(&self, email: &str, token: &str) -> Result<(), Error>;
     async fn consume_login(&self, token: &str, session: &str) -> Result<Actor, Error>;
     async fn authenticate(&self, token: &str) -> Result<Actor, Error>;
@@ -91,6 +93,13 @@ impl Authentication {
     /// Returns rate-limit or repository availability errors.
     pub async fn admit_source(&self, source: &str) -> Result<(), Error> {
         self.identities.admit_source(source).await
+    }
+    /// Admit a non-authentication mutating request against the source write budget.
+    ///
+    /// # Errors
+    /// Returns rate-limit or repository availability errors.
+    pub async fn admit_write_source(&self, source: &str) -> Result<(), Error> {
+        self.identities.admit_write_source(source).await
     }
     /// Issue a login link for a normalized email address.
     ///

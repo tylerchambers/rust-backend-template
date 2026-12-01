@@ -35,7 +35,7 @@ pub(crate) fn remove_session_cookie() -> Cookie<'static> {
 }
 
 pub(crate) fn csrf_cookie(token: String) -> Cookie<'static> {
-    Cookie::build(("csrf", token))
+    Cookie::build(("__Host-csrf", token))
         .secure(true)
         .same_site(SameSite::Strict)
         .path("/")

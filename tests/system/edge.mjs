@@ -32,7 +32,16 @@ function assertStatic(response, type) {
 	assert.match(response.headers.get("content-type") ?? "", type, response.url);
 	assert.equal(response.headers.get("referrer-policy"), "no-referrer");
 	assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+	assert.equal(response.headers.get("x-frame-options"), "DENY");
 	assert.equal(response.headers.get("set-cookie"), null, response.url);
+	if (new URL(PUBLIC_ORIGIN).protocol === "https:") {
+		assert.equal(
+			response.headers.get("strict-transport-security"),
+			"max-age=31536000",
+		);
+	} else {
+		assert.equal(response.headers.get("strict-transport-security"), null);
+	}
 }
 
 async function assertShell(html) {
@@ -41,6 +50,11 @@ async function assertShell(html) {
 			const response = await request(path, PUBLIC_ORIGIN, method);
 			assertStatic(response, /^text\/html(?:;|$)/i);
 			assert.equal(response.headers.get("cache-control"), "no-cache", path);
+			assert.equal(
+				response.headers.get("content-security-policy"),
+				"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'",
+				path,
+			);
 			assert.equal(await response.text(), method === "HEAD" ? "" : html, path);
 		}
 	}
@@ -49,6 +63,11 @@ async function assertShell(html) {
 async function assertAsset({ path, type, bytes }) {
 	const response = await request(path);
 	assertStatic(response, type);
+	assert.equal(
+		response.headers.get("content-security-policy"),
+		"default-src 'none'; frame-ancestors 'none'",
+		path,
+	);
 	const cache = response.headers.get("cache-control")?.split(/,\s*/);
 	assert.ok(
 		cache?.includes("immutable") && cache.includes("max-age=31536000"),
