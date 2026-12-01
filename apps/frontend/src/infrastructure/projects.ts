@@ -32,6 +32,10 @@ export function projectListKey(organizationId: string) {
 	return ["workspace", "projects", organizationId] as const;
 }
 
+export function projectSearchPrefix(organizationId: string) {
+	return [...projectListKey(organizationId), "search"] as const;
+}
+
 export function organizationProjectDetailPrefix(organizationId: string) {
 	return ["workspace", "project", organizationId] as const;
 }
@@ -43,12 +47,18 @@ export function projectDetailKey(organizationId: string, projectId: string) {
 	] as const;
 }
 
-export function projectList(client: BackendClient, organizationId: string) {
+export function projectList(
+	client: BackendClient,
+	organizationId: string,
+	prefix = "",
+) {
 	const pageSchema = z
 		.array(scopedProject(organizationId))
 		.max(workspacePageSize);
 	return infiniteQueryOptions({
-		queryKey: projectListKey(organizationId),
+		queryKey: prefix
+			? ([...projectSearchPrefix(organizationId), prefix] as const)
+			: projectListKey(organizationId),
 		initialPageParam: "",
 		gcTime: 0,
 		queryFn: async ({ pageParam, signal }) =>
@@ -57,7 +67,10 @@ export function projectList(client: BackendClient, organizationId: string) {
 					await client.GET("/v1/organizations/{organization}/projects", {
 						params: {
 							path: { organization: organizationId },
-							query: pageParam ? { after: pageParam } : {},
+							query: {
+								...(pageParam && { after: pageParam }),
+								...(prefix && { q: prefix }),
+							},
 						},
 						signal,
 						cache: "no-store",
@@ -159,4 +172,45 @@ export async function renameProject(
 	return scopedProject(project.organizationId, project.id).parse(
 		workspaceBody(result),
 	);
+}
+
+export async function setProjectArchived(
+	client: BackendClient,
+	project: Project,
+	archived: boolean,
+	header = writeHeaders(),
+): Promise<Project> {
+	const result = await client.PATCH(
+		"/v1/organizations/{organization}/projects/{project}/status",
+		{
+			params: {
+				path: { organization: project.organizationId, project: project.id },
+				header,
+			},
+			body: { archived, version: project.version },
+			redirect: "error",
+		},
+	);
+	return scopedProject(project.organizationId, project.id).parse(
+		workspaceBody(result),
+	);
+}
+
+export async function deleteProject(
+	client: BackendClient,
+	project: Project,
+	header = writeHeaders(),
+): Promise<void> {
+	const result = await client.DELETE(
+		"/v1/organizations/{organization}/projects/{project}",
+		{
+			params: {
+				path: { organization: project.organizationId, project: project.id },
+				header,
+			},
+			body: { version: project.version },
+			redirect: "error",
+		},
+	);
+	workspaceBody(result);
 }

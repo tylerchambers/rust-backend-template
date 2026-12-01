@@ -111,12 +111,36 @@ pub trait InvitationTransaction: Send {
 pub trait AuthorizedInvitationTransaction: InvitationRepository + TenantTransaction {}
 impl<T: InvitationRepository + TenantTransaction> AuthorizedInvitationTransaction for T {}
 
+/// A pending offer addressed to the current account, independent of membership.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ReceivedInvitation {
+    pub id: InvitationId,
+    pub organization_id: OrganizationId,
+    pub organization_name: String,
+    pub is_admin: bool,
+    pub expires_at: jiff::Timestamp,
+}
+
 #[async_trait]
 pub trait InvitationUnitOfWork: Send + Sync {
     async fn begin_invitations(
         &self,
         organization: OrganizationId,
     ) -> Result<Box<dyn InvitationTransaction>, Error>;
+    /// Read only the live caller's pending offers, under locked identity and session authority.
+    async fn received_invitations(
+        &self,
+        actor: &Actor,
+        after: Option<InvitationId>,
+    ) -> Result<Vec<ReceivedInvitation>, Error>;
+    /// Discover a matching offer without locks, serialize tenant writers, then
+    /// revalidate the locked account, session and offer before the transition.
+    /// Return its tenant transaction for atomic audit and commit.
+    async fn decline_invitation(
+        &self,
+        actor: &Actor,
+        id: InvitationId,
+    ) -> Result<Box<dyn TenantTransaction>, Error>;
 }
 
 pub struct Invitations {
@@ -209,6 +233,29 @@ impl Invitations {
             .await?;
         tx.commit().await
     }
+    /// List a page of pending offers addressed to the live caller.
+    ///
+    /// # Errors
+    /// Rejects invalid sessions and propagates storage failures.
+    pub async fn received_invitations(
+        &self,
+        actor: &Actor,
+        after: Option<InvitationId>,
+    ) -> Result<Vec<ReceivedInvitation>, Error> {
+        self.uow.received_invitations(actor, after).await
+    }
+
+    /// Decline without consuming a delivery token or changing any membership.
+    ///
+    /// # Errors
+    /// Rejects invalid sessions; a missing, inactive or mismatched offer is not found.
+    pub async fn decline_invitation(&self, actor: &Actor, id: InvitationId) -> Result<(), Error> {
+        let mut tx = self.uow.decline_invitation(actor, id).await?;
+        tx.audit(actor, "invitation.declined", id.into_uuid())
+            .await?;
+        tx.commit().await
+    }
+
     /// Revoke a pending invitation under the organization lock.
     ///
     /// # Errors

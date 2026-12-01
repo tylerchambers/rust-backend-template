@@ -4,6 +4,8 @@ pub enum Error {
     Invalid,
     #[error("unauthenticated")]
     Unauthenticated,
+    #[error("recent_sign_in_required")]
+    RecentSignInRequired,
     #[error("forbidden")]
     Forbidden,
     #[error("not_found")]

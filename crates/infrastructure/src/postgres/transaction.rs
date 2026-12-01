@@ -26,7 +26,7 @@ fn storage(error: sqlx::Error) -> Error {
     errors::unavailable(error, "projects")
 }
 impl Database {
-    async fn tenant_work(
+    pub(super) async fn tenant_work(
         &self,
         organization: domain::OrganizationId,
     ) -> Result<TenantWork, domain::Error> {
@@ -131,15 +131,5 @@ impl TenantTransaction for TenantWork {
     }
     async fn commit(self: Box<Self>) -> Result<(), Error> {
         self.tx.commit().await.map_err(storage)
-    }
-}
-
-#[async_trait]
-impl application::invitations::InvitationUnitOfWork for Database {
-    async fn begin_invitations(
-        &self,
-        organization: domain::OrganizationId,
-    ) -> Result<Box<dyn application::invitations::InvitationTransaction>, Error> {
-        Ok(Box::new(self.tenant_work(organization).await?))
     }
 }

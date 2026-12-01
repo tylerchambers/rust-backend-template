@@ -20,6 +20,10 @@ impl LoginMailer for Capture {
         self.0.lock().unwrap().push(token.into());
         Ok(())
     }
+    async fn send_email_change(&self, email: &str, proof: &str) -> Result<(), Error> {
+        self.0.lock().unwrap().push(format!("{email}:{proof}"));
+        Ok(())
+    }
 }
 #[tokio::test]
 async fn magic_tokens_are_single_use_identity_is_unique_and_logout_revokes() {
@@ -95,4 +99,52 @@ async fn magic_tokens_are_single_use_identity_is_unique_and_logout_revokes() {
         Err(Error::Unauthenticated)
     ));
     assert!(auth.confirm("invalid").await.is_err());
+}
+
+#[tokio::test]
+async fn email_change_code_goes_only_to_the_normalized_new_address() {
+    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
+    let mail = Arc::new(Capture::default());
+    let auth = Authentication::new(
+        Arc::new(Database::new(pool).unwrap()),
+        mail.clone(),
+        Arc::new(SystemSecrets),
+    );
+    let old = format!("{}@example.test", Uuid::now_v7());
+    let new = format!("{}@example.test", Uuid::now_v7());
+    auth.request(&old).await.unwrap();
+    let login = mail.0.lock().unwrap()[0].clone();
+    let session = auth.confirm(&login).await.unwrap();
+    assert_eq!(
+        auth.request_email_change(&session.token, "@").await,
+        Err(Error::Invalid)
+    );
+    assert_eq!(
+        auth.request_email_change("not-a-session", &new).await,
+        Err(Error::Unauthenticated)
+    );
+    auth.request_email_change(&session.token, &format!(" {} ", new.to_ascii_uppercase()))
+        .await
+        .unwrap();
+    let delivery = {
+        let deliveries = mail.0.lock().unwrap();
+        assert_eq!(deliveries.len(), 2);
+        deliveries[1].clone()
+    };
+    let (recipient, code) = delivery.split_once(':').unwrap();
+    assert_eq!(recipient, new);
+    assert_eq!(
+        auth.current_account(&session.token).await.unwrap().email,
+        old
+    );
+    auth.confirm_email_change(&session.token, code)
+        .await
+        .unwrap();
+    assert!(matches!(
+        auth.authenticate(&session.token).await,
+        Err(Error::Unauthenticated)
+    ));
 }

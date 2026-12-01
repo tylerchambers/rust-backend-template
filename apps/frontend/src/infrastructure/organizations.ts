@@ -2,7 +2,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { BackendClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { workspaceName } from "../domain/workspace";
-import { writeHeaders } from "./browser";
+import { type WriteHeaders, writeHeaders } from "./browser";
 import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import { workspaceBody } from "./workspaceResponse";
 
@@ -73,4 +73,45 @@ export async function createOrganization(
 		redirect: "error",
 	});
 	return createdOrganization.parse(workspaceBody(result)).id;
+}
+
+export async function renameOrganization(
+	client: BackendClient,
+	organizationId: string,
+	name: string,
+	header: WriteHeaders = writeHeaders(),
+): Promise<void> {
+	workspaceBody(
+		await client.PATCH("/v1/organizations/{organization}", {
+			params: { path: { organization: organizationId }, header },
+			body: { name },
+			redirect: "error",
+		}),
+	);
+}
+
+export async function deleteOrganization(
+	client: BackendClient,
+	organizationId: string,
+	header: WriteHeaders = writeHeaders(),
+): Promise<void> {
+	workspaceBody(
+		await client.DELETE("/v1/organizations/{organization}", {
+			params: { path: { organization: organizationId }, header },
+			redirect: "error",
+		}),
+	);
+}
+
+export async function leaveOrganization(
+	client: BackendClient,
+	organizationId: string,
+	header: WriteHeaders = writeHeaders(),
+): Promise<void> {
+	workspaceBody(
+		await client.POST("/v1/organizations/{organization}/leave", {
+			params: { path: { organization: organizationId }, header },
+			redirect: "error",
+		}),
+	);
 }

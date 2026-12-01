@@ -28,18 +28,44 @@ impl Project {
             archived: false,
         })
     }
-    /// Rename only at the expected version.
+    /// Verify that a change refers to the reviewed version.
     ///
     /// # Errors
-    /// Returns `Conflict` for a stale or exhausted version and `Invalid` for an invalid name.
+    /// Returns `Conflict` if another change has superseded that version.
+    pub fn expect_version(&self, expected: i64) -> Result<(), Error> {
+        if self.version == expected {
+            Ok(())
+        } else {
+            Err(Error::Conflict)
+        }
+    }
+    /// Rename an active project only at the expected version.
+    ///
+    /// # Errors
+    /// Returns `Conflict` for an archived project or stale/exhausted version,
+    /// and `Invalid` for an invalid name.
     pub fn rename(&mut self, expected: i64, name: String) -> Result<(), Error> {
-        if self.version != expected {
+        self.expect_version(expected)?;
+        if self.archived {
             return Err(Error::Conflict);
         }
         validate_name(&name)?;
         let next_version = self.version.checked_add(1).ok_or(Error::Conflict)?;
         self.name = name;
         self.version = next_version;
+        Ok(())
+    }
+    /// Archive an active project, or restore an archived one.
+    ///
+    /// # Errors
+    /// Returns `Conflict` for a stale/exhausted version or redundant transition.
+    pub fn set_archived(&mut self, expected: i64, archived: bool) -> Result<(), Error> {
+        self.expect_version(expected)?;
+        if self.archived == archived {
+            return Err(Error::Conflict);
+        }
+        self.version = self.version.checked_add(1).ok_or(Error::Conflict)?;
+        self.archived = archived;
         Ok(())
     }
 }

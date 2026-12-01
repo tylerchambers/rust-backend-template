@@ -51,4 +51,44 @@ pub async fn project_contract(
             .unwrap()
             .is_empty()
     );
+    let archived = service
+        .set_archived(member, org, created.id, 2, true)
+        .await
+        .unwrap();
+    assert!(archived.archived);
+    assert_eq!(archived.version, 3);
+    assert!(matches!(
+        service
+            .rename(member, org, created.id, 3, "No".into())
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        service
+            .set_archived(member, org, created.id, 2, false)
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        service
+            .set_archived(stranger, org, created.id, 3, false)
+            .await,
+        Err(Error::Forbidden)
+    ));
+    let active = service
+        .set_archived(member, org, created.id, 3, false)
+        .await
+        .unwrap();
+    assert!(!active.archived);
+    assert_eq!(active.version, 4);
+    assert!(matches!(
+        service.search(stranger, org, "Ren", None).await,
+        Err(Error::Forbidden)
+    ));
+    for invalid in ["", "  ", "name\n", &"a".repeat(121)] {
+        assert!(matches!(
+            service.search(member, org, invalid, None).await,
+            Err(Error::Invalid)
+        ));
+    }
 }

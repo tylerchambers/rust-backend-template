@@ -21,6 +21,7 @@ mod contract;
 #[derive(Clone, Default)]
 struct State {
     projects: BTreeMap<Uuid, Project>,
+    index: BTreeMap<Uuid, Project>,
     jobs: Vec<ProjectId>,
     audits: Vec<String>,
 }
@@ -79,6 +80,8 @@ impl TenantAuthority for Work {
 #[async_trait]
 impl ProjectRepository for Work {
     async fn enqueue_project_change(&mut self, id: ProjectId, _: Uuid) -> Result<(), Error> {
+        let current = self.load_project(id).await?;
+        self.state.index.insert(id.into_uuid(), current);
         self.state.jobs.push(id);
         Ok(())
     }
@@ -96,11 +99,45 @@ impl ProjectRepository for Work {
             .ok_or(Error::NotFound)
     }
     async fn save_project(&mut self, p: &Project, expected: i64) -> Result<(), Error> {
-        if self.load_project(p.id).await?.version != expected {
+        let stored = self.load_project(p.id).await?;
+        if stored.version != expected || (stored.archived && p.name != stored.name) {
             return Err(Error::Conflict);
         }
         self.state.projects.insert(p.id.into_uuid(), p.clone());
         Ok(())
+    }
+    async fn delete_project(&mut self, id: ProjectId, expected: i64) -> Result<(), Error> {
+        self.load_project(id).await?.expect_version(expected)?;
+        self.state.projects.remove(&id.into_uuid());
+        self.state.index.remove(&id.into_uuid());
+        Ok(())
+    }
+    async fn first_page_matches(&mut self, rows: &[Project]) -> Result<bool, Error> {
+        Ok(self
+            .list_projects(None)
+            .await?
+            .iter()
+            .map(|p| (p.id, p.version))
+            .eq(rows.iter().map(|p| (p.id, p.version))))
+    }
+    async fn search_projects(
+        &mut self,
+        prefix: &str,
+        after: Option<ProjectId>,
+    ) -> Result<Vec<Project>, Error> {
+        let prefix = prefix.to_lowercase();
+        Ok(self
+            .state
+            .index
+            .values()
+            .filter(|p| {
+                p.organization_id == self.requested
+                    && after.is_none_or(|a| p.id.into_uuid() > a.into_uuid())
+                    && p.name.to_lowercase().starts_with(&prefix)
+            })
+            .take(50)
+            .cloned()
+            .collect())
     }
     async fn list_projects(&mut self, after: Option<ProjectId>) -> Result<Vec<Project>, Error> {
         Ok(self
@@ -114,6 +151,14 @@ impl ProjectRepository for Work {
             .take(50)
             .cloned()
             .collect())
+    }
+}
+#[async_trait]
+impl ProjectTransaction for Work {
+    async fn commit_change(mut self: Box<Self>, actor: &Actor) -> Result<(), Error> {
+        let org = self.requested;
+        self.is_admin(actor, org).await?;
+        self.commit().await
     }
 }
 #[async_trait]
@@ -155,8 +200,16 @@ async fn memory_obeys_shared_project_contract() {
     )
     .await;
     let state = memory.state.lock().unwrap();
-    assert_eq!(state.jobs.len(), 2);
-    assert_eq!(state.audits.len(), 2);
+    assert_eq!(state.jobs.len(), 4);
+    assert_eq!(
+        state.audits,
+        [
+            "project.created",
+            "project.updated",
+            "project.archived",
+            "project.unarchived"
+        ]
+    );
 }
 #[tokio::test]
 async fn audit_failure_publishes_neither_project_nor_job() {

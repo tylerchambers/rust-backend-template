@@ -30,6 +30,7 @@ import { AuditEvents } from "./AuditEvents";
 import { Invitations } from "./Invitations";
 import { InviteMember } from "./InviteMember";
 import { Members } from "./Members";
+import { OrganizationActions } from "./OrganizationActions";
 import { Projects } from "./Projects";
 import { CreateProject } from "./projects/CreateProject";
 import { LoadingNotice, QueryErrorAlert } from "./shared/Feedback";
@@ -234,6 +235,7 @@ function OrganizationSettings({ org }: { org: Organization }): JSX.Element {
 					</TabsContent>
 				)}
 			</Tabs>
+			<OrganizationActions key={`${org.id}:${org.isAdmin}`} org={org} />
 		</div>
 	);
 }

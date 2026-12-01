@@ -19,12 +19,13 @@ export const invitationStatus = z.enum([
 	"pending",
 	"accepted",
 	"revoked",
+	"declined",
 	"expired",
 ]);
 
-export function canRevokeInvitation(
-	status: z.infer<typeof invitationStatus>,
-): boolean {
+export type InvitationStatus = z.infer<typeof invitationStatus>;
+
+export function canRevokeInvitation(status: InvitationStatus): boolean {
 	return status === "pending";
 }
 

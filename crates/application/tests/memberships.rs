@@ -8,7 +8,7 @@ use application::{
     authority::{OrganizationLockedAuthority, PrecheckedAuthority, UsersLockedAdminAuthority},
     memberships::{
         AuthorizedMembershipTransaction, MembershipRepository, MembershipTransaction,
-        MembershipUnitOfWork, Memberships,
+        MembershipUnitOfWork, Memberships, OwnMembership,
     },
     transaction::TenantTransaction,
 };
@@ -74,6 +74,21 @@ impl MembershipUnitOfWork for Memory {
 
 #[async_trait]
 impl MembershipTransaction for UncheckedWork {
+    async fn authorize_leave(self: Box<Self>, actor: &Actor) -> Result<OwnMembership, Error> {
+        if self.state.disabled.contains(&actor.user_id)
+            || !self.state.members.contains_key(&actor.user_id)
+        {
+            return Err(Error::Forbidden);
+        }
+        Ok(OwnMembership::new(
+            Box::new(AuthorizedWork {
+                memory: self.memory,
+                state: self.state,
+                users: vec![actor.user_id],
+            }),
+            actor,
+        ))
+    }
     async fn precheck_admin(
         self: Box<Self>,
         actor: &Actor,
@@ -358,6 +373,52 @@ async fn removal_revokes_pending_invitations_and_disabled_admins_do_not_satisfy_
             ),
             ("invitation.revoked".into(), pending_invite.into_uuid()),
             ("membership.removed".into(), member.user_id.into_uuid()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn leave_revokes_only_own_pending_invites_and_never_strands_an_enabled_admin() {
+    let memory = Memory::default();
+    let service = Memberships::new(Arc::new(memory.clone()));
+    let org = Uuid::now_v7().into();
+    let admin = actor();
+    let member = actor();
+    let disabled = actor();
+    let invitation: InvitationId = Uuid::now_v7().into();
+    let other_invitation = Uuid::now_v7().into();
+    *memory.0.lock().unwrap() = State {
+        members: BTreeMap::from([
+            (admin.user_id, true),
+            (member.user_id, false),
+            (disabled.user_id, true),
+        ]),
+        disabled: BTreeSet::from([disabled.user_id]),
+        pending_invitations: BTreeMap::from([
+            (member.user_id, vec![invitation]),
+            (admin.user_id, vec![other_invitation]),
+        ]),
+        ..State::default()
+    };
+    assert_eq!(service.leave(&admin, org).await, Err(Error::Conflict));
+    assert_eq!(service.leave(&disabled, org).await, Err(Error::Forbidden));
+    service.leave(&member, org).await.unwrap();
+    assert_eq!(service.leave(&member, org).await, Err(Error::Forbidden));
+    let state = memory.0.lock().unwrap();
+    assert_eq!(
+        state.members,
+        BTreeMap::from([(admin.user_id, true), (disabled.user_id, true)])
+    );
+    assert_eq!(
+        state.pending_invitations,
+        BTreeMap::from([(admin.user_id, vec![other_invitation])])
+    );
+    assert_eq!(state.retired, []);
+    assert_eq!(
+        state.events,
+        [
+            ("invitation.revoked".into(), invitation.into_uuid()),
+            ("membership.left".into(), member.user_id.into_uuid())
         ]
     );
 }

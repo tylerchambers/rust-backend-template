@@ -53,7 +53,9 @@ use application::authority::{
     OrganizationLockedAuthority, PrecheckedAuthority, TenantAuthority, UsersLockedAdminAuthority,
 };
 use application::invitations::{AuthorizedInvitationTransaction, UsersLockedInvitationAcceptance};
-use application::memberships::{AuthorizedMembershipTransaction, MembershipTransaction};
+use application::memberships::{
+    AuthorizedMembershipTransaction, MembershipTransaction, OwnMembership,
+};
 use async_trait::async_trait;
 use domain::{OrganizationId, UserId};
 use std::marker::PhantomData;
@@ -83,6 +85,15 @@ impl TenantWork {
         actor: &Actor,
         organization: OrganizationId,
     ) -> Result<(), Error> {
+        self.precheck_membership(actor, organization, true).await
+    }
+
+    async fn precheck_membership(
+        &mut self,
+        actor: &Actor,
+        organization: OrganizationId,
+        require_admin: bool,
+    ) -> Result<(), Error> {
         // Non-locking MVCC check: reject unauthorized callers before acquiring
         // organization or identity row locks.
         let allowed: bool = sqlx::query_scalar(
@@ -94,7 +105,7 @@ impl TenantWork {
                 JOIN sessions s ON s.user_id = u.id
                 WHERE m.organization_id = $1
                   AND m.user_id = $2
-                  AND m.is_admin
+                  AND (NOT $4 OR m.is_admin)
                   AND s.id = $3
                   AND NOT u.disabled
                   AND s.revoked_at IS NULL
@@ -106,6 +117,7 @@ impl TenantWork {
         .bind(organization.into_uuid())
         .bind(actor.user_id.into_uuid())
         .bind(actor.session_id.into_uuid())
+        .bind(require_admin)
         .fetch_one(&mut *self.tx)
         .await
         .map_err(storage)?;
@@ -116,7 +128,7 @@ impl TenantWork {
         }
     }
 
-    async fn lock_organization_row(&mut self) -> Result<(), Error> {
+    pub(super) async fn lock_organization_row(&mut self) -> Result<(), Error> {
         // Serialize administration decisions without blocking foreign key checks.
         // Return Forbidden (not NotFound) so missing and foreign tenants stay indistinguishable.
         sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR NO KEY UPDATE")
@@ -193,6 +205,25 @@ impl TenantAuthority for TenantWork {
         actor: &Actor,
         organization: OrganizationId,
     ) -> Result<bool, Error> {
+        // A concurrent delete must finish (or wait for this transaction)
+        // before we lock an identity, membership or project. KEY SHARE
+        // remains compatible with ordinary NO KEY UPDATE administration.
+        sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR KEY SHARE")
+            .bind(organization.into_uuid())
+            .fetch_optional(&mut *self.tx)
+            .await
+            .map_err(storage)?
+            .ok_or(Error::Forbidden)?;
+        self.locked_org_is_admin(actor, organization).await
+    }
+}
+
+impl TenantWork {
+    pub(super) async fn locked_org_is_admin(
+        &mut self,
+        actor: &Actor,
+        organization: OrganizationId,
+    ) -> Result<bool, Error> {
         super::authority::lock_actor(&mut self.tx, actor).await?;
         let is_admin: Option<bool> = sqlx::query_scalar(
             r"
@@ -215,6 +246,15 @@ impl TenantAuthority for TenantWork {
 
 #[async_trait]
 impl MembershipTransaction for TenantWork {
+    async fn authorize_leave(mut self: Box<Self>, actor: &Actor) -> Result<OwnMembership, Error> {
+        let organization = self.organization.into();
+        self.precheck_membership(actor, organization, false).await?;
+        self.lock_organization_row().await?;
+        self.lock_user_rows(&[actor.user_id]).await?;
+        self.locked_org_is_admin(actor, organization).await?;
+        Ok(OwnMembership::new(self, actor))
+    }
+
     async fn precheck_admin(
         mut self: Box<Self>,
         actor: &Actor,
@@ -269,7 +309,7 @@ where
         actor: &Actor,
         organization: OrganizationId,
     ) -> Result<Box<M>, Error> {
-        if !self.work.is_admin(actor, organization).await? {
+        if !self.work.locked_org_is_admin(actor, organization).await? {
             return Err(Error::Forbidden);
         }
         Ok(self.work.into_authorized())

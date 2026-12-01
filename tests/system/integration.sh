@@ -78,7 +78,7 @@ bun tests/system/edge.mjs offline
 "${compose[@]}" exec -T postgres psql -U postgres -d template -v ON_ERROR_STOP=1 -c "ALTER ROLE template_app LOGIN PASSWORD 'local-app-test'"
 "${compose[@]}" exec -T postgres createdb -U postgres -T template seed_test
 pg_container=$("${compose[@]}" ps -q postgres)
-TEST_POSTGRES_CONTAINER="$pg_container" bun test tests/system/seed.integration.test.mjs
+TEST_POSTGRES_CONTAINER="$pg_container" bun test tests/system/seed.integration.test.mjs tests/system/disable-user.integration.test.mjs
 "${compose[@]}" exec -T postgres psql -U postgres -d template -v ON_ERROR_STOP=1 < dev/seed.sql
 cargo test --locked --workspace --exclude domain --exclude application
 
@@ -110,6 +110,7 @@ export PLAYWRIGHT_BROWSERS_PATH="$PWD/.local/playwright"
 bun sdk/node_modules/playwright/cli.js install --only-shell chromium
 bun tests/system/frontend.mjs
 bun tests/system/browser.mjs
+bun tests/system/lifecycles.mjs
 docker logs "$api" >"$scratch/server.log" 2>&1
 docker logs "$replacement" >"$scratch/worker.log" 2>&1
 bun tests/system/observability.mjs "$scratch/server.log" "$scratch/worker.log"

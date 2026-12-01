@@ -11,7 +11,9 @@ import { AuthenticationError } from "../src/infrastructure/authentication";
 import {
 	acceptInvitation,
 	createInvitation,
+	declineInvitation,
 	invitationList,
+	receivedInvitations,
 	revokeInvitation,
 } from "../src/infrastructure/invitations";
 
@@ -34,7 +36,12 @@ function serve(handler: (request: Request) => Response | Promise<Response>) {
 
 test("only pending invitations can be revoked", () => {
 	expect(canRevokeInvitation("pending")).toBe(true);
-	for (const status of ["accepted", "expired", "revoked"] as const) {
+	for (const status of [
+		"accepted",
+		"expired",
+		"revoked",
+		"declined",
+	] as const) {
 		expect(canRevokeInvitation(status)).toBe(false);
 	}
 });
@@ -115,6 +122,7 @@ test("create sends the recipient and admin flag; revoke is a protected bodyless 
 	const draft = { email: row.email, isAdmin: true };
 	await createInvitation(client, org, draft, header);
 	await revokeInvitation(client, org, row.id, header);
+	await declineInvitation(client, row.id, header);
 	expect(requests).toEqual([
 		{
 			path: `/v1/organizations/${org}/invitations`,
@@ -122,6 +130,10 @@ test("create sends the recipient and admin flag; revoke is a protected bodyless 
 		},
 		{
 			path: `/v1/organizations/${org}/invitations/${row.id}/revoke`,
+			body: null,
+		},
+		{
+			path: `/v1/me/invitations/${row.id}/decline`,
 			body: null,
 		},
 	]);
@@ -167,7 +179,7 @@ test("acceptInvitation sends the token and maps 401, 403, 429, and server errors
 
 	for (const [status, expected] of [
 		[401, "Sign in with the invited email address"],
-		[403, "invalid, expired, revoked, or belongs to a different email address"],
+		[403, "no longer available or belongs to a different email address"],
 		[429, "Too many requests"],
 		[503, "could not be accepted"],
 	] as const) {
@@ -176,4 +188,41 @@ test("acceptInvitation sends the token and maps 401, 403, 429, and server errors
 		await expect(result).rejects.toBeInstanceOf(AuthenticationError);
 		await expect(result).rejects.toThrow(expected);
 	}
+});
+
+test("inbox pages use the last offer ID, not an organization or mailbox supplied by the caller", async () => {
+	const offer = {
+		id: row.id,
+		organization_id: org,
+		organization_name: "Example",
+		is_admin: true,
+		expires_at: row.expires_at,
+	};
+	const first = Array.from({ length: 50 }, (_, i) => ({
+		...offer,
+		id: `b340a05b-bcaf-4bcb-bfe2-${String(i).padStart(12, "0")}`,
+	}));
+	const paths: string[] = [];
+	const client = serve((request) => {
+		const url = new URL(request.url);
+		paths.push(url.pathname + url.search);
+		return Response.json(paths.length === 1 ? first : [offer]);
+	});
+	const result = await new QueryClient().fetchInfiniteQuery({
+		...receivedInvitations(client),
+		pages: 3,
+	});
+	expect(paths).toEqual([
+		"/v1/me/invitations",
+		`/v1/me/invitations?after=${first.at(-1)?.id}`,
+	]);
+	expect(result.pages[1]).toEqual([
+		{
+			id: row.id,
+			organizationId: org,
+			organizationName: "Example",
+			isAdmin: true,
+			expiresAt: row.expires_at,
+		},
+	]);
 });

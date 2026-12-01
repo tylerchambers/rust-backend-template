@@ -36,6 +36,8 @@ pub trait MembershipRepository: Send {
 /// ```
 #[async_trait]
 pub trait MembershipTransaction: Send {
+    /// Lock organization, caller and session; bind the verified membership to a self-leave.
+    async fn authorize_leave(self: Box<Self>, actor: &Actor) -> Result<OwnMembership, Error>;
     /// Non-locking pre-check before acquiring organization or identity locks.
     /// Rejects non-admins and missing/foreign organizations with `Forbidden`.
     async fn precheck_admin(
@@ -71,6 +73,23 @@ pub trait MembershipTransaction: Send {
 pub trait AuthorizedMembershipTransaction: MembershipRepository + TenantTransaction {}
 impl<T: MembershipRepository + TenantTransaction> AuthorizedMembershipTransaction for T {}
 
+/// A live member's removal authority is limited to that member. Unlike admin
+/// authorization, this handle never exposes the membership repository.
+pub struct OwnMembership {
+    tx: Box<dyn AuthorizedMembershipTransaction>,
+    user: UserId,
+}
+
+impl OwnMembership {
+    #[must_use]
+    pub fn new(tx: Box<dyn AuthorizedMembershipTransaction>, actor: &Actor) -> Self {
+        Self {
+            tx,
+            user: actor.user_id,
+        }
+    }
+}
+
 #[async_trait]
 pub trait MembershipUnitOfWork: Send + Sync {
     async fn begin_memberships(
@@ -104,7 +123,30 @@ impl Memberships {
             .await?
             .precheck_admin(actor, org)
             .await?;
-        let mut tx = authorize_admin_mutation(prechecked, actor, org, &[user]).await?;
+        let tx = authorize_admin_mutation(prechecked, actor, org, &[user]).await?;
+        Self::depart(tx, actor, user, "membership.removed").await
+    }
+
+    /// Leave only the caller's own membership without retiring their global session.
+    ///
+    /// # Errors
+    /// Rejects stale/non-member callers or removal of the last enabled admin.
+    pub async fn leave(&self, actor: &Actor, org: OrganizationId) -> Result<(), Error> {
+        let own = self
+            .uow
+            .begin_memberships(org)
+            .await?
+            .authorize_leave(actor)
+            .await?;
+        Self::depart(own.tx, actor, own.user, "membership.left").await
+    }
+
+    async fn depart(
+        mut tx: Box<dyn AuthorizedMembershipTransaction>,
+        actor: &Actor,
+        user: UserId,
+        event: &str,
+    ) -> Result<(), Error> {
         let old = tx.member_is_admin(user).await?;
         if old && !tx.has_other_active_admin(user).await? {
             return Err(Error::Conflict);
@@ -114,8 +156,7 @@ impl Memberships {
             tx.audit(actor, "invitation.revoked", invitation.into_uuid())
                 .await?;
         }
-        tx.audit(actor, "membership.removed", user.into_uuid())
-            .await?;
+        tx.audit(actor, event, user.into_uuid()).await?;
         tx.commit().await
     }
     /// Change a role and retire affected credentials atomically. A no-op still

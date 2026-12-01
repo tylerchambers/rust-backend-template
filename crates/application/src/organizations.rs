@@ -58,6 +58,11 @@ pub trait AuthorizedDiscoveryTransaction: Send {
 
 #[async_trait]
 pub trait OrganizationRepository: Send {
+    /// Serialize organization changes, then verify the caller's live admin membership.
+    async fn authorize_change(
+        self: Box<Self>,
+        actor: &Actor,
+    ) -> Result<Box<dyn OrganizationChange>, Error>;
     async fn load_organization(&mut self) -> Result<String, Error>;
     async fn list_members(&mut self, after: Option<UserId>) -> Result<Vec<MemberSummary>, Error>;
     async fn validate_actor(&mut self, actor: &Actor) -> Result<(), Error>;
@@ -67,6 +72,12 @@ pub trait OrganizationRepository: Send {
         organization: OrganizationId,
         user: UserId,
     ) -> Result<(), Error>;
+}
+
+#[async_trait]
+pub trait OrganizationChange: TenantTransaction {
+    async fn rename(&mut self, name: &str) -> Result<(), Error>;
+    async fn delete(&mut self) -> Result<(), Error>;
 }
 
 /// Tenant-scoped organization creation and member reads share one transaction boundary.
@@ -161,6 +172,46 @@ impl Organizations {
     pub fn new(uow: Arc<dyn OrganizationUnitOfWork>, ids: Arc<dyn crate::IdGenerator>) -> Self {
         Self { uow, ids }
     }
+    /// Rename an organization and record the change atomically.
+    ///
+    /// # Errors
+    /// Rejects invalid names and callers without current admin authority.
+    pub async fn rename(
+        &self,
+        actor: &Actor,
+        org: OrganizationId,
+        name: &str,
+    ) -> Result<(), Error> {
+        validate_name(name)?;
+        let mut tx = self
+            .uow
+            .begin_organization(org)
+            .await?
+            .authorize_change(actor)
+            .await?;
+        tx.rename(name).await?;
+        tx.audit(actor, "organization.renamed", org.into_uuid())
+            .await?;
+        tx.commit().await
+    }
+
+    /// Delete the organization and its contents while retaining its audit history.
+    ///
+    /// # Errors
+    /// Rejects callers without current admin authority and propagates transaction errors.
+    pub async fn delete(&self, actor: &Actor, org: OrganizationId) -> Result<(), Error> {
+        let mut tx = self
+            .uow
+            .begin_organization(org)
+            .await?
+            .authorize_change(actor)
+            .await?;
+        tx.audit(actor, "organization.deleted", org.into_uuid())
+            .await?;
+        tx.delete().await?;
+        tx.commit().await
+    }
+
     /// Create an organization, admin membership and audit record atomically.
     ///
     /// # Errors

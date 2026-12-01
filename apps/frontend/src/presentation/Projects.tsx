@@ -1,7 +1,9 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { JSX } from "react";
+import { type JSX, useId, useState } from "react";
 import { useBackend } from "../application/backend";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
 import {
 	Table,
 	TableBody,
@@ -10,6 +12,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "../components/ui/table";
+import { workspaceName } from "../domain/workspace";
 import { projectList } from "../infrastructure/projects";
 import {
 	isWorkspaceUnavailableToUser,
@@ -20,6 +23,7 @@ import {
 	LoadMoreButton,
 	QueryErrorAlert,
 } from "./shared/Feedback";
+import { FormField } from "./shared/FormField";
 import { ProjectStatusBadge } from "./shared/StatusBadge";
 
 export function Projects({
@@ -28,7 +32,13 @@ export function Projects({
 	organizationId: string;
 }): JSX.Element {
 	const client = useBackend();
-	const projects = useInfiniteQuery(projectList(client, organizationId));
+	const searchId = useId();
+	const [draft, setDraft] = useState("");
+	const [prefix, setPrefix] = useState("");
+	const valid = !draft || workspaceName.safeParse(draft).success;
+	const projects = useInfiniteQuery(
+		projectList(client, organizationId, prefix),
+	);
 	const rows = projects.data?.pages.flat();
 
 	return (
@@ -37,6 +47,56 @@ export function Projects({
 			aria-busy={projects.isFetching}
 			className="space-y-4"
 		>
+			<form
+				aria-label="Search projects"
+				className="flex flex-wrap items-end gap-2"
+				onSubmit={(event) => {
+					event.preventDefault();
+					if (!valid) return;
+					if (draft === prefix) void projects.refetch();
+					else setPrefix(draft);
+				}}
+			>
+				<FormField
+					id={searchId}
+					label="Project name starts with"
+					error={
+						valid
+							? undefined
+							: "Use 1–120 characters with no control characters."
+					}
+				>
+					<Input
+						id={searchId}
+						type="search"
+						value={draft}
+						aria-invalid={!valid || undefined}
+						aria-describedby={valid ? undefined : `${searchId}-error`}
+						onChange={(event) => setDraft(event.currentTarget.value)}
+					/>
+				</FormField>
+				<Button type="submit" variant="outline" disabled={!valid}>
+					Search
+				</Button>
+				{prefix && (
+					<Button
+						type="button"
+						variant="ghost"
+						onClick={() => {
+							setDraft("");
+							setPrefix("");
+						}}
+					>
+						Clear search
+					</Button>
+				)}
+			</form>
+			{prefix && (
+				<p className="text-sm text-muted-foreground" role="status">
+					Results for “{prefix}”. Recent changes may not be indexed yet. Search
+					again to refresh.
+				</p>
+			)}
 			{projects.isPending && <LoadingNotice text="Loading projects…" />}
 			{projects.isError && (
 				<QueryErrorAlert
@@ -74,7 +134,9 @@ export function Projects({
 										colSpan={3}
 										className="py-8 text-center text-muted-foreground"
 									>
-										No projects yet.
+										{prefix
+											? "No matching indexed projects."
+											: "No projects yet."}
 									</TableCell>
 								</TableRow>
 							)}

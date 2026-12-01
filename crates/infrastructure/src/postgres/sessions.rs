@@ -320,7 +320,7 @@ async fn lock_live_caller_user(
 
 /// Re-validate database-time expiry, idle window, token hash, and enabled user
 /// status in a fresh statement after all lock waits, refreshing `last_seen_at`.
-async fn touch_live_session(
+pub(super) async fn touch_live_session(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: Uuid,
     session_id: Uuid,

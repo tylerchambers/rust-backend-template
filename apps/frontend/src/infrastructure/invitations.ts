@@ -6,6 +6,7 @@ import {
 	type InvitationLink,
 	invitationStatus,
 } from "../domain/team";
+import { workspaceName } from "../domain/workspace";
 import { AuthenticationError } from "./authentication";
 import { type WriteHeaders, writeHeaders } from "./browser";
 import { nextIdCursor, workspacePageSize } from "./workspacePage";
@@ -54,6 +55,63 @@ export function invitationList(client: BackendClient, organizationId: string) {
 			),
 		getNextPageParam: (page) => nextIdCursor(page),
 	});
+}
+
+const receivedPage = z
+	.array(
+		invitationId
+			.extend({
+				organization_id: z.uuid(),
+				organization_name: workspaceName,
+				is_admin: z.boolean(),
+				expires_at: z.iso.datetime({ offset: true }),
+			})
+			.transform((row) => ({
+				id: row.id,
+				organizationId: row.organization_id,
+				organizationName: row.organization_name,
+				isAdmin: row.is_admin,
+				expiresAt: row.expires_at,
+			})),
+	)
+	.max(workspacePageSize);
+
+export const receivedInvitationsKey = [
+	"workspace",
+	"received-invitations",
+] as const;
+
+export function receivedInvitations(client: BackendClient) {
+	return infiniteQueryOptions({
+		queryKey: receivedInvitationsKey,
+		initialPageParam: "",
+		gcTime: 0,
+		queryFn: async ({ pageParam, signal }) =>
+			receivedPage.parse(
+				workspaceBody(
+					await client.GET("/v1/me/invitations", {
+						params: { query: pageParam ? { after: pageParam } : {} },
+						signal,
+						cache: "no-store",
+						redirect: "error",
+					}),
+				),
+			),
+		getNextPageParam: (page) => nextIdCursor(page),
+	});
+}
+
+export async function declineInvitation(
+	client: BackendClient,
+	id: string,
+	header: WriteHeaders = writeHeaders(),
+): Promise<void> {
+	workspaceBody(
+		await client.POST("/v1/me/invitations/{invitation}/decline", {
+			params: { path: { invitation: id }, header },
+			redirect: "error",
+		}),
+	);
 }
 
 export async function createInvitation(
@@ -123,7 +181,7 @@ export async function acceptInvitation(
 			);
 		case 403:
 			throw new AuthenticationError(
-				"This invitation is invalid, expired, revoked, or belongs to a different email address.",
+				"This invitation is no longer available or belongs to a different email address.",
 				403,
 			);
 		case 429:

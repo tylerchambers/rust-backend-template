@@ -17,6 +17,7 @@ import {
 	CardHeader,
 	CardTitle,
 } from "../components/ui/card";
+import { AccountSettings } from "../presentation/AccountSettings";
 import { CreateOrganization } from "../presentation/CreateOrganization";
 import { Organizations } from "../presentation/Organizations";
 import { OrganizationWorkspace } from "../presentation/OrganizationWorkspace";
@@ -74,8 +75,9 @@ const accountSettings = createRoute({
 			<WorkspaceBreadcrumbs current="Account settings" />
 			<PageHeader
 				title="Account settings"
-				description="Manage active browser sessions for your account."
+				description="Manage your email, invitations and browser sessions."
 			/>
+			<AccountSettings />
 			<Sessions />
 		</div>
 	),

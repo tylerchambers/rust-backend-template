@@ -1,11 +1,20 @@
 #![allow(clippy::unwrap_used, reason = "Contract assertions fail immediately")]
 
-const OPERATIONS: [(&str, &str, &str); 25] = [
+const OPERATIONS: &[(&str, &str, &str)] = &[
     ("post", "/v1/auth/request", "request_login"),
     ("post", "/v1/auth/confirm", "confirm"),
     ("get", "/v1/auth/confirmation", "confirmation"),
     ("post", "/v1/auth/logout", "logout"),
     ("get", "/v1/me", "get_me"),
+    ("delete", "/v1/me", "delete_account"),
+    ("post", "/v1/me/email/request", "request_email_change"),
+    ("post", "/v1/me/email/confirm", "confirm_email_change"),
+    ("get", "/v1/me/invitations", "list_received_invitations"),
+    (
+        "post",
+        "/v1/me/invitations/{invitation}/decline",
+        "decline_invitation",
+    ),
     ("get", "/v1/auth/sessions", "sessions"),
     (
         "post",
@@ -20,6 +29,21 @@ const OPERATIONS: [(&str, &str, &str); 25] = [
         "get",
         "/v1/organizations/{organization}",
         "get_organization",
+    ),
+    (
+        "patch",
+        "/v1/organizations/{organization}",
+        "rename_organization",
+    ),
+    (
+        "delete",
+        "/v1/organizations/{organization}",
+        "delete_organization",
+    ),
+    (
+        "post",
+        "/v1/organizations/{organization}/leave",
+        "leave_organization",
     ),
     (
         "get",
@@ -86,6 +110,16 @@ const OPERATIONS: [(&str, &str, &str); 25] = [
         "/v1/organizations/{organization}/projects/{project}",
         "rename_project",
     ),
+    (
+        "patch",
+        "/v1/organizations/{organization}/projects/{project}/status",
+        "set_project_status",
+    ),
+    (
+        "delete",
+        "/v1/organizations/{organization}/projects/{project}",
+        "delete_project",
+    ),
 ];
 
 #[test]
@@ -98,7 +132,7 @@ fn resource_operations_keep_their_routes_and_operation_ids() {
         .map(|item| item.as_object().unwrap().len())
         .sum();
     assert_eq!(actual_count, OPERATIONS.len());
-    for (method, path, operation_id) in OPERATIONS {
+    for &(method, path, operation_id) in OPERATIONS {
         assert_eq!(
             contract["paths"][path][method]["operationId"], operation_id,
             "{method} {path}"
@@ -111,6 +145,8 @@ fn semantically_distinct_commands_have_resource_owned_schemas() {
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
     for (path, schema) in [
         ("/v1/auth/confirm", "LoginConfirmationRequest"),
+        ("/v1/me/email/request", "RequestEmailChangeRequest"),
+        ("/v1/me/email/confirm", "ConfirmEmailChangeRequest"),
         ("/v1/organizations", "CreateOrganizationRequest"),
         (
             "/v1/organizations/{organization}/projects",
@@ -142,6 +178,8 @@ fn semantically_distinct_commands_have_resource_owned_schemas() {
     for path in [
         "/v1/organizations/{organization}/invitations/{invitation}/revoke",
         "/v1/organizations/{organization}/members/{user}/remove",
+        "/v1/me/invitations/{invitation}/decline",
+        "/v1/organizations/{organization}/leave",
     ] {
         assert!(
             contract["paths"][path]["post"].get("requestBody").is_none(),

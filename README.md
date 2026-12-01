@@ -5,9 +5,9 @@ share projects. It includes a JSON API, a background worker and a React workspac
 
 The example application supports:
 
-- Passwordless email sign-in and server-side sessions, with session rotation and revocation.
-- Organizations with email invitations and one admin flag per membership.
-- Creating, opening and renaming projects, with version checks to prevent lost updates.
+- Passwordless email sign-in, verified email changes, session management and account deletion.
+- Organizations with self-service membership, email invitations and one admin flag per membership.
+- Searching, renaming, archiving and deleting projects, with version checks to prevent lost updates.
 - Tenant isolation through PostgreSQL row-level security, plus audit records for identity and membership changes.
 - Background invitation delivery, project indexing and identity cleanup through River.
 
@@ -40,18 +40,21 @@ without deleting the database.
 
 Find the email at <http://localhost:58029> and open its link. Choose
 **Confirm sign in** in Project desk. Your workspace opens in the same tab.
-Every member can create projects, open them from the Projects table, and rename
-them. Admins can also invite people, change admin access, remove members, and
-read the organization’s audit events. Each organization must keep one admin.
+Every member can create projects, search by name prefix, or open a project to
+rename, archive or unarchive it. Archived projects must be unarchived before
+renaming. Admins can also permanently delete projects.
 The breadcrumb trail above the page title links to each parent. From an invitation,
 choose **Settings** to return to members or the organization name to return to projects.
 
-Open the cog beside the organization name to see its members. Admins can review
-audit events there or choose **Invite member** and confirm the recipient and access.
-The recipient signs in with the invited email address and accepts the invitation.
+Open the cog beside the organization name to see its members or leave.
+Admins can rename or delete the organization, manage members, review audit
+events, or choose **Invite member**. Each organization must keep an active
+admin. Recipients sign in with the invited email address to accept the emailed
+link, or decline the invitation in **Account settings**.
 
-Open your profile menu in the header to log out. Choose **Account settings**
-to review active sessions, rotate the current credential, or sign out everywhere. Use
+Open your profile menu in the header to log out. **Account settings** lets you
+change your sign-in address, delete your account, review sessions or sign out
+everywhere. Verify a new address with the code sent to that mailbox. Use
 `localhost` consistently: the frontend and [API](http://localhost:58039/openapi.json)
 share the origin and cookies. Development email stays in the capture service.
 

@@ -9,7 +9,7 @@ use application::{
     authority::{OrganizationLockedAuthority, PrecheckedAuthority, UsersLockedAdminAuthority},
     invitations::{
         AuthorizedInvitationTransaction, InvitationRepository, InvitationTransaction,
-        InvitationUnitOfWork, Invitations, UsersLockedInvitationAcceptance,
+        InvitationUnitOfWork, Invitations, ReceivedInvitation, UsersLockedInvitationAcceptance,
     },
     transaction::TenantTransaction,
 };
@@ -27,10 +27,13 @@ enum RecordStatus {
     Pending,
     Accepted,
     Revoked,
+    Declined,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Record {
+    organization_id: OrganizationId,
+    expires_at: Timestamp,
     email: String,
     is_admin: bool,
     token: Option<String>,
@@ -41,6 +44,7 @@ struct Record {
 struct State {
     admins: BTreeSet<UserId>,
     emails: BTreeMap<UserId, String>,
+    organizations: BTreeMap<OrganizationId, String>,
     invitations: BTreeMap<InvitationId, Record>,
     enqueued: Vec<(InvitationId, Uuid)>,
     members: BTreeMap<UserId, bool>,
@@ -74,6 +78,7 @@ struct UsersLockedAdminWork {
 }
 
 struct AuthorizedAdminWork {
+    organization: OrganizationId,
     memory: Memory,
     state: State,
 }
@@ -108,6 +113,63 @@ impl InvitationUnitOfWork for Memory {
         Ok(Box::new(EntryWork {
             memory: self.clone(),
             state: self.0.lock().unwrap().clone(),
+        }))
+    }
+
+    async fn received_invitations(
+        &self,
+        actor: &Actor,
+        after: Option<InvitationId>,
+    ) -> Result<Vec<ReceivedInvitation>, Error> {
+        let state = self.0.lock().unwrap();
+        let email = state
+            .emails
+            .get(&actor.user_id)
+            .ok_or(Error::Unauthenticated)?;
+        Ok(state
+            .invitations
+            .iter()
+            .filter(|(id, row)| {
+                after.is_none_or(|cursor| **id > cursor)
+                    && &row.email == email
+                    && row.status == RecordStatus::Pending
+                    && row.expires_at > FixedClock.now()
+            })
+            .take(50)
+            .map(|(&id, row)| ReceivedInvitation {
+                id,
+                organization_id: row.organization_id,
+                organization_name: state.organizations[&row.organization_id].clone(),
+                is_admin: row.is_admin,
+                expires_at: row.expires_at,
+            })
+            .collect())
+    }
+
+    async fn decline_invitation(
+        &self,
+        actor: &Actor,
+        id: InvitationId,
+    ) -> Result<Box<dyn TenantTransaction>, Error> {
+        let mut state = self.0.lock().unwrap().clone();
+        let email = state
+            .emails
+            .get(&actor.user_id)
+            .ok_or(Error::Unauthenticated)?;
+        let row = state
+            .invitations
+            .get_mut(&id)
+            .filter(|row| {
+                &row.email == email
+                    && row.status == RecordStatus::Pending
+                    && row.expires_at > FixedClock.now()
+            })
+            .ok_or(Error::NotFound)?;
+        row.status = RecordStatus::Declined;
+        row.token = None;
+        Ok(Box::new(AcceptedWork {
+            memory: self.clone(),
+            state,
         }))
     }
 }
@@ -206,13 +268,14 @@ impl UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction> for UsersLoc
     async fn authorize_admin(
         self: Box<Self>,
         actor: &Actor,
-        _: OrganizationId,
+        organization: OrganizationId,
     ) -> Result<Box<dyn AuthorizedInvitationTransaction>, Error> {
         assert!(self.users.contains(&actor.user_id));
         if !self.state.admins.contains(&actor.user_id) {
             return Err(Error::Forbidden);
         }
         Ok(Box::new(AuthorizedAdminWork {
+            organization,
             memory: self.memory,
             state: self.state,
         }))
@@ -233,11 +296,13 @@ impl InvitationRepository for AuthorizedAdminWork {
         id: InvitationId,
         email: &str,
         is_admin: bool,
-        _: Timestamp,
+        expires_at: Timestamp,
     ) -> Result<(), Error> {
         self.state.invitations.insert(
             id,
             Record {
+                organization_id: self.organization,
+                expires_at,
                 email: email.into(),
                 is_admin,
                 token: None,
@@ -573,4 +638,67 @@ async fn invitation_rate_limits_run_after_authorization_and_publish_nothing_on_r
     assert!(state.invitations.is_empty());
     assert_eq!(state.enqueued, []);
     assert_eq!(state.events, []);
+}
+
+#[tokio::test]
+async fn decline_publishes_one_recipient_event_and_no_membership() {
+    let memory = Memory::default();
+    let (admin, invitee, outsider) = (actor(), actor(), actor());
+    let org = OrganizationId::from(Uuid::now_v7());
+    {
+        let mut state = memory.0.lock().unwrap();
+        state.organizations.insert(org, "Example".into());
+        state.admins.insert(admin.user_id);
+        state
+            .emails
+            .insert(invitee.user_id, "invited@example.test".into());
+        state
+            .emails
+            .insert(outsider.user_id, "other@example.test".into());
+    }
+    let service = Invitations::new(
+        Arc::new(memory.clone()),
+        Arc::new(SequenceIds(Mutex::new(0))),
+        Arc::new(FixedClock),
+    );
+    let id = service
+        .invite(&admin, org, "invited@example.test", true)
+        .await
+        .unwrap();
+    assert_eq!(
+        service.received_invitations(&invitee, None).await.unwrap(),
+        [ReceivedInvitation {
+            id,
+            organization_id: org,
+            organization_name: "Example".into(),
+            is_admin: true,
+            expires_at: FixedClock.now() + SignedDuration::from_hours(24),
+        }]
+    );
+    assert_eq!(
+        service.received_invitations(&outsider, None).await.unwrap(),
+        []
+    );
+    assert_eq!(
+        service.decline_invitation(&outsider, id).await,
+        Err(Error::NotFound)
+    );
+    service.decline_invitation(&invitee, id).await.unwrap();
+    assert_eq!(
+        service.decline_invitation(&invitee, id).await,
+        Err(Error::NotFound)
+    );
+    assert_eq!(
+        service.received_invitations(&invitee, None).await.unwrap(),
+        []
+    );
+    let state = memory.0.lock().unwrap();
+    assert!(state.members.is_empty());
+    assert_eq!(
+        state.events,
+        [
+            ("invitation.created".into(), id.into_uuid()),
+            ("invitation.declined".into(), id.into_uuid())
+        ]
+    );
 }

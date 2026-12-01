@@ -7,8 +7,9 @@
 use application::Actor;
 use application::Organizations;
 use application::authentication::IdentityRepository;
+use application::projects::ProjectCache;
 use application::{Projects, Secrets};
-use domain::Error;
+use domain::{Error, OrganizationId, Project};
 use infrastructure::postgres::Database;
 use infrastructure::system::{SystemIds, SystemSecrets};
 use std::sync::Arc;
@@ -133,4 +134,276 @@ async fn project_policy_concurrency_and_organization_atomicity() {
             .await,
         Err(Error::Forbidden)
     ));
+}
+
+async fn project_workspace() -> (sqlx::PgPool, Arc<Database>, Projects, Actor, OrganizationId) {
+    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
+    let runtime = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let db = Arc::new(Database::new(runtime).unwrap());
+    let actor = sign_in(&db).await;
+    let org = Organizations::new(db.clone(), Arc::new(SystemIds))
+        .create(&actor, "Lifecycle".into())
+        .await
+        .unwrap();
+    let projects = Projects::new(db.clone(), Arc::new(SystemIds));
+    (pool, db, projects, actor, org)
+}
+
+// Models a late cache fill, or successful Redis reads while invalidation fails.
+struct StalePage(Project);
+#[async_trait::async_trait]
+impl ProjectCache for StalePage {
+    async fn get(&self, _: OrganizationId) -> Result<Option<Vec<Project>>, Error> {
+        Ok(Some(vec![self.0.clone()]))
+    }
+    async fn invalidate(&self, _: OrganizationId) -> Result<(), Error> {
+        Err(Error::Unavailable)
+    }
+    async fn put(&self, _: OrganizationId, _: &[Project]) -> Result<(), Error> {
+        Err(Error::Unavailable)
+    }
+}
+
+#[tokio::test]
+async fn deleting_requires_current_admin_and_version_and_never_exposes_a_stale_page() {
+    let (pool, db, projects, admin, org) = project_workspace().await;
+    let member = sign_in(&db).await;
+    sqlx::query("INSERT INTO memberships(organization_id,user_id,is_admin) VALUES($1,$2,false)")
+        .bind(org.into_uuid())
+        .bind(member.user_id.into_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let project = projects
+        .create(&member, org, "Original".into())
+        .await
+        .unwrap();
+    let id = project.id;
+    let projects = projects.with_cache(Arc::new(StalePage(project)));
+    projects
+        .set_archived(&member, org, id, 1, true)
+        .await
+        .unwrap();
+    let listed = projects.list(&member, org, None).await.unwrap();
+    assert!(listed[0].archived);
+    assert_eq!(listed[0].version, 2);
+    assert!(matches!(
+        projects.delete(&member, org, id, 2).await,
+        Err(Error::Forbidden)
+    ));
+    assert!(matches!(
+        projects.delete(&admin, org, id, 1).await,
+        Err(Error::Conflict)
+    ));
+    let error = sqlx::query(
+        "UPDATE projects SET archived=false,name='Bypass',version=version+1 WHERE id=$1",
+    )
+    .bind(id.into_uuid())
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        error
+            .as_database_error()
+            .and_then(sqlx::error::DatabaseError::constraint),
+        Some("projects_archived_name")
+    );
+    let other_org = Organizations::new(db, Arc::new(SystemIds))
+        .create(&admin, "Other".into())
+        .await
+        .unwrap();
+    assert!(matches!(
+        projects.delete(&admin, other_org, id, 2).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        projects.set_archived(&admin, other_org, id, 2, false).await,
+        Err(Error::NotFound)
+    ));
+    projects
+        .set_archived(&member, org, id, 2, false)
+        .await
+        .unwrap();
+    projects.delete(&admin, org, id, 3).await.unwrap();
+    assert!(projects.list(&admin, org, None).await.unwrap().is_empty());
+    assert!(matches!(
+        projects.get(&admin, org, id).await,
+        Err(Error::NotFound)
+    ));
+    let actions: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_events WHERE organization_id=$1 AND subject=$2 ORDER BY occurred_at,id")
+        .bind(org.into_uuid()).bind(id.into_uuid()).fetch_all(&pool).await.unwrap();
+    assert_eq!(
+        actions,
+        [
+            "project.created",
+            "project.archived",
+            "project.unarchived",
+            "project.deleted"
+        ]
+    );
+    let jobs: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM river_job WHERE args->>'project_id'=$1")
+            .bind(id.to_string())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(jobs, 3);
+}
+
+#[tokio::test]
+async fn competing_rename_and_delete_cannot_both_commit_the_reviewed_version() {
+    let (_, _, projects, actor, org) = project_workspace().await;
+    let project = projects
+        .create(&actor, org, "Initial".into())
+        .await
+        .unwrap();
+    let (renamed, deleted) = tokio::join!(
+        projects.rename(&actor, org, project.id, 1, "New".into()),
+        projects.delete(&actor, org, project.id, 1),
+    );
+    let live = projects.get(&actor, org, project.id).await;
+    match deleted {
+        Ok(()) => {
+            assert!(matches!(renamed, Err(Error::Conflict | Error::NotFound)));
+            assert!(matches!(live, Err(Error::NotFound)));
+        }
+        Err(error) => {
+            assert_eq!(error, Error::Conflict);
+            assert_eq!(renamed.unwrap().version, 2);
+            assert_eq!(live.unwrap().name, "New");
+        }
+    }
+}
+
+#[tokio::test]
+async fn search_pages_literal_indexed_names_and_returns_only_the_authorized_tenant() {
+    let (pool, db, projects, actor, org) = project_workspace().await;
+    let stranger = sign_in(&db).await;
+    let other = Organizations::new(db, Arc::new(SystemIds))
+        .create(&stranger, "Hidden".into())
+        .await
+        .unwrap();
+    for (tenant, count) in [(org, 52), (other, 1)] {
+        sqlx::query(
+            "WITH added AS (INSERT INTO projects(id,organization_id,name)
+                SELECT gen_random_uuid(),$1,CASE WHEN n=52 THEN 'BuildXY' ELSE 'Build%_' || n END
+                FROM generate_series(1,$2::int) n RETURNING *)
+             INSERT INTO project_index(organization_id,project_id,name,version,archived)
+                SELECT organization_id,id,name,version,archived FROM added",
+        )
+        .bind(tenant.into_uuid())
+        .bind(count)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let first = projects.search(&actor, org, "build%_", None).await.unwrap();
+    assert_eq!(first.len(), 50);
+    let last = first.last().unwrap();
+    let next = projects
+        .search(&actor, org, "BUILD%_", Some(last.id))
+        .await
+        .unwrap();
+    assert_eq!(next.len(), 1);
+    assert!(
+        first
+            .iter()
+            .chain(&next)
+            .map(|p| p.id.into_uuid())
+            .is_sorted_by(|a, b| a < b)
+    );
+    assert!(first.iter().chain(&next).all(|p| p.organization_id == org));
+    let one = &next[0];
+    projects
+        .rename(&actor, org, one.id, 1, "Different".into())
+        .await
+        .unwrap();
+    let lagged = projects
+        .search(&actor, org, "build%_", Some(last.id))
+        .await
+        .unwrap();
+    assert_eq!(
+        (lagged[0].name.as_str(), lagged[0].version),
+        (one.name.as_str(), 1)
+    );
+    assert!(
+        projects
+            .search(&actor, org, "Different", None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        projects.search(&stranger, org, "Build", None).await,
+        Err(Error::Forbidden)
+    ));
+    projects.delete(&actor, org, one.id, 2).await.unwrap();
+    assert!(
+        projects
+            .search(&actor, org, "build%_", Some(last.id))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn session_expiring_while_delete_waits_cannot_publish_the_deletion_or_audit() {
+    let (pool, _, projects, admin, org) = project_workspace().await;
+    let project = projects.create(&admin, org, "Held".into()).await.unwrap();
+    let mut barrier = pool.begin().await.unwrap();
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *barrier)
+        .await
+        .unwrap();
+    sqlx::query("SELECT id FROM projects WHERE id=$1 FOR UPDATE")
+        .bind(project.id.into_uuid())
+        .execute(&mut *barrier)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE sessions SET expires_at=clock_timestamp()+interval '2 seconds' WHERE id=$1",
+    )
+    .bind(admin.session_id.into_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (result, ()) = tokio::join!(projects.delete(&admin, org, project.id, 1), async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let expired_and_waiting: bool = sqlx::query_scalar(
+                    "SELECT expires_at<=clock_timestamp() AND
+                    EXISTS(SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))
+                    FROM sessions WHERE id=$2",
+                )
+                .bind(pid)
+                .bind(admin.session_id.into_uuid())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                if expired_and_waiting {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        barrier.commit().await.unwrap();
+    });
+    assert_eq!(result, Err(Error::Forbidden));
+    let outcome: (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS(SELECT FROM projects WHERE id=$1),
+            EXISTS(SELECT FROM audit_events WHERE subject=$1 AND action='project.deleted')",
+    )
+    .bind(project.id.into_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(outcome, (true, false));
 }

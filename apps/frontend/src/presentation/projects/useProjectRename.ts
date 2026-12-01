@@ -8,6 +8,7 @@ import {
 	projectDetail,
 	projectDetailKey,
 	projectList,
+	projectSearchPrefix,
 	renameProject,
 } from "../../infrastructure/projects";
 import {
@@ -19,6 +20,7 @@ import {
 type Conflict =
 	| { kind: "pending"; fetching: boolean }
 	| { kind: "failed"; message: string; retry: () => void }
+	| { kind: "archived" }
 	| { kind: "ready"; name: string; version: number; accept: () => void };
 
 type ProjectRename = {
@@ -106,6 +108,9 @@ export function useProjectRename(
 					),
 				},
 		);
+		void cache.invalidateQueries({
+			queryKey: projectSearchPrefix(updated.organizationId),
+		});
 	}
 
 	function conflictState(): Conflict | null {
@@ -120,6 +125,7 @@ export function useProjectRename(
 		}
 		const current = latest.data;
 		if (!current) return { kind: "pending", fetching: false };
+		if (current.archived) return { kind: "archived" };
 		return {
 			kind: "ready",
 			name: current.name,

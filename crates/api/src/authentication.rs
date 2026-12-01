@@ -27,6 +27,18 @@ pub struct LoginConfirmationRequest {
     token: String,
 }
 
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RequestEmailChangeRequest {
+    email: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConfirmEmailChangeRequest {
+    token: String,
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct IdentityResponse {
     user_id: Uuid,
@@ -63,6 +75,88 @@ pub(crate) async fn get_me(
         user_id: account.user_id.into_uuid(),
         email: account.email,
     }))
+}
+
+#[utoipa::path(
+    post, path="/v1/me/email/request", security(("session"=[])),
+    request_body=RequestEmailChangeRequest,
+    params(
+        ("Origin"=String,Header,description="Exact configured public origin"),
+        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+    ),
+    responses(
+        (status=202,description="Confirmation code sent to proposed address"),
+        (status=401,description="Live session required",body=ErrorBody),
+        (status=403,description="Recent passwordless sign-in and valid CSRF proof required",body=ErrorBody),
+        (status=429,description="Email change request rate limit exceeded",body=ErrorBody),
+        (status="default",description="Stable JSON error envelope",body=ErrorBody)
+    )
+)]
+pub(crate) async fn request_email_change(
+    Extract(state): Extract<State>,
+    headers: HeaderMap,
+    Json(input): Json<RequestEmailChangeRequest>,
+) -> Result<StatusCode, ApiError> {
+    let session = cookie(&headers, "__Host-session").ok_or(Error::Unauthenticated)?;
+    state
+        .auth
+        .request_email_change(&session, &input.email)
+        .await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[utoipa::path(
+    post, path="/v1/me/email/confirm", security(("session"=[])),
+    request_body=ConfirmEmailChangeRequest,
+    params(
+        ("Origin"=String,Header,description="Exact configured public origin"),
+        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+    ),
+    responses(
+        (status=204,description="Sign-in address changed and all sessions revoked"),
+        (status=400,description="Invalid or expired confirmation code",body=ErrorBody),
+        (status=401,description="Live session required",body=ErrorBody),
+        (status=409,description="Address unavailable",body=ErrorBody),
+        (status="default",description="Stable JSON error envelope",body=ErrorBody)
+    )
+)]
+pub(crate) async fn confirm_email_change(
+    Extract(state): Extract<State>,
+    headers: HeaderMap,
+    Json(input): Json<ConfirmEmailChangeRequest>,
+) -> Result<Response, ApiError> {
+    let session = cookie(&headers, "__Host-session").ok_or(Error::Unauthenticated)?;
+    state
+        .auth
+        .confirm_email_change(&session, &input.token)
+        .await?;
+    Ok(signed_out())
+}
+
+#[utoipa::path(
+    delete, path="/v1/me", security(("session"=[])),
+    params(
+        ("Origin"=String,Header,description="Exact configured public origin"),
+        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+    ),
+    responses(
+        (status=204,description="Account deleted and all sessions revoked"),
+        (status=401,description="Live session required",body=ErrorBody),
+        (status=403,description="Recent passwordless sign-in and valid CSRF proof required",body=ErrorBody),
+        (status=409,description="Another active administrator is required before deleting this account",body=ErrorBody),
+        (status="default",description="Stable JSON error envelope",body=ErrorBody)
+    )
+)]
+pub(crate) async fn delete_account(
+    Extract(state): Extract<State>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let session = cookie(&headers, "__Host-session").ok_or(Error::Unauthenticated)?;
+    state
+        .auth
+        .delete_account(&session, request_id(&headers)?)
+        .await?;
+    Ok(signed_out())
 }
 
 #[utoipa::path(
@@ -165,11 +259,15 @@ pub(crate) async fn logout(
                 .ok_or(Error::Unauthenticated)?,
         )
         .await?;
-    Ok((
+    Ok(signed_out())
+}
+
+fn signed_out() -> Response {
+    (
         StatusCode::NO_CONTENT,
         [(header::SET_COOKIE, remove_session_cookie().to_string())],
     )
-        .into_response())
+        .into_response()
 }
 
 pub(crate) async fn actor(state: &State, headers: &HeaderMap) -> Result<Actor, ApiError> {
@@ -181,10 +279,14 @@ pub(crate) async fn actor(state: &State, headers: &HeaderMap) -> Result<Actor, A
                 .ok_or(Error::Unauthenticated)?,
         )
         .await?;
-    actor.correlation_id = headers
+    actor.correlation_id = request_id(headers)?;
+    Ok(actor)
+}
+
+fn request_id(headers: &HeaderMap) -> Result<Uuid, Error> {
+    headers
         .get("x-request-id")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse().ok())
-        .ok_or(Error::Unavailable)?;
-    Ok(actor)
+        .ok_or(Error::Unavailable)
 }

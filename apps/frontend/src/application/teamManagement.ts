@@ -6,7 +6,9 @@ import type { Account } from "../infrastructure/authentication";
 import type { SessionNotifier, WriteHeaders } from "../infrastructure/browser";
 import {
 	createInvitation,
+	declineInvitation,
 	invitationListKey,
+	receivedInvitationsKey,
 	revokeInvitation,
 } from "../infrastructure/invitations";
 import {
@@ -18,12 +20,9 @@ import {
 	organizationDetailKey,
 	organizationListKey,
 } from "../infrastructure/organizations";
-import {
-	organizationProjectDetailPrefix,
-	projectListKey,
-} from "../infrastructure/projects";
 import { useAccountSession } from "./accountSession";
 import { useBackend, useSessionNotifier } from "./backend";
+import { refreshAfterMembershipLoss } from "./organizationLifecycle";
 
 export type MemberChange =
 	| { action: "change_role"; isAdmin: boolean }
@@ -81,17 +80,8 @@ export async function applyMemberChange(
 	}
 	await removeMember(client, organizationId, userId, header);
 	if (targetsSelf) {
-		for (const queryKey of [
-			memberListKey(organizationId),
-			invitationListKey(organizationId),
-			auditEventsKey(organizationId),
-			projectListKey(organizationId),
-			organizationProjectDetailPrefix(organizationId),
-		]) {
-			cache.removeQueries({ queryKey });
-		}
 		await Promise.all([
-			cache.invalidateQueries({ queryKey: organizationListKey }),
+			refreshAfterMembershipLoss(cache, organizationId),
 			cache.invalidateQueries({
 				queryKey: organizationDetailKey(organizationId),
 			}),
@@ -137,6 +127,7 @@ export function useInvitationManagement(organizationId: string) {
 		await write;
 		await Promise.all([
 			cache.invalidateQueries({ queryKey }),
+			cache.invalidateQueries({ queryKey: receivedInvitationsKey }),
 			cache.invalidateQueries({
 				queryKey: auditEventsKey(organizationId),
 			}),
@@ -147,5 +138,18 @@ export function useInvitationManagement(organizationId: string) {
 			refreshAfter(createInvitation(client, organizationId, draft)),
 		revoke: (id: string) =>
 			refreshAfter(revokeInvitation(client, organizationId, id)),
+	};
+}
+
+export function useDeclineInvitation() {
+	const client = useBackend();
+	const cache = useQueryClient();
+	return async (id: string, organizationId: string): Promise<void> => {
+		await declineInvitation(client, id);
+		await Promise.all([
+			cache.invalidateQueries({ queryKey: receivedInvitationsKey }),
+			cache.invalidateQueries({ queryKey: invitationListKey(organizationId) }),
+			cache.invalidateQueries({ queryKey: auditEventsKey(organizationId) }),
+		]);
 	};
 }
