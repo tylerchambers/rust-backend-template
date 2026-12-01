@@ -1,17 +1,17 @@
 use super::{
     Database,
-    authentication::token_hash,
+    authentication::{admit_budget, lock_mailboxes, token_hash},
     authority::{Prechecked, StagedTenantWork, UsersLocked, live_email, lock_actor},
     transaction::TenantWork,
 };
 use application::Actor;
 use application::authority::{PrecheckedAuthority, UsersLockedAdminAuthority};
 use application::invitations::{
-    AuthorizedInvitationTransaction, InvitationTransaction, InvitationUnitOfWork,
-    ReceivedInvitation, UsersLockedInvitationAcceptance,
+    AuthorizedInvitationIssue, AuthorizedInvitationTransaction, InvitationTransaction,
+    InvitationUnitOfWork, ReceivedInvitation, UsersLockedInvitationAcceptance,
 };
 use application::transaction::TenantTransaction;
-use domain::{Error, InvitationId, OrganizationId};
+use domain::{EmailAddress, Error, InvitationId, OrganizationId};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 /// Single authoritative SQL predicate for a still-pending invitation.
@@ -191,19 +191,7 @@ impl InvitationUnitOfWork for Database {
 }
 
 #[async_trait::async_trait]
-impl application::invitations::InvitationRepository for TenantWork {
-    async fn admit_invitation(&mut self, email: &str) -> Result<(), Error> {
-        // Check the organization bucket first so an abusive tenant cannot
-        // consume recipient quotas across other organizations.
-        super::authentication::admit_budget(
-            &self.db.pool,
-            &format!("invite-org:{}", self.organization),
-            20,
-        )
-        .await?;
-        super::authentication::admit_budget(&self.db.pool, &format!("invite-email:{email}"), 5)
-            .await
-    }
+impl AuthorizedInvitationTransaction for TenantWork {
     async fn revoke_invitation(&mut self, id: InvitationId) -> Result<(), Error> {
         let n = sqlx::query(concat!(
             "UPDATE invitations SET revoked_at=clock_timestamp() ",
@@ -218,13 +206,28 @@ impl application::invitations::InvitationRepository for TenantWork {
         .rows_affected();
         if n == 1 { Ok(()) } else { Err(Error::NotFound) }
     }
-    async fn insert_invitation(
-        &mut self,
+}
+
+struct LockedIssue<'a> {
+    work: Box<TenantWork>,
+    recipient: &'a EmailAddress,
+}
+
+#[async_trait::async_trait]
+impl AuthorizedInvitationIssue for LockedIssue<'_> {
+    async fn publish(
+        self: Box<Self>,
         id: InvitationId,
-        email: &str,
         is_admin: bool,
         expires_at: jiff::Timestamp,
-    ) -> Result<(), Error> {
+        correlation_id: Uuid,
+    ) -> Result<Box<dyn TenantTransaction>, Error> {
+        let LockedIssue {
+            mut work,
+            recipient,
+        } = *self;
+        let email = recipient.as_str();
+        admit_budget(&work.db.pool, &format!("invite-email:{email}"), 5).await?;
         sqlx::query(
             r"
             INSERT INTO invitations(id,organization_id,email,is_admin,token_hash,expires_at)
@@ -232,37 +235,57 @@ impl application::invitations::InvitationRepository for TenantWork {
             ",
         )
         .bind(id.into_uuid())
-        .bind(self.organization)
+        .bind(work.organization)
         .bind(email)
         .bind(is_admin)
         .bind(jiff_sqlx::Timestamp::from(expires_at))
-        .execute(&mut *self.tx)
+        .execute(&mut *work.tx)
         .await
         .map_err(storage)?;
-        Ok(())
-    }
-    async fn enqueue_invitation(
-        &mut self,
-        id: InvitationId,
-        correlation_id: Uuid,
-    ) -> Result<(), Error> {
-        self.db
+        work.db
             .jobs
             .insert(crate::river::jobs::InvitationEmail {
                 correlation_id,
-                organization_id: self.organization,
+                organization_id: work.organization,
                 invitation_id: id.into_uuid(),
             })
             .opts(riverqueue::InsertOpts::default().with_max_attempts(5))
-            .tx(&mut self.tx)
+            .tx(&mut work.tx)
             .await
             .map_err(|_| Error::Unavailable)?;
-        Ok(())
+        Ok(work)
     }
 }
 
 #[async_trait::async_trait]
 impl InvitationTransaction for TenantWork {
+    async fn authorize_issuance<'a>(
+        mut self: Box<Self>,
+        actor: &Actor,
+        recipient: &'a EmailAddress,
+    ) -> Result<Box<dyn AuthorizedInvitationIssue + 'a>, Error> {
+        let org = self.organization.into();
+        self.precheck_admin_row(actor, org).await?;
+        self.lock_organization_row().await?;
+        lock_mailboxes(&mut self.tx, recipient.as_str(), None).await?;
+        self.lock_user_rows(&[actor.user_id]).await?;
+        if !self.locked_org_is_admin(actor, org).await? {
+            return Err(Error::Forbidden);
+        }
+        // An exhausted organization must not spend another tenant's recipient
+        // budget, including when the supplemental Redis limiter is configured.
+        admit_budget(
+            &self.db.pool,
+            &format!("invite-org:{}", self.organization),
+            20,
+        )
+        .await?;
+        Ok(Box::new(LockedIssue {
+            work: self,
+            recipient,
+        }))
+    }
+
     async fn precheck_admin(
         mut self: Box<Self>,
         actor: &Actor,

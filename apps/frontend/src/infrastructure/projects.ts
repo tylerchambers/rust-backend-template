@@ -206,9 +206,9 @@ export async function deleteProject(
 		{
 			params: {
 				path: { organization: project.organizationId, project: project.id },
+				query: { version: project.version },
 				header,
 			},
-			body: { version: project.version },
 			redirect: "error",
 		},
 	);

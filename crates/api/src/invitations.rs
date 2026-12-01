@@ -130,7 +130,7 @@ pub(crate) async fn list_received_invitations(
     path="/v1/me/invitations/{invitation}/decline",
     params(
         ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("invitation"=Uuid,Path),
     ),
     security(("session"=[])),

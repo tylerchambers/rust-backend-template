@@ -60,13 +60,14 @@ function ProjectContent({
 	isAdmin: boolean;
 }): JSX.Element {
 	const [editing, setEditing] = useState(false);
-	if (editing && project.data?.archived) setEditing(false);
 	const renameButtonRef = useRef<HTMLButtonElement | null>(null);
+	const headingRef = useRef<HTMLHeadingElement | null>(null);
 	const wasEditing = useRef(false);
 
 	useEffect(() => {
 		if (wasEditing.current && !editing) {
-			renameButtonRef.current?.focus({ preventScroll: true });
+			const target = renameButtonRef.current ?? headingRef.current;
+			target?.focus({ preventScroll: true });
 		}
 		wasEditing.current = editing;
 	}, [editing]);
@@ -85,7 +86,7 @@ function ProjectContent({
 
 	return (
 		<div className="space-y-4">
-			{editing && !project.data.archived ? (
+			{editing ? (
 				<RenameProject
 					project={project.data}
 					onCancel={() => setEditing(false)}
@@ -93,7 +94,11 @@ function ProjectContent({
 				/>
 			) : (
 				<div className="flex flex-wrap items-center gap-2">
-					<h1 className="text-2xl font-semibold tracking-tight text-foreground">
+					<h1
+						ref={headingRef}
+						tabIndex={-1}
+						className="text-2xl font-semibold tracking-tight text-foreground"
+					>
 						{project.data.name}
 					</h1>
 					{!project.data.archived && (
@@ -120,7 +125,7 @@ function ProjectContent({
 					Version {project.data.version}
 				</span>
 			</div>
-			{(!editing || project.data.archived) && (
+			{!editing && (
 				<ProjectLifecycle project={project.data} isAdmin={isAdmin} />
 			)}
 		</div>

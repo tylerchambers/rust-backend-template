@@ -85,7 +85,7 @@ async fn authority_expired_during_identity_wait_cannot_publish() {
             .await
             .unwrap()
             .unwrap(),
-        Err(domain::Error::Forbidden)
+        Err(domain::Error::Unauthenticated)
     );
     let state: (bool, bool, i64) = sqlx::query_as(r"
         SELECT m.is_admin, s.revoked_at IS NULL,
@@ -386,8 +386,8 @@ async fn revoked_sessions_cannot_delete_or_leave_after_organization_wait() {
         .await
         .unwrap();
     barrier.commit().await.unwrap();
-    assert_eq!(delete.await.unwrap(), Err(domain::Error::Forbidden));
-    assert_eq!(leave.await.unwrap(), Err(domain::Error::Forbidden));
+    assert_eq!(delete.await.unwrap(), Err(domain::Error::Unauthenticated));
+    assert_eq!(leave.await.unwrap(), Err(domain::Error::Unauthenticated));
     let members: i64 =
         sqlx::query_scalar("SELECT count(*) FROM memberships WHERE organization_id=$1")
             .bind(org.into_uuid())

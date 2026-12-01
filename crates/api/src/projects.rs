@@ -26,9 +26,9 @@ pub struct ProjectStatusRequest {
     version: i64,
 }
 
-#[derive(Deserialize, ToSchema)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ProjectVersionRequest {
+pub(crate) struct DeleteProjectQuery {
     version: i64,
 }
 
@@ -187,7 +187,7 @@ pub(crate) async fn rename_project(
     path="/v1/organizations/{organization}/projects/{project}/status",
     params(
         ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
         ("project"=Uuid,Path),
     ),
@@ -218,15 +218,16 @@ pub(crate) async fn set_project_status(
     path="/v1/organizations/{organization}/projects/{project}",
     params(
         ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
         ("project"=Uuid,Path),
+        ("version"=i64,Query,description="Project version reviewed before deletion"),
     ),
-    request_body=ProjectVersionRequest,
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope",body=ErrorBody),
         (status=204,description="Project permanently deleted"),
+        (status=400,description="Missing or invalid version query parameter",body=ErrorBody),
         (status=403,description="Current organization admin required",body=ErrorBody),
         (status=409,description="Project version conflict",body=ErrorBody),
     )
@@ -235,12 +236,12 @@ pub(crate) async fn delete_project(
     Extract(state): Extract<State>,
     Path((org, id)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
-    Json(input): Json<ProjectVersionRequest>,
+    Query(DeleteProjectQuery { version }): Query<DeleteProjectQuery>,
 ) -> Result<StatusCode, ApiError> {
     let actor = actor(&state, &headers).await?;
     state
         .projects
-        .delete(&actor, org.into(), id.into(), input.version)
+        .delete(&actor, org.into(), id.into(), version)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

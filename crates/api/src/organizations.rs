@@ -129,7 +129,7 @@ pub struct RenameOrganizationRequest {
     params(
         ("organization"=Uuid,Path),
         ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
     ),
     security(("session"=[])),
     responses(
@@ -156,7 +156,7 @@ pub(crate) async fn rename_organization(
     params(
         ("organization"=Uuid,Path),
         ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
     ),
     security(("session"=[])),
     responses(

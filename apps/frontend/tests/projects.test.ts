@@ -64,10 +64,11 @@ test("status and deletion send the reviewed version and protected write headers"
 			expect(request.headers.get("Origin")).toBe(origin);
 			expect(request.headers.get("x-csrf-token")).toBe("current");
 			expect(request.redirect).toBe("error");
+			const url = new URL(request.url);
 			writes.push({
 				method: request.method,
-				path: new URL(request.url).pathname,
-				body: await request.json(),
+				path: url.pathname + url.search,
+				body: request.body === null ? null : await request.json(),
 			});
 			return request.method === "PATCH"
 				? Response.json({
@@ -90,6 +91,6 @@ test("status and deletion send the reviewed version and protected write headers"
 			path: `${path}/status`,
 			body: { archived: false, version: 7 },
 		},
-		{ method: "DELETE", path, body: { version: 8 } },
+		{ method: "DELETE", path: `${path}?version=8`, body: null },
 	]);
 });

@@ -485,7 +485,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -563,7 +563,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -651,7 +651,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -789,7 +789,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -1022,7 +1022,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -1077,7 +1077,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -1486,7 +1486,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -1997,7 +1997,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -2020,21 +2020,31 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "description": "Project version reviewed before deletion",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProjectVersionRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "204": {
             "description": "Project permanently deleted"
+          },
+          "400": {
+            "description": "Missing or invalid version query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "403": {
             "description": "Current organization admin required",
@@ -2184,7 +2194,7 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Current csrf cookie value; required with matching csrf cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
@@ -2590,19 +2600,6 @@
           "archived": {
             "type": "boolean"
           },
-          "version": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "additionalProperties": false
-      },
-      "ProjectVersionRequest": {
-        "type": "object",
-        "required": [
-          "version"
-        ],
-        "properties": {
           "version": {
             "type": "integer",
             "format": "int64"

@@ -4,11 +4,13 @@
     reason = "Database integration assertions"
 )]
 
-use application::{Actor, Organizations, Secrets, authentication::IdentityRepository};
-use domain::Error;
+use application::{
+    Actor, Organizations, Secrets, authentication::IdentityRepository, invitations::Invitations,
+};
+use domain::{Error, InvitationId};
 use infrastructure::{
     postgres::Database,
-    system::{SystemIds, SystemSecrets},
+    system::{SystemClock, SystemIds, SystemSecrets},
 };
 use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
@@ -67,6 +69,34 @@ impl Fixture {
             .unwrap()
             .into_uuid()
     }
+    fn invites(&self) -> Invitations {
+        Invitations::new(self.db.clone(), Arc::new(SystemIds), Arc::new(SystemClock))
+    }
+
+    async fn assert_release_audit(
+        &self,
+        actor: &Actor,
+        correlation: Uuid,
+        expected: &[(Uuid, InvitationId)],
+    ) {
+        let events: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
+            "SELECT a.organization_id, a.subject,
+                a.actor_id=$2 AND a.action='invitation.revoked' AND uuid_extract_version(a.id)=7
+                AND EXISTS (SELECT 1 FROM invitations i
+                    WHERE i.organization_id=a.organization_id AND i.id=a.subject
+                    AND i.revoked_at IS NOT NULL AND i.token_hash IS NULL)
+             FROM audit_events a WHERE a.correlation_id=$1",
+        )
+        .bind(correlation)
+        .bind(actor.user_id.into_uuid())
+        .fetch_all(&self.admin)
+        .await
+        .unwrap();
+        assert_eq!(events.len(), expected.len());
+        for &(org, id) in expected {
+            assert!(events.contains(&(org, id.into_uuid(), true)));
+        }
+    }
 }
 
 #[tokio::test]
@@ -89,7 +119,8 @@ async fn changing_email_requires_the_latest_code_in_its_issuing_session_and_reti
         (&session, &new_login),
     ] {
         assert_eq!(
-            f.db.confirm_email_change(session, code).await,
+            f.db.confirm_email_change(session, code, Uuid::now_v7())
+                .await,
             Err(Error::Invalid)
         );
     }
@@ -97,7 +128,9 @@ async fn changing_email_requires_the_latest_code_in_its_issuing_session_and_reti
         f.db.consume_login(&proof, &SystemSecrets.token()).await,
         Err(Error::Unauthenticated)
     ));
-    f.db.confirm_email_change(&session, &proof).await.unwrap();
+    f.db.confirm_email_change(&session, &proof, Uuid::now_v7())
+        .await
+        .unwrap();
     for stale in [&session, &second] {
         assert!(matches!(
             f.db.current_account(stale).await,
@@ -117,7 +150,8 @@ async fn changing_email_requires_the_latest_code_in_its_issuing_session_and_reti
         new
     );
     assert_eq!(
-        f.db.confirm_email_change(&fresh_session, &proof).await,
+        f.db.confirm_email_change(&fresh_session, &proof, Uuid::now_v7())
+            .await,
         Err(Error::Invalid)
     );
     let (replacement, _) = f.login(&old).await;
@@ -133,8 +167,8 @@ async fn two_accounts_racing_for_one_verified_email_never_merge() {
     let a_proof = f.proof(&a_session, &target).await;
     let b_proof = f.proof(&b_session, &target).await;
     let (a_result, b_result) = tokio::join!(
-        f.db.confirm_email_change(&a_session, &a_proof),
-        f.db.confirm_email_change(&b_session, &b_proof)
+        f.db.confirm_email_change(&a_session, &a_proof, Uuid::now_v7()),
+        f.db.confirm_email_change(&b_session, &b_proof, Uuid::now_v7())
     );
     let (winner, loser, loser_session, loser_email, spent) = match (a_result, b_result) {
         (Ok(()), Err(Error::Conflict)) => (a, b, b_session, right, b_proof),
@@ -146,7 +180,8 @@ async fn two_accounts_racing_for_one_verified_email_never_merge() {
     let other = f.db.current_account(&loser_session).await.unwrap();
     assert_eq!((other.user_id, other.email), (loser.user_id, loser_email));
     assert_eq!(
-        f.db.confirm_email_change(&loser_session, &spent).await,
+        f.db.confirm_email_change(&loser_session, &spent, Uuid::now_v7())
+            .await,
         Err(Error::Invalid)
     );
 }
@@ -160,7 +195,7 @@ async fn racing_a_first_login_cannot_give_a_preexisting_proof_access_to_a_rename
     let login = f.login_link(&target).await;
     let contested_session = SystemSecrets.token();
     let (change_result, login_result) = tokio::join!(
-        f.db.confirm_email_change(&session, &change),
+        f.db.confirm_email_change(&session, &change, Uuid::now_v7()),
         f.db.consume_login(&login, &contested_session),
     );
     match (change_result, login_result) {
@@ -192,25 +227,52 @@ async fn recipient_discovery_switches_to_the_new_address_only_after_confirmation
     let f = Fixture::new().await;
     let (old, new) = (address(), address());
     let (actor, session) = f.login(&old).await;
-    let (admin, _) = f.login(&address()).await;
+    let owned_org = f.org(&actor).await;
+    let taken = address();
+    let (admin, _) = f.login(&taken).await;
     let org = f.org(&admin).await;
-    let invites = application::invitations::Invitations::new(
-        f.db.clone(),
-        Arc::new(SystemIds),
-        Arc::new(infrastructure::system::SystemClock),
-    );
+    let invites = f.invites();
     let old_id = invites
         .invite(&admin, org.into(), &old, false)
         .await
         .unwrap();
+    let old_token = SystemSecrets.token();
+    assert_eq!(
+        f.db.prepare_invitation_delivery(org, old_id.into_uuid(), &old_token)
+            .await
+            .unwrap(),
+        Some(old.clone())
+    );
     let new_id = invites
         .invite(&admin, org.into(), &new, false)
         .await
         .unwrap();
+    // A rejected release must preserve the delivered invitation, not just the user row.
+    let conflict = Uuid::now_v7();
+    let unusable_proof = f.proof(&session, &taken).await;
+    assert_eq!(
+        f.db.confirm_email_change(&session, &unusable_proof, conflict)
+            .await,
+        Err(Error::Conflict)
+    );
+    f.assert_release_audit(&actor, conflict, &[]).await;
+    let still_delivered: bool = sqlx::query_scalar(
+        "SELECT revoked_at IS NULL AND token_hash IS NOT NULL FROM invitations WHERE id=$1",
+    )
+    .bind(old_id.into_uuid())
+    .fetch_one(&f.admin)
+    .await
+    .unwrap();
+    assert!(still_delivered);
     let proof = f.proof(&session, &new).await;
     let old_offers = invites.received_invitations(&actor, None).await.unwrap();
     assert!(matches!(&old_offers[..], [offer] if offer.id == old_id));
-    f.db.confirm_email_change(&session, &proof).await.unwrap();
+    let correlation = Uuid::now_v7();
+    f.db.confirm_email_change(&session, &proof, correlation)
+        .await
+        .unwrap();
+    f.assert_release_audit(&actor, correlation, &[(org, old_id)])
+        .await;
     assert_eq!(
         invites.received_invitations(&actor, None).await,
         Err(Error::Unauthenticated)
@@ -218,6 +280,38 @@ async fn recipient_discovery_switches_to_the_new_address_only_after_confirmation
     let (renamed, _) = f.login(&new).await;
     let new_offers = invites.received_invitations(&renamed, None).await.unwrap();
     assert!(matches!(&new_offers[..], [offer] if offer.id == new_id));
+    let kept_admin: bool = sqlx::query_scalar(
+        "SELECT is_admin FROM memberships WHERE user_id=$1 AND organization_id=$2",
+    )
+    .bind(renamed.user_id.into_uuid())
+    .bind(owned_org)
+    .fetch_one(&f.admin)
+    .await
+    .unwrap();
+    assert!(kept_admin);
+    assert_eq!(
+        f.db.prepare_invitation_delivery(org, old_id.into_uuid(), &SystemSecrets.token())
+            .await
+            .unwrap(),
+        None
+    );
+    // Issued after release, while the address is unowned: only this new grant is valid.
+    let fresh = invites
+        .invite(&admin, org.into(), &old, false)
+        .await
+        .unwrap();
+    let (replacement, _) = f.login(&old).await;
+    let inbox = invites
+        .received_invitations(&replacement, None)
+        .await
+        .unwrap();
+    assert!(matches!(&inbox[..], [offer] if offer.id == fresh));
+    assert_eq!(
+        invites
+            .accept(&replacement, org.into(), old_id, &old_token)
+            .await,
+        Err(Error::Forbidden)
+    );
 }
 
 #[tokio::test]
@@ -232,7 +326,8 @@ async fn expired_proofs_disabled_accounts_and_stale_but_live_sessions_cannot_pub
         .await
         .unwrap();
     assert_eq!(
-        f.db.confirm_email_change(&session, &proof).await,
+        f.db.confirm_email_change(&session, &proof, Uuid::now_v7())
+            .await,
         Err(Error::Invalid)
     );
     let proof = f.proof(&session, &target).await;
@@ -242,7 +337,8 @@ async fn expired_proofs_disabled_accounts_and_stale_but_live_sessions_cannot_pub
         .await
         .unwrap();
     assert_eq!(
-        f.db.confirm_email_change(&session, &proof).await,
+        f.db.confirm_email_change(&session, &proof, Uuid::now_v7())
+            .await,
         Err(Error::Unauthenticated)
     );
     assert_eq!(
@@ -274,7 +370,9 @@ async fn expired_proofs_disabled_accounts_and_stale_but_live_sessions_cannot_pub
         Err(Error::RecentSignInRequired)
     );
     // The already issued code is short lived, and rotation preserves the initiating session ID.
-    f.db.confirm_email_change(&rotated, &proof).await.unwrap();
+    f.db.confirm_email_change(&rotated, &proof, Uuid::now_v7())
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -328,8 +426,10 @@ async fn deletion_cannot_strand_a_tenant_and_erases_identity_but_not_audit() {
         "SELECT
         (SELECT disabled AND email IS NULL FROM users WHERE id=$1),
         (SELECT count(*) FROM memberships WHERE user_id=$1),
-        (SELECT revoked_at IS NOT NULL FROM invitations WHERE id=$2),
-        (SELECT count(*) FROM audit_events WHERE actor_id=$1 AND correlation_id=$3),
+        (SELECT revoked_at IS NOT NULL AND token_hash IS NULL FROM invitations WHERE id=$2),
+        (SELECT count(*) FROM audit_events WHERE actor_id=$1 AND correlation_id=$3
+            AND uuid_extract_version(id)=7 AND ((action='membership.removed' AND subject=$1)
+            OR (action='invitation.revoked' AND subject=$2))),
         (SELECT count(*) FROM identity_audit WHERE user_id=$1 AND action='identity.created'),
         (SELECT count(*) FROM identity_audit WHERE user_id=$1 AND action='identity.deleted')",
     )
@@ -352,7 +452,8 @@ async fn deletion_cannot_strand_a_tenant_and_erases_identity_but_not_audit() {
     let (replacement, fresh) = f.login(&old).await;
     assert_ne!(replacement.user_id, actor.user_id);
     assert_eq!(
-        f.db.confirm_email_change(&fresh, &pending_change).await,
+        f.db.confirm_email_change(&fresh, &pending_change, Uuid::now_v7())
+            .await,
         Err(Error::Invalid)
     );
 }
@@ -369,6 +470,13 @@ async fn deletion_relationships(f: &Fixture, actor: &Actor, email: &str) -> (Act
     let invitation = Uuid::now_v7();
     sqlx::query("INSERT INTO invitations(id,organization_id,email,is_admin,expires_at) VALUES($1,$2,$3,false,clock_timestamp()+interval '1 hour')")
         .bind(invitation).bind(invitation_org).bind(email).execute(&f.admin).await.unwrap();
+    assert_eq!(
+        f.db.prepare_invitation_delivery(invitation_org, invitation, &SystemSecrets.token())
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(email)
+    );
     sqlx::query("UPDATE users SET disabled=true WHERE id=$1")
         .bind(other.user_id.into_uuid())
         .execute(&f.admin)
@@ -403,26 +511,158 @@ async fn deletion_rechecks_memberships_created_while_waiting_for_identity() {
         .unwrap();
     let db = f.db.clone();
     let deletion = tokio::spawn(async move { db.delete_account(&session, Uuid::now_v7()).await });
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let waiting: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))",
-            )
-            .bind(blocker)
-            .fetch_one(&f.admin)
-            .await
-            .unwrap();
-            if waiting {
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("deletion reached the identity lock");
+    blocked_backend(&f.admin, blocker).await;
     creating.commit().await.unwrap();
     assert_eq!(deletion.await.unwrap(), Err(Error::Conflict));
     let intact: bool = sqlx::query_scalar("SELECT NOT u.disabled AND m.is_admin FROM users u JOIN memberships m ON u.id=m.user_id WHERE m.organization_id=$1 AND u.id=$2")
         .bind(org).bind(actor.user_id.into_uuid()).fetch_one(&f.admin).await.unwrap();
     assert!(intact);
+}
+
+async fn blocked_backend(pool: &PgPool, blocker: i32) -> i32 {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let waiting = sqlx::query_scalar::<_, i32>(
+                "SELECT pid FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))",
+            )
+            .bind(blocker)
+            .fetch_optional(pool)
+            .await
+            .unwrap();
+            if let Some(pid) = waiting {
+                return pid;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("transaction reached its lock wait")
+}
+
+#[derive(Clone, Copy)]
+enum Release {
+    Change,
+    Delete,
+}
+
+async fn release_while_another_tenant_is_issuing(release: Release) {
+    let f = Fixture::new().await;
+    let old = address();
+    let (recipient, session) = f.login(&old).await;
+    let (sender, _) = f.login(&address()).await;
+    let known_org = f.org(&sender).await;
+    let racing_org = f.org(&sender).await;
+    let existing = f
+        .invites()
+        .invite(&sender, known_org.into(), &old, false)
+        .await
+        .unwrap();
+    let proof = match release {
+        Release::Change => Some(f.proof(&session, &address()).await),
+        Release::Delete => None,
+    };
+
+    // Stop the issuer *after* it has reserved the recipient mailbox, but
+    // before any invitation is visible to discovery. No sleeps or timing race.
+    let mut gate = f.admin.begin().await.unwrap();
+    let blocker: i32 =
+        sqlx::query_scalar("SELECT pg_backend_pid() FROM users WHERE id=$1 FOR UPDATE")
+            .bind(sender.user_id.into_uuid())
+            .fetch_one(&mut *gate)
+            .await
+            .unwrap();
+    let invites = f.invites();
+    let mixed_case = old.to_ascii_uppercase();
+    let issuing = tokio::spawn(async move {
+        invites
+            .invite(&sender, racing_org.into(), &mixed_case, true)
+            .await
+    });
+    let issuer_pid = blocked_backend(&f.admin, blocker).await;
+
+    let db = f.db.clone();
+    let correlation = Uuid::now_v7();
+    let releasing = tokio::spawn(async move {
+        match proof {
+            Some(proof) => db.confirm_email_change(&session, &proof, correlation).await,
+            None => db.delete_account(&session, correlation).await,
+        }
+    });
+    blocked_backend(&f.admin, issuer_pid).await;
+    gate.commit().await.unwrap();
+    let issued = issuing.await.unwrap().unwrap();
+    releasing.await.unwrap().unwrap();
+
+    // The lock wait let the previously undiscoverable tenant publish first.
+    // Release must restart with that tenant in its lock set, not skip its offer.
+    f.assert_release_audit(
+        &recipient,
+        correlation,
+        &[(known_org, existing), (racing_org, issued)],
+    )
+    .await;
+    let (replacement, _) = f.login(&old).await;
+    assert_eq!(
+        f.invites()
+            .received_invitations(&replacement, None)
+            .await
+            .unwrap(),
+        []
+    );
+}
+
+#[tokio::test]
+async fn email_change_rechecks_grants_issued_by_an_undiscovered_organization() {
+    release_while_another_tenant_is_issuing(Release::Change).await;
+}
+
+#[tokio::test]
+async fn deletion_rechecks_grants_issued_by_an_undiscovered_organization() {
+    release_while_another_tenant_is_issuing(Release::Delete).await;
+}
+
+#[tokio::test]
+async fn self_invitation_waiting_on_email_change_cannot_use_the_retired_admin_session() {
+    let f = Fixture::new().await;
+    let old = address();
+    let (admin, session) = f.login(&old).await;
+    let org = f.org(&admin).await;
+    let proof = f.proof(&session, &address()).await;
+
+    let mut gate = f.admin.begin().await.unwrap();
+    let holder: i32 =
+        sqlx::query_scalar("SELECT pg_backend_pid() FROM users WHERE id=$1 FOR UPDATE")
+            .bind(admin.user_id.into_uuid())
+            .fetch_one(&mut *gate)
+            .await
+            .unwrap();
+    let db = f.db.clone();
+    let change = tokio::spawn(async move {
+        db.confirm_email_change(&session, &proof, Uuid::now_v7())
+            .await
+    });
+    // Change holds the mailbox but cannot retire the admin/session yet. The
+    // invite's nonlocking precheck still sees a live admin in its own tenant.
+    let change_pid = blocked_backend(&f.admin, holder).await;
+    let invites = f.invites();
+    let issuing = tokio::spawn(async move { invites.invite(&admin, org.into(), &old, true).await });
+    let issuer_pid = blocked_backend(&f.admin, change_pid).await;
+    let waiting_on_mailbox: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=$1 AND locktype='advisory' AND NOT granted)",
+    )
+    .bind(issuer_pid)
+    .fetch_one(&f.admin)
+    .await
+    .unwrap();
+    assert!(waiting_on_mailbox);
+    gate.commit().await.unwrap();
+    change.await.unwrap().unwrap();
+    assert_eq!(issuing.await.unwrap(), Err(Error::Unauthenticated));
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM invitations WHERE organization_id=$1")
+            .bind(org)
+            .fetch_one(&f.admin)
+            .await
+            .unwrap();
+    assert_eq!(count, 0);
 }

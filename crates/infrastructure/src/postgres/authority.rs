@@ -140,7 +140,7 @@ impl TenantWork {
         Ok(())
     }
 
-    async fn lock_user_rows(&mut self, users: &[UserId]) -> Result<(), Error> {
+    pub(super) async fn lock_user_rows(&mut self, users: &[UserId]) -> Result<(), Error> {
         let ids: Vec<Uuid> = users.iter().map(|user| user.into_uuid()).collect();
         // One row per identity, UUID order, final strength: no later lock upgrades.
         sqlx::query("SELECT id FROM users WHERE id=ANY($1) ORDER BY id FOR UPDATE")
@@ -239,7 +239,7 @@ impl TenantWork {
         .map_err(storage)?;
         super::authority::live_email(&mut self.tx, actor)
             .await?
-            .ok_or(Error::Forbidden)?;
+            .ok_or(Error::Unauthenticated)?;
         is_admin.ok_or(Error::Forbidden)
     }
 }

@@ -8,13 +8,13 @@ use application::{
     authentication::SecurityLimiter,
     authority::{OrganizationLockedAuthority, PrecheckedAuthority, UsersLockedAdminAuthority},
     invitations::{
-        AuthorizedInvitationTransaction, InvitationRepository, InvitationTransaction,
+        AuthorizedInvitationIssue, AuthorizedInvitationTransaction, InvitationTransaction,
         InvitationUnitOfWork, Invitations, ReceivedInvitation, UsersLockedInvitationAcceptance,
     },
     transaction::TenantTransaction,
 };
 use async_trait::async_trait;
-use domain::{Error, InvitationId, OrganizationId, ProjectId, UserId};
+use domain::{EmailAddress, Error, InvitationId, OrganizationId, ProjectId, UserId};
 use jiff::{SignedDuration, Timestamp};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -57,6 +57,7 @@ struct State {
 struct Memory(Arc<Mutex<State>>);
 
 struct EntryWork {
+    organization: OrganizationId,
     memory: Memory,
     state: State,
 }
@@ -78,7 +79,6 @@ struct UsersLockedAdminWork {
 }
 
 struct AuthorizedAdminWork {
-    organization: OrganizationId,
     memory: Memory,
     state: State,
 }
@@ -99,7 +99,7 @@ struct UsersLockedAcceptWork {
     users: Vec<UserId>,
 }
 
-struct AcceptedWork {
+struct PendingAudit {
     memory: Memory,
     state: State,
 }
@@ -108,9 +108,10 @@ struct AcceptedWork {
 impl InvitationUnitOfWork for Memory {
     async fn begin_invitations(
         &self,
-        _: OrganizationId,
+        organization: OrganizationId,
     ) -> Result<Box<dyn InvitationTransaction>, Error> {
         Ok(Box::new(EntryWork {
+            organization,
             memory: self.clone(),
             state: self.0.lock().unwrap().clone(),
         }))
@@ -167,7 +168,7 @@ impl InvitationUnitOfWork for Memory {
             .ok_or(Error::NotFound)?;
         row.status = RecordStatus::Declined;
         row.token = None;
-        Ok(Box::new(AcceptedWork {
+        Ok(Box::new(PendingAudit {
             memory: self.clone(),
             state,
         }))
@@ -176,6 +177,24 @@ impl InvitationUnitOfWork for Memory {
 
 #[async_trait]
 impl InvitationTransaction for EntryWork {
+    async fn authorize_issuance<'a>(
+        mut self: Box<Self>,
+        actor: &Actor,
+        recipient: &'a EmailAddress,
+    ) -> Result<Box<dyn AuthorizedInvitationIssue + 'a>, Error> {
+        if !self.state.admins.contains(&actor.user_id) {
+            return Err(Error::Forbidden);
+        }
+        self.state.locks_acquired += 3;
+        if let Some(error) = self.state.admit_error {
+            return Err(error);
+        }
+        Ok(Box::new(LockedIssue {
+            work: self,
+            recipient,
+        }))
+    }
+
     async fn precheck_admin(
         self: Box<Self>,
         actor: &Actor,
@@ -268,59 +287,59 @@ impl UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction> for UsersLoc
     async fn authorize_admin(
         self: Box<Self>,
         actor: &Actor,
-        organization: OrganizationId,
+        _: OrganizationId,
     ) -> Result<Box<dyn AuthorizedInvitationTransaction>, Error> {
         assert!(self.users.contains(&actor.user_id));
         if !self.state.admins.contains(&actor.user_id) {
             return Err(Error::Forbidden);
         }
         Ok(Box::new(AuthorizedAdminWork {
-            organization,
             memory: self.memory,
             state: self.state,
         }))
     }
 }
 
-#[async_trait]
-impl InvitationRepository for AuthorizedAdminWork {
-    async fn admit_invitation(&mut self, _: &str) -> Result<(), Error> {
-        if let Some(error) = self.state.admit_error {
-            return Err(error);
-        }
-        Ok(())
-    }
+struct LockedIssue<'a> {
+    work: Box<EntryWork>,
+    recipient: &'a EmailAddress,
+}
 
-    async fn insert_invitation(
-        &mut self,
+#[async_trait]
+impl AuthorizedInvitationIssue for LockedIssue<'_> {
+    async fn publish(
+        self: Box<Self>,
         id: InvitationId,
-        email: &str,
         is_admin: bool,
         expires_at: Timestamp,
-    ) -> Result<(), Error> {
-        self.state.invitations.insert(
+        correlation_id: Uuid,
+    ) -> Result<Box<dyn TenantTransaction>, Error> {
+        let LockedIssue {
+            mut work,
+            recipient,
+        } = *self;
+        let organization_id = work.organization;
+        work.state.invitations.insert(
             id,
             Record {
-                organization_id: self.organization,
+                organization_id,
                 expires_at,
-                email: email.into(),
+                email: recipient.as_str().into(),
                 is_admin,
                 token: None,
                 status: RecordStatus::Pending,
             },
         );
-        Ok(())
+        work.state.enqueued.push((id, correlation_id));
+        Ok(Box::new(PendingAudit {
+            state: work.state,
+            memory: work.memory,
+        }))
     }
+}
 
-    async fn enqueue_invitation(
-        &mut self,
-        id: InvitationId,
-        correlation_id: Uuid,
-    ) -> Result<(), Error> {
-        self.state.enqueued.push((id, correlation_id));
-        Ok(())
-    }
-
+#[async_trait]
+impl AuthorizedInvitationTransaction for AuthorizedAdminWork {
     async fn revoke_invitation(&mut self, id: InvitationId) -> Result<(), Error> {
         let record = self.state.invitations.get_mut(&id).ok_or(Error::NotFound)?;
         if record.status != RecordStatus::Pending {
@@ -404,7 +423,7 @@ impl UsersLockedInvitationAcceptance for UsersLockedAcceptWork {
             .members
             .entry(actor.user_id)
             .or_insert(record.is_admin);
-        Ok(Box::new(AcceptedWork {
+        Ok(Box::new(PendingAudit {
             memory: self.memory,
             state: self.state,
         }))
@@ -412,7 +431,7 @@ impl UsersLockedInvitationAcceptance for UsersLockedAcceptWork {
 }
 
 #[async_trait]
-impl TenantTransaction for AcceptedWork {
+impl TenantTransaction for PendingAudit {
     async fn audit(&mut self, _: &Actor, action: &str, subject: Uuid) -> Result<(), Error> {
         self.state.events.push((action.into(), subject));
         Ok(())
@@ -625,7 +644,7 @@ async fn invitation_rate_limits_run_after_authorization_and_publish_nothing_on_r
         assert_eq!(state.events, []);
     }
 
-    // Repository durable budget rejection also aborts cleanly without side effects.
+    // An exhausted organization never charges the supplemental recipient bucket.
     *limiter.result.lock().unwrap() = Ok(());
     memory.0.lock().unwrap().admit_error = Some(Error::RateLimited);
     assert_eq!(
@@ -634,6 +653,7 @@ async fn invitation_rate_limits_run_after_authorization_and_publish_nothing_on_r
             .await,
         Err(Error::RateLimited)
     );
+    assert_eq!(limiter.keys.lock().unwrap().len(), 1);
     let state = memory.0.lock().unwrap();
     assert!(state.invitations.is_empty());
     assert_eq!(state.enqueued, []);

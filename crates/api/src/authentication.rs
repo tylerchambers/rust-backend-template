@@ -82,7 +82,7 @@ pub(crate) async fn get_me(
     request_body=RequestEmailChangeRequest,
     params(
         ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
     ),
     responses(
         (status=202,description="Confirmation code sent to proposed address"),
@@ -110,7 +110,7 @@ pub(crate) async fn request_email_change(
     request_body=ConfirmEmailChangeRequest,
     params(
         ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
     ),
     responses(
         (status=204,description="Sign-in address changed and all sessions revoked"),
@@ -128,7 +128,7 @@ pub(crate) async fn confirm_email_change(
     let session = cookie(&headers, "__Host-session").ok_or(Error::Unauthenticated)?;
     state
         .auth
-        .confirm_email_change(&session, &input.token)
+        .confirm_email_change(&session, &input.token, request_id(&headers)?)
         .await?;
     Ok(signed_out())
 }
@@ -137,7 +137,7 @@ pub(crate) async fn confirm_email_change(
     delete, path="/v1/me", security(("session"=[])),
     params(
         ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current csrf cookie value; required with matching csrf cookie"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
     ),
     responses(
         (status=204,description="Account deleted and all sessions revoked"),

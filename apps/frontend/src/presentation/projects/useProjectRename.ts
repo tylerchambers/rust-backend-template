@@ -82,7 +82,8 @@ export function useProjectRename(
 		project.id,
 		project.organizationId,
 	]);
-	const canSave = !hasConflict && parsed.success && name !== base.name;
+	const conflict = conflictState();
+	const canSave = !conflict && parsed.success && name !== base.name;
 
 	function setName(next: string): void {
 		setDraftName(next);
@@ -114,6 +115,7 @@ export function useProjectRename(
 	}
 
 	function conflictState(): Conflict | null {
+		if (project.archived) return { kind: "archived" };
 		if (!hasConflict) return null;
 		if (latest.isFetching) return { kind: "pending", fetching: true };
 		if (latest.isError) {
@@ -147,8 +149,8 @@ export function useProjectRename(
 		canSave,
 		isSaving: rename.isPending,
 		saveError:
-			!hasConflict && rename.isError ? workspaceError(rename.error) : null,
-		conflict: conflictState(),
+			!conflict && rename.isError ? workspaceError(rename.error) : null,
+		conflict,
 		save: () => {
 			if (canSave && !rename.isPending) {
 				rename.mutate(parsed.data, {

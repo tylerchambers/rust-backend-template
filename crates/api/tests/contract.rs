@@ -212,6 +212,24 @@ fn semantically_distinct_commands_have_resource_owned_schemas() {
 }
 
 #[test]
+fn project_deletion_requires_the_reviewed_version_in_the_query_without_a_body() {
+    let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
+    let delete =
+        &contract["paths"]["/v1/organizations/{organization}/projects/{project}"]["delete"];
+    assert!(delete.get("requestBody").is_none());
+    let version = delete["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "version")
+        .unwrap();
+    assert_eq!(version["in"], "query");
+    assert_eq!(version["required"], true);
+    assert_eq!(version["schema"]["type"], "integer");
+    assert_eq!(version["schema"]["format"], "int64");
+}
+
+#[test]
 fn every_operation_describes_errors_and_html_pages_describe_text() {
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
     for (path, item) in contract["paths"].as_object().unwrap() {

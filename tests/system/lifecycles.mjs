@@ -20,7 +20,7 @@ async function signIn(page, email) {
 
 async function post(page, path, data, status) {
 	const csrf = (await page.context().cookies()).find(
-		(cookie) => cookie.name === "csrf",
+		(cookie) => cookie.name === "__Host-csrf",
 	);
 	assert.ok(csrf);
 	const response = await page.request.post(path, {
@@ -107,15 +107,63 @@ try {
 		await member.getByRole("button", { name: "Delete project" }).count(),
 		0,
 	);
-	await confirm(member, "Archive project");
-	await member.getByRole("button", { name: "Restore project" }).waitFor();
-	assert.equal(
-		await member.getByRole("button", { name: "Rename project" }).count(),
-		0,
-	);
-	await confirm(member, "Restore project");
-	await member.getByRole("button", { name: "Rename project" }).waitFor();
+	const detail = `${projects}/${project}`;
 	await admin.goto(`/#/organizations/${org}/projects/${project}`);
+	let renameRequests = 0;
+	admin.on("request", (request) => {
+		const path = new URL(request.url()).pathname;
+		if (request.method() === "PATCH" && path === detail) renameRequests++;
+	});
+	for (const conflictOn of ["refetch", "submit"]) {
+		const requestsBefore = renameRequests;
+		await admin.getByRole("button", { name: "Rename project" }).click();
+		const draft = admin.getByLabel("New project name");
+		await draft.fill("Unpublished name");
+		await confirm(member, "Archive project");
+		await member.getByRole("button", { name: "Restore project" }).waitFor();
+		assert.equal(
+			await member.getByRole("button", { name: "Rename project" }).count(),
+			0,
+		);
+
+		const save = admin.getByRole("button", { name: "Save name" });
+		if (conflictOn === "refetch") {
+			await admin.evaluate(() => window.dispatchEvent(new Event("focus")));
+		} else {
+			const rejected = admin.waitForResponse(
+				(response) =>
+					response.request().method() === "PATCH" &&
+					new URL(response.url()).pathname === detail,
+			);
+			await save.click();
+			assert.equal((await rejected).status(), 409);
+		}
+		await admin
+			.getByRole("alert")
+			.getByText(/This project was archived/)
+			.waitFor();
+		assert.equal(await draft.inputValue(), "Unpublished name");
+		assert.equal(await save.isDisabled(), true);
+		assert.equal(
+			await admin
+				.getByRole("button", { name: "Continue with this version" })
+				.count(),
+			0,
+		);
+		await admin.getByRole("button", { name: "Cancel", exact: true }).click();
+		await admin
+			.getByRole("heading", { name: "Index Needle", exact: true })
+			.waitFor();
+		await admin.getByRole("button", { name: "Restore project" }).waitFor();
+		assert.equal(
+			renameRequests - requestsBefore,
+			conflictOn === "submit" ? 1 : 0,
+		);
+
+		await confirm(member, "Restore project");
+		await member.getByRole("button", { name: "Rename project" }).waitFor();
+		await admin.reload();
+	}
 	await confirm(admin, "Delete project");
 	await admin.waitForURL(`${origin}/#/organizations/${org}`);
 	assert.equal(

@@ -227,19 +227,24 @@ async fn assert_authorized(
     }
 }
 
-async fn assert_forbidden(service: &Administration, actor: &Actor, org: OrganizationId) {
-    assert!(matches!(
-        service.invitations(actor, org, None).await,
-        Err(Error::Forbidden)
-    ));
-    assert!(matches!(
-        service.audit_events(actor, org, None).await,
-        Err(Error::Forbidden)
-    ));
-    assert!(matches!(
-        service.member_directory(actor, org, None).await,
-        Err(Error::Forbidden)
-    ));
+async fn assert_denied(
+    service: &Administration,
+    actor: &Actor,
+    org: OrganizationId,
+    expected: Error,
+) {
+    assert_eq!(
+        service.invitations(actor, org, None).await.err(),
+        Some(expected)
+    );
+    assert_eq!(
+        service.audit_events(actor, org, None).await.err(),
+        Some(expected)
+    );
+    assert_eq!(
+        service.member_directory(actor, org, None).await.err(),
+        Some(expected)
+    );
 }
 
 #[tokio::test]
@@ -269,10 +274,10 @@ async fn admin_reads_enforce_tenant_authority_and_page_without_mutating_history(
     let before = snapshot(&setup, local.org).await;
     assert_authorized(&service, &admin, &local, &other).await;
     for actor in [&member, &nonmember] {
-        assert_forbidden(&service, actor, local.org).await;
+        assert_denied(&service, actor, local.org, Error::Forbidden).await;
     }
-    assert_forbidden(&service, &admin, other.org).await;
-    assert_forbidden(&service, &admin, Uuid::now_v7().into()).await;
+    assert_denied(&service, &admin, other.org, Error::Forbidden).await;
+    assert_denied(&service, &admin, Uuid::now_v7().into(), Error::Forbidden).await;
 
     // The actor still has the admin membership, but no longer has a live session.
     sqlx::query("UPDATE sessions SET revoked_at=now() WHERE id=$1")
@@ -280,6 +285,6 @@ async fn admin_reads_enforce_tenant_authority_and_page_without_mutating_history(
         .execute(&setup)
         .await
         .unwrap();
-    assert_forbidden(&service, &admin, local.org).await;
+    assert_denied(&service, &admin, local.org, Error::Unauthenticated).await;
     assert_eq!(snapshot(&setup, local.org).await, before);
 }

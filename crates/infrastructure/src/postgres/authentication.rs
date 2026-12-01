@@ -42,10 +42,10 @@ pub(super) async fn charge_budget<'e>(
 }
 
 pub(super) async fn admit_budget(pool: &sqlx::PgPool, key: &str, limit: i32) -> Result<(), Error> {
-    if !charge_budget(pool, key, limit).await? {
-        Err(Error::RateLimited)
-    } else {
+    if charge_budget(pool, key, limit).await? {
         Ok(())
+    } else {
+        Err(Error::RateLimited)
     }
 }
 
@@ -164,6 +164,13 @@ impl IdentityRepository for Database {
     async fn current_account(&self, token: &str) -> Result<CurrentAccount, Error> {
         self.session_current_account(token).await
     }
+    async fn email_change_requester(
+        &self,
+        session: &str,
+        email: &str,
+    ) -> Result<domain::UserId, Error> {
+        self.check_email_change_request(session, email).await
+    }
     async fn issue_email_change(
         &self,
         session: &str,
@@ -172,8 +179,13 @@ impl IdentityRepository for Database {
     ) -> Result<(), Error> {
         self.store_email_change(session, email, proof).await
     }
-    async fn confirm_email_change(&self, session: &str, proof: &str) -> Result<(), Error> {
-        self.apply_email_change(session, proof).await
+    async fn confirm_email_change(
+        &self,
+        session: &str,
+        proof: &str,
+        correlation: Uuid,
+    ) -> Result<(), Error> {
+        self.apply_email_change(session, proof, correlation).await
     }
     async fn delete_account(&self, session: &str, correlation_id: Uuid) -> Result<(), Error> {
         self.erase_account(session, correlation_id).await

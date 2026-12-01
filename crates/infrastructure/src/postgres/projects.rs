@@ -105,7 +105,7 @@ impl application::projects::ProjectTransaction for TenantWork {
     async fn commit_change(mut self: Box<Self>, actor: &application::Actor) -> Result<(), Error> {
         super::authority::live_email(&mut self.tx, actor)
             .await?
-            .ok_or(Error::Forbidden)?;
+            .ok_or(Error::Unauthenticated)?;
         application::transaction::TenantTransaction::commit(self).await
     }
 }
@@ -209,27 +209,20 @@ impl ProjectRepository for TenantWork {
             Err(Error::Conflict)
         }
     }
-    async fn first_page_matches(&mut self, rows: &[Project]) -> Result<bool, Error> {
-        let current: Vec<(Uuid, i64)> = sqlx::query_as(
-            "SELECT id,version FROM projects WHERE organization_id=$1 ORDER BY id LIMIT 50",
-        )
-        .bind(self.organization)
-        .fetch_all(&mut *self.tx)
-        .await
-        .map_err(storage)?;
-        Ok(current
-            .into_iter()
-            .eq(rows.iter().map(|p| (p.id.into_uuid(), p.version))))
-    }
     async fn search_projects(
         &mut self,
         prefix: &str,
         after: Option<ProjectId>,
     ) -> Result<Vec<Project>, Error> {
         Ok(sqlx::query_as::<_, ProjectRow>(
-            r#"SELECT project_id AS id, organization_id, name, version, archived
-            FROM project_index WHERE organization_id=$1 AND (lower(name) COLLATE "C") ^@ lower($2)
-            AND ($3::uuid IS NULL OR project_id>$3) ORDER BY project_id LIMIT 50"#,
+            // The exclusive bound is the prefix followed by 120 maximum Unicode
+            // scalars. A name has at most 120 input scalars and lower() never
+            // produces U+10FFFF from another scalar. Even a run of U+10FFFF in
+            // a matching suffix therefore sorts below the bound.
+            r"SELECT project_id AS id, organization_id, name, version, archived
+            FROM project_index WHERE organization_id=$1 AND search_name >= lower($2)
+            AND search_name < lower($2) || repeat(chr(1114111), 120)
+            AND ($3::uuid IS NULL OR project_id>$3) ORDER BY project_id LIMIT 50",
         )
         .bind(self.organization)
         .bind(prefix)

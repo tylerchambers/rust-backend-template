@@ -23,7 +23,6 @@ pub trait ProjectRepository: Send {
     async fn load_project(&mut self, id: ProjectId) -> Result<Project, Error>;
     async fn save_project(&mut self, project: &Project, expected: i64) -> Result<(), Error>;
     async fn delete_project(&mut self, id: ProjectId, expected: i64) -> Result<(), Error>;
-    async fn first_page_matches(&mut self, rows: &[Project]) -> Result<bool, Error>;
     async fn search_projects(
         &mut self,
         prefix: &str,
@@ -244,9 +243,6 @@ impl Projects {
             && let Some(cache) = &self.cache
             && let Ok(Some(rows)) = cache.get(org).await
             && rows.iter().all(|p| p.organization_id == org)
-            // Invalidation may fail or race a late cache fill. Compare the ordered
-            // live IDs/versions, not just tenant IDs, before serving cached bodies.
-            && tx.first_page_matches(&rows).await?
         {
             tx.commit().await?;
             return Ok(rows);

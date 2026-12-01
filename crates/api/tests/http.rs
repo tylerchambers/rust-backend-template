@@ -835,19 +835,48 @@ async fn mutating_endpoints_enforce_source_and_invitation_rate_limits() {
     }
     let limited_write = app.clone().oneshot(unauthenticated_write()).await.unwrap();
     assert_eq!(limited_write.status(), 429);
-    // Auth source bucket stays independent of the write source bucket.
-    let auth_request = Request::builder()
-        .method("POST")
-        .uri("/v1/auth/confirm")
-        .header("origin", "http://localhost:58039")
-        .header("cookie", format!("__Host-csrf={csrf}"))
-        .header("x-csrf-token", &csrf)
-        .header("content-type", "application/json")
-        .body(Body::from(
-            serde_json::json!({"token": "d".repeat(64)}).to_string(),
-        ))
-        .unwrap();
-    assert_eq!(app.oneshot(auth_request).await.unwrap().status(), 401);
+    assert_lifecycle_admission_buckets(&app, &csrf).await;
+}
+
+async fn assert_lifecycle_admission_buckets(app: &axum::Router, csrf: &str) {
+    // A full write-source bucket does not block sign-in or either email-proof route.
+    for (method, path, body, expected) in [
+        ("POST", "/v1/auth/confirm", r#"{"token":"invalid"}"#, 401),
+        (
+            "POST",
+            "/v1/me/email/request",
+            r#"{"email":"test@example.test"}"#,
+            401,
+        ),
+        (
+            "POST",
+            "/v1/me/email/confirm",
+            r#"{"token":"invalid"}"#,
+            401,
+        ),
+        ("DELETE", "/v1/me", "", 429),
+        (
+            "POST",
+            "/v1/organizations/00000000-0000-0000-0000-000000000001/leave",
+            "",
+            429,
+        ),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("origin", "http://localhost:58039")
+            .header("cookie", format!("__Host-csrf={csrf}"))
+            .header("x-csrf-token", csrf)
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(request).await.unwrap().status(),
+            expected,
+            "{path}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -872,7 +901,10 @@ async fn verified_email_change_and_account_deletion_clear_the_session_cookie() {
             .method(method)
             .uri(path)
             .header("origin", "http://localhost:58039")
-            .header("cookie", format!("__Host-csrf={csrf}; __Host-session={session}"))
+            .header(
+                "cookie",
+                format!("__Host-csrf={csrf}; __Host-session={session}"),
+            )
             .header("x-csrf-token", &csrf)
             .header("content-type", "application/json")
             .body(body)

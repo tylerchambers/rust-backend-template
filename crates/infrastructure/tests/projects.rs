@@ -42,11 +42,7 @@ async fn sign_in(db: &Database) -> Actor {
 
 #[tokio::test]
 async fn project_policy_concurrency_and_organization_atomicity() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool.clone()).unwrap());
+    let (pool, db) = project_database().await;
     let actor = sign_in(&db).await;
     let ids = Arc::new(FixedIds {
         organization: Uuid::now_v7().into(),
@@ -136,7 +132,7 @@ async fn project_policy_concurrency_and_organization_atomicity() {
     ));
 }
 
-async fn project_workspace() -> (sqlx::PgPool, Arc<Database>, Projects, Actor, OrganizationId) {
+async fn project_database() -> (sqlx::PgPool, Arc<Database>) {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
@@ -144,7 +140,11 @@ async fn project_workspace() -> (sqlx::PgPool, Arc<Database>, Projects, Actor, O
     let runtime = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
         .await
         .unwrap();
-    let db = Arc::new(Database::new(runtime).unwrap());
+    (pool, Arc::new(Database::new(runtime).unwrap()))
+}
+
+async fn project_workspace() -> (sqlx::PgPool, Arc<Database>, Projects, Actor, OrganizationId) {
+    let (pool, db) = project_database().await;
     let actor = sign_in(&db).await;
     let org = Organizations::new(db.clone(), Arc::new(SystemIds))
         .create(&actor, "Lifecycle".into())
@@ -170,7 +170,7 @@ impl ProjectCache for StalePage {
 }
 
 #[tokio::test]
-async fn deleting_requires_current_admin_and_version_and_never_exposes_a_stale_page() {
+async fn deleting_requires_current_admin_and_version_even_if_the_page_cache_is_stale() {
     let (pool, db, projects, admin, org) = project_workspace().await;
     let member = sign_in(&db).await;
     sqlx::query("INSERT INTO memberships(organization_id,user_id,is_admin) VALUES($1,$2,false)")
@@ -190,8 +190,9 @@ async fn deleting_requires_current_admin_and_version_and_never_exposes_a_stale_p
         .await
         .unwrap();
     let listed = projects.list(&member, org, None).await.unwrap();
-    assert!(listed[0].archived);
-    assert_eq!(listed[0].version, 2);
+    assert!(!listed[0].archived);
+    assert_eq!(listed[0].version, 1);
+    assert!(projects.get(&member, org, id).await.unwrap().archived);
     assert!(matches!(
         projects.delete(&member, org, id, 2).await,
         Err(Error::Forbidden)
@@ -217,6 +218,14 @@ async fn deleting_requires_current_admin_and_version_and_never_exposes_a_stale_p
         .create(&admin, "Other".into())
         .await
         .unwrap();
+    // The cache always returns the first organization's page, even for other keys.
+    assert!(
+        projects
+            .list(&admin, other_org, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(matches!(
         projects.delete(&admin, other_org, id, 2).await,
         Err(Error::NotFound)
@@ -230,7 +239,17 @@ async fn deleting_requires_current_admin_and_version_and_never_exposes_a_stale_p
         .await
         .unwrap();
     projects.delete(&admin, org, id, 3).await.unwrap();
-    assert!(projects.list(&admin, org, None).await.unwrap().is_empty());
+    assert_eq!(projects.list(&admin, org, None).await.unwrap()[0].id, id);
+    sqlx::query("DELETE FROM memberships WHERE organization_id=$1 AND user_id=$2")
+        .bind(org.into_uuid())
+        .bind(member.user_id.into_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        projects.list(&member, org, None).await,
+        Err(Error::Forbidden)
+    ));
     assert!(matches!(
         projects.get(&admin, org, id).await,
         Err(Error::NotFound)
@@ -288,10 +307,12 @@ async fn search_pages_literal_indexed_names_and_returns_only_the_authorized_tena
         .create(&stranger, "Hidden".into())
         .await
         .unwrap();
-    for (tenant, count) in [(org, 52), (other, 1)] {
+    for (tenant, count) in [(org, 55), (other, 1)] {
         sqlx::query(
-            "WITH added AS (INSERT INTO projects(id,organization_id,name)
-                SELECT gen_random_uuid(),$1,CASE WHEN n=52 THEN 'BuildXY' ELSE 'Build%_' || n END
+            r"WITH added AS (INSERT INTO projects(id,organization_id,name)
+                SELECT gen_random_uuid(),$1,CASE n WHEN 52 THEN 'BuildXY'
+                    WHEN 53 THEN 'X猫\%_!' WHEN 54 THEN 'X猫\%_?'
+                    WHEN 55 THEN repeat(chr(1114111),120) ELSE 'Build%_' || n END
                 FROM generate_series(1,$2::int) n RETURNING *)
              INSERT INTO project_index(organization_id,project_id,name,version,archived)
                 SELECT organization_id,id,name,version,archived FROM added",
@@ -301,6 +322,12 @@ async fn search_pages_literal_indexed_names_and_returns_only_the_authorized_tena
         .execute(&pool)
         .await
         .unwrap();
+    }
+    let maximum = char::MAX.to_string().repeat(120);
+    for (prefix, expected) in [(r"x猫\%_!", r"X猫\%_!"), ("\u{10ffff}", maximum.as_str())] {
+        let matches = projects.search(&actor, org, prefix, None).await.unwrap();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].name, expected);
     }
     let first = projects.search(&actor, org, "build%_", None).await.unwrap();
     assert_eq!(first.len(), 50);
@@ -396,7 +423,7 @@ async fn session_expiring_while_delete_waits_cannot_publish_the_deletion_or_audi
         .unwrap();
         barrier.commit().await.unwrap();
     });
-    assert_eq!(result, Err(Error::Forbidden));
+    assert_eq!(result, Err(Error::Unauthenticated));
     let outcome: (bool, bool) = sqlx::query_as(
         "SELECT EXISTS(SELECT FROM projects WHERE id=$1),
             EXISTS(SELECT FROM audit_events WHERE subject=$1 AND action='project.deleted')",

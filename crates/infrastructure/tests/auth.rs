@@ -5,7 +5,7 @@
 )]
 
 use application::Authentication;
-use application::authentication::LoginMailer;
+use application::authentication::{LoginMailer, SecurityLimiter};
 use async_trait::async_trait;
 use domain::Error;
 use infrastructure::postgres::Database;
@@ -140,11 +140,78 @@ async fn email_change_code_goes_only_to_the_normalized_new_address() {
         auth.current_account(&session.token).await.unwrap().email,
         old
     );
-    auth.confirm_email_change(&session.token, code)
+    auth.confirm_email_change(&session.token, code, Uuid::now_v7())
         .await
         .unwrap();
     assert!(matches!(
         auth.authenticate(&session.token).await,
         Err(Error::Unauthenticated)
     ));
+}
+
+#[tokio::test]
+async fn only_authorized_email_changes_charge_redis_and_never_debit_the_login_key() {
+    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
+    let mail = Arc::new(Capture::default());
+    let auth = Authentication::new(
+        Arc::new(Database::new(pool.clone()).unwrap()),
+        mail.clone(),
+        Arc::new(SystemSecrets),
+    );
+    let owner = format!("{}@example.test", Uuid::now_v7());
+    let target = format!("{}@example.test", Uuid::now_v7());
+    auth.request(&owner).await.unwrap();
+    let proof = mail.0.lock().unwrap()[0].clone();
+    let fresh = auth.confirm(&proof).await.unwrap();
+    auth.request(&owner).await.unwrap();
+    let proof = mail.0.lock().unwrap()[1].clone();
+    let stale = auth.confirm(&proof).await.unwrap();
+    sqlx::query(
+        "UPDATE sessions SET created_at=clock_timestamp()-interval '11 minutes' WHERE id=$1",
+    )
+    .bind(stale.id.into_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let limiter = Arc::new(
+        infrastructure::redis::RedisAdapters::connect(
+            &std::env::var("TEST_REDIS_URL").unwrap(),
+            "integration",
+        )
+        .await
+        .unwrap(),
+    );
+    let caller_key = format!("change-email:{}", fresh.user_id);
+    // Leave exactly one admission in each independent bucket.
+    for _ in 0..4 {
+        limiter.admit(&target).await.unwrap();
+        limiter.admit(&caller_key).await.unwrap();
+    }
+    let auth = auth.with_limiter(limiter);
+    for (session, email, error) in [
+        ("no-session", target.as_str(), Error::Unauthenticated),
+        (
+            stale.token.as_str(),
+            target.as_str(),
+            Error::RecentSignInRequired,
+        ),
+        (fresh.token.as_str(), owner.as_str(), Error::Invalid),
+    ] {
+        assert_eq!(auth.request_email_change(session, email).await, Err(error));
+    }
+    auth.request_email_change(&fresh.token, &target)
+        .await
+        .unwrap();
+    auth.request(&target).await.unwrap();
+    assert_eq!(
+        auth.request_email_change(&fresh.token, &target).await,
+        Err(Error::RateLimited)
+    );
+    let sent = mail.0.lock().unwrap();
+    assert_eq!(sent.len(), 4);
+    assert!(sent[2].starts_with(&format!("{target}:")));
 }

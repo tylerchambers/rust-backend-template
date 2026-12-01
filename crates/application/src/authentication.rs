@@ -50,13 +50,20 @@ pub trait IdentityRepository: Send + Sync {
     async fn consume_login(&self, token: &str, session: &str) -> Result<Actor, Error>;
     async fn authenticate(&self, token: &str) -> Result<Actor, Error>;
     async fn current_account(&self, token: &str) -> Result<CurrentAccount, Error>;
+    /// Validate session freshness and a different target before debiting the caller's Redis budget.
+    async fn email_change_requester(&self, session: &str, email: &str) -> Result<UserId, Error>;
     async fn issue_email_change(
         &self,
         session: &str,
         email: &str,
         proof: &str,
     ) -> Result<(), Error>;
-    async fn confirm_email_change(&self, session: &str, proof: &str) -> Result<(), Error>;
+    async fn confirm_email_change(
+        &self,
+        session: &str,
+        proof: &str,
+        correlation: uuid::Uuid,
+    ) -> Result<(), Error>;
     async fn delete_account(&self, session: &str, correlation_id: uuid::Uuid) -> Result<(), Error>;
     async fn revoke(&self, token: &str) -> Result<(), Error>;
     async fn list_sessions(
@@ -158,7 +165,11 @@ impl Authentication {
     pub async fn request_email_change(&self, session: &str, email: &str) -> Result<(), Error> {
         let email = domain::EmailAddress::parse(email)?;
         if let Some(limiter) = &self.limiter {
-            limiter.admit(email.as_str()).await?;
+            let user = self
+                .identities
+                .email_change_requester(session, email.as_str())
+                .await?;
+            limiter.admit(&format!("change-email:{user}")).await?;
         }
         let proof = self.secrets.token();
         self.identities
@@ -171,8 +182,15 @@ impl Authentication {
     ///
     /// # Errors
     /// Rejects invalid sessions, invalid or expired codes, and address collisions.
-    pub async fn confirm_email_change(&self, session: &str, proof: &str) -> Result<(), Error> {
-        self.identities.confirm_email_change(session, proof).await
+    pub async fn confirm_email_change(
+        &self,
+        session: &str,
+        proof: &str,
+        correlation: uuid::Uuid,
+    ) -> Result<(), Error> {
+        self.identities
+            .confirm_email_change(session, proof, correlation)
+            .await
     }
 
     /// Erase the account's identity and access without orphaning an organization.

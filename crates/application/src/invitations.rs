@@ -5,7 +5,7 @@ use crate::{
     transaction::TenantTransaction,
 };
 use async_trait::async_trait;
-use domain::{Error, InvitationId, OrganizationId};
+use domain::{EmailAddress, Error, InvitationId, OrganizationId};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -20,24 +20,17 @@ pub trait InvitationMailer: Send + Sync {
     ) -> Result<(), Error>;
 }
 
-/// Transaction-scoped admin invitation persistence after authority verification.
+/// Issuance authority bound to the locked, normalized recipient. Publication
+/// enforces the recipient budget and enqueues delivery in the same transaction.
 #[async_trait]
-pub trait InvitationRepository: Send {
-    /// Enforce durable organization and recipient invitation budgets before publishing.
-    async fn admit_invitation(&mut self, email: &str) -> Result<(), Error>;
-    async fn insert_invitation(
-        &mut self,
+pub trait AuthorizedInvitationIssue: Send {
+    async fn publish(
+        self: Box<Self>,
         id: InvitationId,
-        email: &str,
         is_admin: bool,
         expires_at: jiff::Timestamp,
-    ) -> Result<(), Error>;
-    async fn enqueue_invitation(
-        &mut self,
-        id: InvitationId,
         correlation_id: Uuid,
-    ) -> Result<(), Error>;
-    async fn revoke_invitation(&mut self, id: InvitationId) -> Result<(), Error>;
+    ) -> Result<Box<dyn TenantTransaction>, Error>;
 }
 
 /// Locked invitation acceptance handle after non-locking pre-check,
@@ -66,6 +59,13 @@ pub trait UsersLockedInvitationAcceptance: Send {
 /// ```
 #[async_trait]
 pub trait InvitationTransaction: Send {
+    /// Precheck the admin, lock organization -> recipient mailbox -> actor, then
+    /// recheck authority and admit the organization budget before recipient limits.
+    async fn authorize_issuance<'a>(
+        self: Box<Self>,
+        actor: &Actor,
+        recipient: &'a EmailAddress,
+    ) -> Result<Box<dyn AuthorizedInvitationIssue + 'a>, Error>;
     /// Non-locking admin pre-check before acquiring organization or identity locks.
     async fn precheck_admin(
         self: Box<Self>,
@@ -88,8 +88,8 @@ pub trait InvitationTransaction: Send {
     ) -> Result<Box<dyn PrecheckedAuthority<dyn UsersLockedInvitationAcceptance>>, Error>;
 }
 
-/// Authorized invitation mutation handle after locks and post-wait admin verification.
-/// Cannot perform arbitrary member-role changes, accept invitations, or relock identities.
+/// Revocation authority after locks and post-wait admin verification. This
+/// handle cannot issue a grant: it does not hold the recipient mailbox lock.
 ///
 /// ```compile_fail,E0599
 /// use application::invitations::AuthorizedInvitationTransaction;
@@ -108,8 +108,10 @@ pub trait InvitationTransaction: Send {
 ///     tx.accept_invitation(actor, id, "tok").await.unwrap();
 /// }
 /// ```
-pub trait AuthorizedInvitationTransaction: InvitationRepository + TenantTransaction {}
-impl<T: InvitationRepository + TenantTransaction> AuthorizedInvitationTransaction for T {}
+#[async_trait]
+pub trait AuthorizedInvitationTransaction: TenantTransaction {
+    async fn revoke_invitation(&mut self, id: InvitationId) -> Result<(), Error>;
+}
 
 /// A pending offer addressed to the current account, independent of membership.
 #[derive(Debug, PartialEq, Eq)]
@@ -178,28 +180,25 @@ impl Invitations {
         email: &str,
         is_admin: bool,
     ) -> Result<InvitationId, Error> {
-        let email = domain::EmailAddress::parse(email)?;
-        let email = email.as_str();
-        let prechecked = self
+        let email = EmailAddress::parse(email)?;
+        let issuer = self
             .uow
             .begin_invitations(org)
             .await?
-            .precheck_admin(actor, org)
+            .authorize_issuance(actor, &email)
             .await?;
-        let mut tx = authorize_admin_mutation(prechecked, actor, org, &[]).await?;
         if let Some(limiter) = &self.limiter {
-            limiter.admit(&format!("invite:{email}")).await?;
+            limiter.admit(&format!("invite:{}", email.as_str())).await?;
         }
-        tx.admit_invitation(email).await?;
         let id = self.ids.invitation();
-        tx.insert_invitation(
-            id,
-            email,
-            is_admin,
-            self.clock.now() + jiff::SignedDuration::from_hours(24),
-        )
-        .await?;
-        tx.enqueue_invitation(id, actor.correlation_id).await?;
+        let mut tx = issuer
+            .publish(
+                id,
+                is_admin,
+                self.clock.now() + jiff::SignedDuration::from_hours(24),
+                actor.correlation_id,
+            )
+            .await?;
         tx.audit(actor, "invitation.created", id.into_uuid())
             .await?;
         tx.commit().await?;

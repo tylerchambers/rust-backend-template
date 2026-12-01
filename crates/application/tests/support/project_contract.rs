@@ -82,6 +82,31 @@ pub async fn project_contract(
     assert!(!active.archived);
     assert_eq!(active.version, 4);
     assert!(matches!(
+        service.delete(member, org, created.id, 4).await,
+        Err(Error::Forbidden)
+    ));
+    let wrong_session = Actor {
+        session_id: stranger.session_id,
+        ..*member
+    };
+    assert_eq!(
+        service.delete(&wrong_session, org, created.id, 4).await,
+        Err(Error::Unauthenticated)
+    );
+    assert!(matches!(
+        service.list(&wrong_session, org, None).await,
+        Err(Error::Unauthenticated)
+    ));
+    assert_search_constraints(service, member, stranger, org).await;
+}
+
+async fn assert_search_constraints(
+    service: &Projects,
+    member: &Actor,
+    stranger: &Actor,
+    org: OrganizationId,
+) {
+    assert!(matches!(
         service.search(stranger, org, "Ren", None).await,
         Err(Error::Forbidden)
     ));

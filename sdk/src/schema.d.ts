@@ -534,10 +534,6 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
-        ProjectVersionRequest: {
-            /** Format: int64 */
-            version: number;
-        };
         ReceivedInvitationResponse: {
             /** Format: date-time */
             expires_at: string;
@@ -906,7 +902,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path?: never;
@@ -965,7 +961,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path?: never;
@@ -1028,7 +1024,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path?: never;
@@ -1123,7 +1119,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {
@@ -1267,7 +1263,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {
@@ -1301,7 +1297,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {
@@ -1530,7 +1526,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {
@@ -1819,11 +1815,14 @@ export interface operations {
     };
     delete_project: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description Project version reviewed before deletion */
+                version: number;
+            };
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {
@@ -1832,11 +1831,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProjectVersionRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Project permanently deleted */
             204: {
@@ -1844,6 +1839,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Missing or invalid version query parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
             /** @description Current organization admin required */
             403: {
@@ -1930,7 +1934,7 @@ export interface operations {
             header: {
                 /** @description Exact configured public origin */
                 Origin: string;
-                /** @description Current csrf cookie value; required with matching csrf cookie */
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
                 "x-csrf-token": string;
             };
             path: {
