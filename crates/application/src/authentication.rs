@@ -40,6 +40,10 @@ pub trait LoginMailer: Send + Sync {
 }
 /// Atomic identity operations. The adapter owns database-time validity, budgets,
 /// token hashing and conditional consumption; these are not generic user CRUD.
+/// Session and credential rules live below this port because they must execute
+/// inside the adapter's single transaction; new authentication rules default to
+/// the application/domain layer unless they need the same transaction-atomic
+/// justification.
 #[async_trait]
 pub trait IdentityRepository: Send + Sync {
     /// Bound untrusted authentication traffic independently of account existence.

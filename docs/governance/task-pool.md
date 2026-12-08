@@ -59,18 +59,25 @@ decision; not touched).
 
 ## Pending product/owner decisions
 
-- **P1 — Two member-listing read models.** `Organizations::members`
-  (`MemberSummary{id,is_admin}`, member-gated) vs
-  `Administration::member_directory` (`DirectoryMember{id,email,is_admin}`,
-  admin-gated). Same rows, different gate and email column. Merge only if
-  non-admin member listing is not a real requirement — it is API-visible, so
-  this needs an explicit product answer.
-- **P2 — Projects write path lacks the phased lock-ladder** that memberships
-  and invitations use. Assessment: project rows are single-tenant resources
-  serialized by optimistic versioning; no cross-identity locking exists to
-  enforce. Proposed resolution: document the deviation in `projects.rs`
-  rather than buy typestate scaffolding with nothing to prove. Confirm.
-- **P3 — `Authentication` is a sanctioned facade**: the adapter owns
-  database-time validity, budgets and token hashing by design (ADR-001
-  consistency contracts). Any *new* auth rule must not copy this delegation
-  without equivalent justification. Governance note only; confirm.
+None. Resolved 2026-12-08 (owner confirmed; see Accepted deviations):
+
+- **P1 — member roster vs member directory** (`GET /members`, member-gated
+  IDs + admin flags vs `GET /member-directory`, admin-gated + emails
+  including disabled accounts): **accepted divergence, not duplication.**
+  Both endpoints serve live product behavior — the frontend selects by the
+  caller's admin flag — and the split is the ADR-001 privacy boundary:
+  member emails are withheld from non-admin members, and `MemberSummary`
+  having no email field makes leaking unrepresentable. Do not merge into
+  one endpoint with an optional email field.
+- **P2 — projects write path without the phased lock-ladder**: **accepted,
+  now documented.** Project rows are single-tenant resources serialized by
+  the version check; the authority read holds the organization row
+  `FOR KEY SHARE`, ordering against organization deletion. The deviation
+  and its revisit trigger (any project feature touching identity/session/
+  membership rows must adopt the ladder) are documented on
+  `ProjectTransaction` in `application/src/projects.rs`.
+- **P3 — authentication adapter-owned rules**: **accepted, now
+  documented.** Token/budget/validity rules must execute inside the
+  adapter's single transaction (ADR-001). The `IdentityRepository` port doc
+  now records that new authentication rules default to application/domain
+  unless they need the same transaction-atomic justification.

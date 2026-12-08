@@ -46,6 +46,14 @@ pub trait ProjectRepository: Send {
 ///     tx.remove_member(user).await.unwrap();
 /// }
 /// ```
+/// Locking: project mutations deliberately do not use the phased
+/// organization/identity lock ladder that memberships and invitations
+/// require. A project row is a single-tenant resource: the version check
+/// serializes concurrent writers, and the authority read already holds the
+/// organization row `FOR KEY SHARE`, ordering mutations against
+/// organization deletion. No mutation here touches identity, session or
+/// membership rows; any future project feature that does must adopt the
+/// phased ladder instead of extending this trait.
 #[async_trait]
 pub trait ProjectTransaction: TenantAuthority + ProjectRepository + TenantTransaction {
     /// After potential project/queue lock waits, check the already-locked actor's
