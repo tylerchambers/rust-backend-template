@@ -527,7 +527,8 @@ try {
 	await sessionsSection
 		.getByRole("button", { name: `Revoke session ${SESS_1}` })
 		.click();
-	await sessionsSection
+	await page
+		.getByRole("dialog", { name: "Confirm revocation" })
 		.getByText(`Revoke your current session (${SESS_1})?`)
 		.waitFor();
 	await page.keyboard.press("Escape");
