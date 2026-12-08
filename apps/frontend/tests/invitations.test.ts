@@ -7,7 +7,6 @@ import {
 	parseInvitationFragment,
 	reviewInvitation,
 } from "../src/domain/team";
-import { AuthenticationError } from "../src/infrastructure/authentication";
 import {
 	acceptInvitation,
 	createInvitation,
@@ -16,6 +15,10 @@ import {
 	receivedInvitations,
 	revokeInvitation,
 } from "../src/infrastructure/invitations";
+import {
+	WorkspaceHttpError,
+	workspaceError,
+} from "../src/infrastructure/workspaceResponse";
 
 const org = "019d2fa2-99f8-7d09-87ba-12df307e99ed";
 const origin = "https://workspace.test";
@@ -184,9 +187,12 @@ test("acceptInvitation sends the token and maps 401, 403, 429, and server errors
 		[503, "could not be accepted"],
 	] as const) {
 		const failing = serve(() => new Response("private", { status }));
-		const result = acceptInvitation(failing, link, header);
-		await expect(result).rejects.toBeInstanceOf(AuthenticationError);
-		await expect(result).rejects.toThrow(expected);
+		const failure = await acceptInvitation(failing, link, header).then(
+			() => undefined,
+			(error: unknown) => error,
+		);
+		expect(failure).toBeInstanceOf(WorkspaceHttpError);
+		expect(workspaceError(failure)).toContain(expected);
 	}
 });
 

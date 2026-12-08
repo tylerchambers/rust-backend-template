@@ -4,11 +4,11 @@ import { useSessionVerifying } from "../application/accountSession";
 import { useSessionManagement } from "../application/sessionManagement";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { authenticationMessage } from "../infrastructure/authentication";
 import {
 	isSessionUnavailable,
 	type SessionChange,
 } from "../infrastructure/sessions";
+import { workspaceError } from "../infrastructure/workspaceResponse";
 import { cn } from "../lib/utils";
 import {
 	LoadingNotice,
@@ -31,8 +31,6 @@ function details(change: SessionChange): string {
 				: `Revoke session ${change.id}? That browser will be signed out.`;
 	}
 }
-
-const connectionError = "Check your connection and try again.";
 
 export function Sessions(): JSX.Element {
 	const { sessions, draft, update, locked, select, confirm, cancel, retry } =
@@ -153,7 +151,7 @@ export function Sessions(): JSX.Element {
 			{update.isError && (
 				<QueryErrorAlert
 					title="Session change not confirmed"
-					message={authenticationMessage(update.error, connectionError)}
+					message={workspaceError(update.error)}
 				/>
 			)}
 			{update.isSuccess && (
@@ -175,7 +173,7 @@ export function Sessions(): JSX.Element {
 							? "Could not load more sessions"
 							: "Could not load sessions"
 					}
-					message={authenticationMessage(sessions.error, connectionError)}
+					message={workspaceError(sessions.error)}
 					retrying={sessions.isFetching}
 					onRetry={retry}
 				/>

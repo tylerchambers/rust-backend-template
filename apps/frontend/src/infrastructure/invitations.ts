@@ -7,10 +7,13 @@ import {
 	invitationStatus,
 } from "../domain/team";
 import { workspaceName } from "../domain/workspace";
-import { AuthenticationError } from "./authentication";
 import { type WriteHeaders, writeHeaders } from "./browser";
 import { nextIdCursor, workspacePageSize } from "./workspacePage";
-import { workspaceBody } from "./workspaceResponse";
+import {
+	type StatusCopy,
+	WorkspaceHttpError,
+	workspaceBody,
+} from "./workspaceResponse";
 
 const invitationId = z.object({ id: z.uuid() });
 const invitationsPage = z
@@ -151,6 +154,13 @@ export async function revokeInvitation(
 	);
 }
 
+const acceptInvitationCopy: StatusCopy = {
+	401: "Sign in with the invited email address, then accept this invitation.",
+	403: "This invitation is no longer available or belongs to a different email address.",
+	429: "Too many requests. Wait a little before trying again.",
+	fallback: "The invitation could not be accepted. Please try again.",
+};
+
 export async function acceptInvitation(
 	client: BackendClient,
 	link: InvitationLink,
@@ -171,28 +181,6 @@ export async function acceptInvitation(
 			redirect: "error",
 		},
 	);
-	switch (response.status) {
-		case 204:
-			return;
-		case 401:
-			throw new AuthenticationError(
-				"Sign in with the invited email address, then accept this invitation.",
-				401,
-			);
-		case 403:
-			throw new AuthenticationError(
-				"This invitation is no longer available or belongs to a different email address.",
-				403,
-			);
-		case 429:
-			throw new AuthenticationError(
-				"Too many requests. Wait a little before trying again.",
-				429,
-			);
-		default:
-			throw new AuthenticationError(
-				"The invitation could not be accepted. Please try again.",
-				response.status,
-			);
-	}
+	if (response.status !== 204)
+		throw new WorkspaceHttpError(response.status, acceptInvitationCopy);
 }

@@ -1,9 +1,13 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { BackendClient } from "rust-backend-template-sdk";
 import { z } from "zod";
-import { AuthenticationError } from "./authentication";
 import { type WriteHeaders, writeHeaders } from "./browser";
-import { workspacePageSize } from "./workspacePage";
+import { nextIdCursor, workspacePageSize } from "./workspacePage";
+import {
+	AuthenticationError,
+	type StatusCopy,
+	WorkspaceHttpError,
+} from "./workspaceResponse";
 
 const sessionSchema = z
 	.object({
@@ -25,42 +29,23 @@ const sessionPage = z.array(sessionSchema).max(workspacePageSize);
 export const sessionListKey = ["workspace", "sessions"] as const;
 export const sessionChangeKey = [...sessionListKey, "change"] as const;
 
+const sessionCopy: StatusCopy = {
+	401: "Your session has expired. Sign in again.",
+	403: "The security check failed. Refresh the page and try again.",
+	404: "This session is no longer available.",
+	fallback: "The service did not confirm the session request.",
+};
+
 export function isSessionUnavailable(error: unknown): boolean {
 	return (
-		error instanceof AuthenticationError &&
+		error instanceof WorkspaceHttpError &&
 		(error.status === 401 || error.status === 403)
 	);
 }
 
 function requireStatus(response: Response, expected: number): void {
 	if (response.status === expected) return;
-	switch (response.status) {
-		case 401:
-			throw new AuthenticationError(
-				"Your session has expired. Sign in again.",
-				401,
-			);
-		case 403:
-			throw new AuthenticationError(
-				"The security check failed. Refresh the page and try again.",
-				403,
-			);
-		case 404:
-			throw new AuthenticationError(
-				"This session is no longer available.",
-				404,
-			);
-		case 429:
-			throw new AuthenticationError(
-				"Too many requests. Wait a moment and try again.",
-				429,
-			);
-		default:
-			throw new AuthenticationError(
-				"The service did not confirm the session request.",
-				response.status,
-			);
-	}
+	throw new WorkspaceHttpError(response.status, sessionCopy);
 }
 
 export function sessionList(client: BackendClient) {
@@ -83,8 +68,7 @@ export function sessionList(client: BackendClient) {
 				);
 			return page.data;
 		},
-		getNextPageParam: (page) =>
-			page.length === workspacePageSize ? page.at(-1)?.id : undefined,
+		getNextPageParam: (page) => nextIdCursor(page),
 	});
 }
 

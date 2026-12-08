@@ -1,7 +1,11 @@
 export const workspacePageSize = 50;
 
-export function nextIdCursor(
-	page: readonly { id: string }[],
+export function nextIdCursor<Row>(
+	page: readonly Row[],
+	key: keyof Row & string = "id" as keyof Row & string,
 ): string | undefined {
-	return page.length === workspacePageSize ? page.at(-1)?.id : undefined;
+	const cursor = page.at(-1)?.[key];
+	return page.length === workspacePageSize && typeof cursor === "string"
+		? cursor
+		: undefined;
 }

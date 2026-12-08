@@ -7,7 +7,10 @@ import {
 } from "../src/infrastructure/authentication";
 import { parseCsrfCookie } from "../src/infrastructure/browser";
 import { createWorkspaceServices } from "../src/infrastructure/workspaceClient";
-import { workspaceError } from "../src/infrastructure/workspaceResponse";
+import {
+	WorkspaceHttpError,
+	workspaceError,
+} from "../src/infrastructure/workspaceResponse";
 
 const origin = "https://workspace.example";
 const cookie = "a".repeat(64);
@@ -16,6 +19,15 @@ const account = {
 	user_id: "0199cf64-3983-790b-8f65-1c61039eb75c",
 	email: "person@localhost",
 };
+
+async function rejectionMessage(request: Promise<unknown>): Promise<string> {
+	try {
+		await request;
+	} catch (error) {
+		return workspaceError(error);
+	}
+	throw new Error("Expected the request to fail.");
+}
 
 function adapter(
 	serve: (request: Request) => Response | Promise<Response>,
@@ -38,6 +50,18 @@ test("only deliberate authentication errors are displayed to users", () => {
 	);
 	expect(authenticationMessage("private detail", "Session unavailable.")).toBe(
 		"Session unavailable.",
+	);
+	expect(workspaceError(new WorkspaceHttpError(401))).toBe(
+		"Your session has expired. Sign in again to continue.",
+	);
+	expect(workspaceError(new WorkspaceHttpError(403))).toBe(
+		"You don’t have permission to perform this action.",
+	);
+	expect(workspaceError(new WorkspaceHttpError(418, "Custom copy."))).toBe(
+		"Custom copy.",
+	);
+	expect(authenticationMessage(new WorkspaceHttpError(429))).toContain(
+		"Too many requests",
 	);
 });
 
@@ -63,7 +87,7 @@ test("only an unauthorized identity response means signed out", async () => {
 			Response.json({ code: "failure" }, { status }),
 		);
 		await expect(unavailable.currentAccount(signal)).rejects.toBeInstanceOf(
-			AuthenticationError,
+			WorkspaceHttpError,
 		);
 	}
 	const malformed = adapter(() => Response.json({ email: account.email }));
@@ -151,7 +175,7 @@ test("rate limits do not look like a successful link request", async () => {
 	const auth = adapter(() =>
 		Response.json({ code: "rate_limited" }, { status: 429 }),
 	);
-	await expect(auth.requestLink(account.email)).rejects.toThrow(
+	expect(await rejectionMessage(auth.requestLink(account.email))).toContain(
 		"Too many requests",
 	);
 });
@@ -168,7 +192,7 @@ test("sign-out uses the backend; a server failure is not a confirmed sign-out", 
 		Response.json({ code: "unavailable" }, { status: 503 }),
 	);
 	await expect(unavailable.signOut()).rejects.toBeInstanceOf(
-		AuthenticationError,
+		WorkspaceHttpError,
 	);
 });
 
@@ -187,7 +211,7 @@ test("sign-in confirmation reports rate limits distinctly", async () => {
 	const auth = adapter(() =>
 		Response.json({ code: "rate_limited" }, { status: 429 }),
 	);
-	await expect(auth.confirmLink("a".repeat(64))).rejects.toThrow(
+	expect(await rejectionMessage(auth.confirmLink("a".repeat(64)))).toContain(
 		"Too many requests",
 	);
 });
@@ -258,7 +282,7 @@ test("workspace client bootstraps missing CSRF on mutating writes and ignores /v
 
 	await expect(
 		services.authentication.confirmLink("0".repeat(64)),
-	).rejects.toBeInstanceOf(AuthenticationError);
+	).rejects.toBeInstanceOf(WorkspaceHttpError);
 	expect(unauthenticatedCalls).toBe(0);
 
 	await services.client.GET("/v1/organizations");
@@ -319,22 +343,24 @@ test("account writes send the CSRF header and put confirmation codes only in the
 test("only a recent-sign-in rejection tells the user to sign out and use a new link", async () => {
 	const denied = (code: string) =>
 		adapter(() => Response.json({ code }, { status: 403 }));
-	await expect(
-		denied("recent_sign_in_required").deleteAccount(),
-	).rejects.toThrow("Sign out and sign in again");
-	await expect(
-		denied("recent_sign_in_required").requestEmailChange(account.email),
-	).rejects.toThrow("within 10 minutes");
-	await expect(denied("forbidden").deleteAccount()).rejects.toThrow(
+	expect(
+		await rejectionMessage(denied("recent_sign_in_required").deleteAccount()),
+	).toContain("Sign out and sign in again");
+	expect(
+		await rejectionMessage(
+			denied("recent_sign_in_required").requestEmailChange(account.email),
+		),
+	).toContain("within 10 minutes");
+	expect(await rejectionMessage(denied("forbidden").deleteAccount())).toContain(
 		"Refresh the page",
 	);
 	const conflict = adapter(() =>
 		Response.json({ code: "conflict" }, { status: 409 }),
 	);
-	await expect(conflict.confirmEmailChange("proof")).rejects.toThrow(
-		"already belongs to an account",
-	);
-	await expect(conflict.deleteAccount()).rejects.toThrow(
+	expect(
+		await rejectionMessage(conflict.confirmEmailChange("proof")),
+	).toContain("already belongs to an account");
+	expect(await rejectionMessage(conflict.deleteAccount())).toContain(
 		"another active member an administrator",
 	);
 });

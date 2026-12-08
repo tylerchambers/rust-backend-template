@@ -7,6 +7,10 @@ import {
 	isSessionUnavailable,
 	sessionList,
 } from "../src/infrastructure/sessions";
+import {
+	WorkspaceHttpError,
+	workspaceError,
+} from "../src/infrastructure/workspaceResponse";
 
 const origin = "https://workspace.example";
 const headers = { Origin: origin, "x-csrf-token": "a".repeat(64) };
@@ -83,14 +87,15 @@ test("session availability distinguishes auth failures from transient server err
 });
 
 test("session reads reject malformed IDs and do not treat an error as an empty list", async () => {
-	for (const response of [
-		Response.json(["not-a-session"]),
-		Response.json([], { status: 401 }),
-	]) {
-		await expect(
-			new QueryClient().fetchInfiniteQuery(sessionList(serve(() => response))),
-		).rejects.toBeInstanceOf(AuthenticationError);
-	}
+	await expect(
+		new QueryClient().fetchInfiniteQuery(
+			sessionList(serve(() => Response.json(["not-a-session"]))),
+		),
+	).rejects.toBeInstanceOf(AuthenticationError);
+	const unauthorized = new QueryClient().fetchInfiniteQuery(
+		sessionList(serve(() => Response.json([], { status: 401 }))),
+	);
+	await expect(unauthorized).rejects.toBeInstanceOf(WorkspaceHttpError);
 });
 
 test("session changes send authenticated CSRF-protected POSTs to their exact targets", async () => {
@@ -127,11 +132,15 @@ test("revocation requires a confirmed 204 and keeps the response body out of err
 		[503, "The service did not confirm the session request."],
 	] as const) {
 		const client = serve(() => new Response("private detail", { status }));
-		const result = changeSession(
+		const failure = await changeSession(
 			client,
 			{ kind: "revoke", id: first, isCurrent: false },
 			headers,
+		).then(
+			() => undefined,
+			(error: unknown) => error,
 		);
-		await expect(result).rejects.toThrow(message);
+		expect(failure).toBeInstanceOf(WorkspaceHttpError);
+		expect(workspaceError(failure)).toContain(message);
 	}
 });

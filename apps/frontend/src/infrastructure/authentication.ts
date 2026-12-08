@@ -1,6 +1,14 @@
 import type { BackendClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { type WriteHeaders, writeHeaders } from "./browser";
+import {
+	AuthenticationError,
+	type StatusCopy,
+	WorkspaceHttpError,
+	workspaceError,
+} from "./workspaceResponse";
+
+export { AuthenticationError };
 
 export const identityQueryKey = ["identity"] as const;
 
@@ -8,21 +16,29 @@ const accountSchema = z.object({ user_id: z.uuid(), email: z.string().min(1) });
 
 export type Account = { id: string; email: string };
 
-/** Only errors with deliberate, public-facing copy may be shown in the gate. */
-export class AuthenticationError extends Error {
-	readonly status: number | undefined;
+const requestLinkCopy: StatusCopy = {
+	400: "Check the email address and try again.",
+	422: "Check the email address and try again.",
+	429: "Too many requests. Wait a little before requesting another link.",
+	fallback: "The sign-in link could not be requested. Please try again.",
+};
 
-	constructor(message: string, status?: number) {
-		super(message);
-		this.status = status;
-	}
-}
+const confirmLinkCopy: StatusCopy = {
+	401: "This sign-in link is invalid or has expired. Request a new link.",
+	429: "Too many requests. Wait a little before trying again.",
+	fallback: "Sign-in could not be confirmed. Please try again.",
+};
 
 export function authenticationMessage(
 	error: unknown,
 	fallback = "The service could not be reached. Check your connection and try again.",
 ): string {
-	return error instanceof AuthenticationError ? error.message : fallback;
+	if (
+		error instanceof AuthenticationError ||
+		error instanceof WorkspaceHttpError
+	)
+		return workspaceError(error);
+	return fallback;
 }
 
 type CsrfBootstrap = {
@@ -52,9 +68,9 @@ export class Authentication {
 		});
 		if (response.status === 401) return null;
 		if (response.status !== 200) {
-			throw new AuthenticationError(
-				"The service could not verify your session.",
+			throw new WorkspaceHttpError(
 				response.status,
+				"The service could not verify your session.",
 			);
 		}
 		const account = accountSchema.safeParse(data);
@@ -76,26 +92,8 @@ export class Authentication {
 			parseAs: "text",
 			redirect: "error",
 		});
-		switch (response.status) {
-			case 202:
-				return;
-			case 400:
-			case 422:
-				throw new AuthenticationError(
-					"Check the email address and try again.",
-					response.status,
-				);
-			case 429:
-				throw new AuthenticationError(
-					"Too many requests. Wait a little before requesting another link.",
-					response.status,
-				);
-			default:
-				throw new AuthenticationError(
-					"The sign-in link could not be requested. Please try again.",
-					response.status,
-				);
-		}
+		if (response.status !== 202)
+			throw new WorkspaceHttpError(response.status, requestLinkCopy);
 	}
 
 	async confirmLink(token: string): Promise<void> {
@@ -106,25 +104,8 @@ export class Authentication {
 			parseAs: "text",
 			redirect: "error",
 		});
-		switch (response.status) {
-			case 200:
-				return;
-			case 401:
-				throw new AuthenticationError(
-					"This sign-in link is invalid or has expired. Request a new link.",
-					response.status,
-				);
-			case 429:
-				throw new AuthenticationError(
-					"Too many requests. Wait a little before trying again.",
-					response.status,
-				);
-			default:
-				throw new AuthenticationError(
-					"Sign-in could not be confirmed. Please try again.",
-					response.status,
-				);
-		}
+		if (response.status !== 200)
+			throw new WorkspaceHttpError(response.status, confirmLinkCopy);
 	}
 
 	async signOut(): Promise<void> {
@@ -135,9 +116,9 @@ export class Authentication {
 			redirect: "error",
 		});
 		if (response.status !== 204 && response.status !== 401) {
-			throw new AuthenticationError(
-				"The service could not sign you out. Please try again.",
+			throw new WorkspaceHttpError(
 				response.status,
+				"The service could not sign you out. Please try again.",
 			);
 		}
 	}
@@ -174,9 +155,9 @@ export class Authentication {
 			},
 		);
 		if (response.status === 409)
-			throw new AuthenticationError(
-				"That address already belongs to an account. Your sign-in email has not changed.",
+			throw new WorkspaceHttpError(
 				409,
+				"That address already belongs to an account. Your sign-in email has not changed.",
 			);
 		if (response.status !== 204) {
 			throw this.#accountError(
@@ -195,9 +176,9 @@ export class Authentication {
 			redirect: "error",
 		});
 		if (response.status === 409)
-			throw new AuthenticationError(
-				"Make another active member an administrator or delete the organization before deleting your account.",
+			throw new WorkspaceHttpError(
 				409,
+				"Make another active member an administrator or delete the organization before deleting your account.",
 			);
 		if (response.status !== 204) {
 			throw this.#accountError(
@@ -212,42 +193,26 @@ export class Authentication {
 		status: number,
 		error: unknown,
 		invalid: string,
-	): AuthenticationError {
+	): WorkspaceHttpError {
 		if (
 			status === 403 &&
 			z.object({ code: z.literal("recent_sign_in_required") }).safeParse(error)
 				.success
 		) {
-			return new AuthenticationError(
-				"Sign out and sign in again using a new email link, then retry within 10 minutes.",
+			return new WorkspaceHttpError(
 				status,
+				"Sign out and sign in again using a new email link, then retry within 10 minutes.",
 			);
 		}
-		switch (status) {
-			case 400:
-			case 422:
-				return new AuthenticationError(invalid, status);
-			case 401:
-				return new AuthenticationError(
-					"Your session has expired. Sign in again.",
-					status,
-				);
-			case 403:
-				return new AuthenticationError(
-					"Refresh the page and try again.",
-					status,
-				);
-			case 429:
-				return new AuthenticationError(
-					"Too many requests. Wait before trying again.",
-					status,
-				);
-			default:
-				return new AuthenticationError(
-					"The request could not be completed. Please try again.",
-					status,
-				);
-		}
+		const copy: StatusCopy = {
+			400: invalid,
+			422: invalid,
+			401: "Your session has expired. Sign in again.",
+			403: "Refresh the page and try again.",
+			429: "Too many requests. Wait before trying again.",
+			fallback: "The request could not be completed. Please try again.",
+		};
+		return new WorkspaceHttpError(status, copy);
 	}
 
 	async prepareWrite(signal?: AbortSignal): Promise<WriteHeaders> {
@@ -276,9 +241,9 @@ export class Authentication {
 					signal: controller.signal,
 				});
 				if (response.status !== 200) {
-					throw new AuthenticationError(
-						"The service could not prepare a secure request. Please try again.",
+					throw new WorkspaceHttpError(
 						response.status,
+						"The service could not prepare a secure request. Please try again.",
 					);
 				}
 			})().finally(() => {

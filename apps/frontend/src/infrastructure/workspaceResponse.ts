@@ -1,11 +1,38 @@
 import { z } from "zod";
-import { AuthenticationError } from "./authentication";
 
-class WorkspaceHttpError extends Error {
-	constructor(readonly status: number) {
+/** Copy keyed by response status, with a fallback for any status not listed. */
+export type StatusCopy = {
+	readonly [status: number]: string;
+	readonly fallback?: string;
+};
+
+const statusMessages: Readonly<Record<number, string>> = {
+	400: "The server could not accept this request. Check the details and try again.",
+	401: "Your session has expired. Sign in again to continue.",
+	403: "You don’t have permission to perform this action.",
+	404: "This item no longer exists or is not available to you.",
+	409: "This request conflicts with the current state. Refresh and review the details.",
+	422: "The server could not accept this request. Check the details and try again.",
+	429: "Too many requests. Wait a moment before trying again.",
+};
+
+const fallbackMessage =
+	"The request could not be completed. Check your connection and try again.";
+
+export class WorkspaceHttpError extends Error {
+	constructor(
+		readonly status: number,
+		readonly copy?: string | StatusCopy,
+	) {
 		super(`Workspace request failed (${status})`);
 	}
 }
+
+/**
+ * Errors with deliberate, public-facing copy that do not come from an HTTP
+ * status (validation failures and client-side prerequisites).
+ */
+export class AuthenticationError extends Error {}
 
 export function workspaceBody(result: {
 	response: Response;
@@ -30,28 +57,22 @@ export function isWorkspaceUnavailableToUser(error: unknown): boolean {
 	);
 }
 
+function httpErrorMessage(error: WorkspaceHttpError): string | undefined {
+	const { copy } = error;
+	if (typeof copy === "string") return copy;
+	return copy?.[error.status] ?? copy?.fallback;
+}
+
 export function workspaceError(error: unknown): string {
 	if (error instanceof AuthenticationError) {
 		return error.message;
 	}
 	if (error instanceof WorkspaceHttpError) {
-		switch (error.status) {
-			case 400:
-			case 422:
-				return "The server could not accept this request. Check the details and try again.";
-			case 401:
-				return "Your session has expired. Sign in again to continue.";
-			case 403:
-				return "You don’t have permission to perform this action.";
-			case 404:
-				return "This item no longer exists or is not available to you.";
-			case 409:
-				return "This request conflicts with the current state. Refresh and review the details.";
-			case 429:
-				return "Too many requests. Wait a moment before trying again.";
-		}
+		return (
+			httpErrorMessage(error) ?? statusMessages[error.status] ?? fallbackMessage
+		);
 	}
 	if (error instanceof z.ZodError)
 		return "The server returned unexpected workspace data.";
-	return "The request could not be completed. Check your connection and try again.";
+	return fallbackMessage;
 }
