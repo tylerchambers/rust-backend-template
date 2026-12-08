@@ -6,7 +6,7 @@ from the checkout.
 | Command | When to use it |
 | --- | --- |
 | `just fmt` | Apply formatting before review. |
-| `just check` | Check formatting, Clippy, crate boundaries, TypeScript, unit tests and generated-contract drift. Does not need Docker or modify the tracked contracts. |
+| `just check [backend\|frontend\|db\|all]` | Check one scope (default: backend + frontend). Backend covers formatting, Clippy, crate boundaries, unit tests and generated-contract drift; frontend covers Biome, TypeScript and unit tests; `db` runs the adapter and API tests against the disposable development services in Docker. Only `db` and `all` need Docker or modify local state. |
 | `just openapi` | After changing a Rust API definition, regenerate `openapi.json` and the SDK declarations. Review and commit both outputs with the change. |
 | `just integration` | Test migrations, permissions and transactions against disposable services. Run SDK and browser journeys through Caddy against the release images; exercise frontend rollback and worker replacement. |
 | `just audit` | Check Rust advisories, licenses and sources with cargo-deny, and workspace dependencies with Bun audit. The recipe installs its pinned cargo-deny in the checkout. |

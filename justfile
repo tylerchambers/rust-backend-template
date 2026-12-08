@@ -12,31 +12,55 @@ export PATH := `if [ -x .local/bun/node_modules/.bin/bun ] && [ "$(.local/bun/no
 default:
     @just --list
 
-# Local quality checks and unit tests. No Docker or live advisory scans.
-check: _install && (_contract "check")
+# Run checks by scope: `just check backend|frontend|db|all` (default: backend + frontend).
+check scope="":
+    #!/usr/bin/env bash
+    set -eu
+    case "{{scope}}" in
+        backend|frontend|db) just check-{{scope}} ;;
+        "") just check-backend && just check-frontend ;;
+        all) just check-backend && just check-frontend && just check-db ;;
+        *) echo "usage: just check [backend|frontend|db|all]" >&2; exit 2 ;;
+    esac
+
+# Backend quality checks and unit tests. No Docker or live advisory scans.
+check-backend: _install (_contract "check")
     cargo fmt --all --check
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+    cargo test --locked -p domain -p application -p bootstrap
+    bun test tests/workspace.test.mjs
+
+# Frontend and SDK checks: lint, types and unit tests.
+check-frontend: _install
     {{biome}} sdk apps/frontend tests package.json
     bun run --cwd sdk check
     bun run --cwd apps/frontend check
-    cargo test --locked -p domain -p application
-    bun test apps/frontend/tests tests/workspace.test.mjs
+    bun test apps/frontend/tests
+
+# STARTTLS delivery stays with `just integration`: the development mailpit has no TLS endpoint.
+# Backend adapter and API tests against the development services; starts them via _deps.
+check-db: _deps
+    #!/usr/bin/env bash
+    set -eu
+    # Ports pinned by compose.dev.yaml.
+    export TEST_DATABASE_URL="postgres://postgres:local-template-test@127.0.0.1:55439/template"
+    export DATABASE_URL="postgres://template_app:local-app-test@127.0.0.1:55439/template"
+    export TEST_REDIS_URL="redis://127.0.0.1:56379" SMTP_PORT="51029"
+    cargo test --locked -p infrastructure -p api -- --skip production_smtp_requires_verified_starttls_and_delivers_to_capture
 
 _install:
     @test "$(bun --version)" = "$(cat .bun-version)" && test "$(bun -p 'require("./package.json").packageManager')" = "bun@$(cat .bun-version)" || { echo "Install Bun $(cat .bun-version); .bun-version and packageManager must agree." >&2; exit 1; }
     bun install --frozen-lockfile
 
-# Start the native API, worker and loopback static edge.
+# Start the native API, worker and loopback static edge. Ports pinned by compose.dev.yaml.
 dev: _build _deps
     #!/usr/bin/env bash
     set -eu
-    pg=$({{compose}} port postgres 5432)
-    smtp=$({{compose}} port mailpit 1025)
-    echo "Workspace: {{dev_origin}} | email: http://$({{compose}} port mailpit 8025) | Ctrl-C to quit"
+    echo "Workspace: {{dev_origin}} | email: http://127.0.0.1:58029 | Ctrl-C to quit"
     export PUBLIC_ORIGIN={{quote(dev_origin)}} EDGE_SITE={{quote(dev_origin)}} EDGE_BIND=127.0.0.1
     export BIND_ADDRESS={{quote(dev_api)}} API_UPSTREAM={{quote(dev_api)}} TRUSTED_PROXIES=127.0.0.1/32
     export FRONTEND_HTML_ROOT="$PWD/apps/frontend/dist" FRONTEND_ASSETS_ROOT="$PWD/apps/frontend/dist/assets"
-    export DATABASE_URL="postgres://template_app:local-app-test@$pg/template" ENVIRONMENT=development MAIL_MODE=capture SMTP_PORT="${smtp##*:}"
+    export DATABASE_URL="postgres://template_app:local-app-test@127.0.0.1:55439/template" ENVIRONMENT=development MAIL_MODE=capture SMTP_PORT="51029"
     unset REDIS_URL
     exec bun run --parallel dev:edge dev:server dev:worker
 
@@ -45,10 +69,10 @@ _build: _install
     cargo build --locked -p server --bin server
     cargo build --locked -p worker --bin worker
 
-# Start local PostgreSQL and Mailpit, migrate, and provision the restricted runtime role.
+# Start local PostgreSQL, Mailpit and Redis; migrate and provision the restricted runtime role.
 _deps:
-    {{compose}} up -d --wait --wait-timeout 60 postgres mailpit
-    DATABASE_URL="postgres://postgres:local-template-test@$({{compose}} port postgres 5432)/template" cargo run --locked -p migrate --bin migrate
+    {{compose}} --profile redis up -d --wait --wait-timeout 60 postgres mailpit redis
+    DATABASE_URL="postgres://postgres:local-template-test@127.0.0.1:55439/template" cargo run --locked -p migrate --bin migrate
     {{compose}} exec -T postgres psql -U postgres -d template -v ON_ERROR_STOP=1 -c "ALTER ROLE template_app LOGIN PASSWORD 'local-app-test'"
 
 # Stop the development services; keep the database for next time.
