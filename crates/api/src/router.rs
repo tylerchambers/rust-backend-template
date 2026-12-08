@@ -12,6 +12,17 @@ pub fn router(state: State) -> Router {
     middleware::layers(routes(), state)
 }
 
+/// POST routes admitted through the strict per-source authentication budget
+/// (`admit_source`) rather than the general write budget. The security
+/// middleware matches this list; keep it in sync with the registrations
+/// below. `tests/http.rs` pins the admission behavior of these paths.
+pub(crate) const AUTH_ADMISSION_ROUTES: &[&str] = &[
+    "/v1/auth/request",
+    "/v1/auth/confirm",
+    "/v1/me/email/request",
+    "/v1/me/email/confirm",
+];
+
 pub(crate) fn routes() -> Router<State> {
     Router::new()
         .route("/health", get(|| async { StatusCode::OK }))

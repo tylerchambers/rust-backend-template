@@ -67,13 +67,7 @@ pub(super) async fn security(
         match source_address(&request, &state) {
             Ok(source)
                 if request.method() == axum::http::Method::POST
-                    && matches!(
-                        route,
-                        "/v1/auth/request"
-                            | "/v1/auth/confirm"
-                            | "/v1/me/email/request"
-                            | "/v1/me/email/confirm"
-                    ) =>
+                    && crate::router::AUTH_ADMISSION_ROUTES.contains(&route) =>
             {
                 state.auth.admit_source(&source).await
             }
