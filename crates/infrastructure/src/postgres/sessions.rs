@@ -7,6 +7,31 @@ use uuid::Uuid;
 fn storage(error: sqlx::Error) -> Error {
     super::errors::unavailable(error, "auth")
 }
+/// Single authoritative SQL predicate for a live session: not revoked, not
+/// expired, and active within the idle window. Pass each table alias prefixed
+/// with its dot; the owner's alias additionally requires an enabled user.
+macro_rules! live_session_predicate {
+    ($session:literal) => {
+        concat!(
+            $session,
+            "revoked_at IS NULL AND ",
+            $session,
+            "expires_at>clock_timestamp() AND ",
+            $session,
+            "last_seen_at>clock_timestamp()-interval '30 minutes'"
+        )
+    };
+    ($session:literal, $user:literal) => {
+        concat!(
+            "NOT ",
+            $user,
+            "disabled AND ",
+            live_session_predicate!($session)
+        )
+    };
+}
+pub(super) use live_session_predicate;
+
 macro_rules! authenticated_session_sql {
     ($projection:literal) => {
         concat!(
@@ -16,10 +41,8 @@ macro_rules! authenticated_session_sql {
             FROM users u
             WHERE s.token_hash=$1
             AND u.id=s.user_id
-            AND NOT u.disabled
-            AND s.revoked_at IS NULL
-            AND s.expires_at>clock_timestamp()
-            AND s.last_seen_at>clock_timestamp()-interval '30 minutes'",
+            AND ",
+            live_session_predicate!("s.", "u."),
             " RETURNING ",
             $projection
         )
@@ -105,19 +128,19 @@ impl Database {
             .map_err(storage)?;
         let (user_id, caller_id) = lock_live_caller_user(&mut tx, &hash).await?;
         touch_live_session(&mut tx, user_id, caller_id, &hash).await?;
-        let rows = sqlx::query_as::<_, (Uuid, Timestamp, Timestamp, Timestamp)>(
+        let rows = sqlx::query_as::<_, (Uuid, Timestamp, Timestamp, Timestamp)>(concat!(
             r"
             SELECT id, created_at, last_seen_at, expires_at
             FROM sessions
             WHERE user_id=$1
-            AND revoked_at IS NULL
-            AND expires_at>clock_timestamp()
-            AND last_seen_at>clock_timestamp()-interval '30 minutes'
+            AND ",
+            live_session_predicate!(""),
+            r"
             AND ($2::uuid IS NULL OR id>$2)
             ORDER BY id
             LIMIT 50
             ",
-        )
+        ))
         .bind(user_id)
         .bind(after.map(SessionId::into_uuid))
         .fetch_all(&mut *tx)
@@ -146,7 +169,7 @@ impl Database {
             .await
             .map_err(storage)?;
         let (user_id, session_id) = lock_live_caller_user(&mut tx, &old_hash).await?;
-        let n = sqlx::query(
+        let n = sqlx::query(concat!(
             r"
             UPDATE sessions s
             SET token_hash=$1, last_seen_at=clock_timestamp()
@@ -156,11 +179,9 @@ impl Database {
             AND u.id=s.user_id
             AND NOT u.disabled
             AND s.token_hash=$4
-            AND s.revoked_at IS NULL
-            AND s.expires_at>clock_timestamp()
-            AND s.last_seen_at>clock_timestamp()-interval '30 minutes'
-            ",
-        )
+            AND ",
+            live_session_predicate!("s."),
+        ))
         .bind(token_hash(new))
         .bind(session_id)
         .bind(user_id)
@@ -269,17 +290,17 @@ impl Database {
         .execute(&mut *tx)
         .await
         .map_err(storage)?;
-        let retired = sqlx::query(
+        let retired = sqlx::query(concat!(
             r"
             UPDATE sessions SET revoked_at=clock_timestamp()
             WHERE user_id=$1 AND revoked_at IS NULL AND EXISTS (
                 SELECT 1 FROM sessions caller
-                WHERE caller.user_id=$1 AND caller.token_hash=$2 AND caller.revoked_at IS NULL
-                AND caller.expires_at>clock_timestamp()
-                AND caller.last_seen_at>clock_timestamp()-interval '30 minutes'
+                WHERE caller.user_id=$1 AND caller.token_hash=$2 AND ",
+            live_session_predicate!("caller."),
+            r"
             )
             ",
-        )
+        ))
         .bind(user_id)
         .bind(hash)
         .execute(&mut *tx)
@@ -326,7 +347,7 @@ pub(super) async fn touch_live_session(
     session_id: Uuid,
     hash: &[u8],
 ) -> Result<(), Error> {
-    let n = sqlx::query(
+    let n = sqlx::query(concat!(
         r"
         UPDATE sessions s
         SET last_seen_at=clock_timestamp()
@@ -336,11 +357,9 @@ pub(super) async fn touch_live_session(
         AND u.id=s.user_id
         AND NOT u.disabled
         AND s.token_hash=$3
-        AND s.revoked_at IS NULL
-        AND s.expires_at>clock_timestamp()
-        AND s.last_seen_at>clock_timestamp()-interval '30 minutes'
-        ",
-    )
+        AND ",
+        live_session_predicate!("s."),
+    ))
     .bind(session_id)
     .bind(user_id)
     .bind(hash)

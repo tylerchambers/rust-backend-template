@@ -68,9 +68,7 @@ impl Administration {
         org: OrganizationId,
     ) -> Result<Box<dyn AdminReadTransaction>, Error> {
         let mut tx = self.uow.begin_admin_read(org).await?;
-        if !tx.is_admin(actor, org).await? {
-            return Err(Error::Forbidden);
-        }
+        tx.require_admin(actor, org).await?;
         Ok(tx)
     }
 

@@ -2,7 +2,7 @@ use super::{
     Database,
     authentication::{charge_budget, lock_mailboxes, token_hash},
     invitations::pending_invitation_predicate,
-    sessions::touch_live_session,
+    sessions::{live_session_predicate, touch_live_session},
 };
 use domain::Error;
 use sqlx::{Postgres, Transaction};
@@ -27,14 +27,13 @@ impl Caller {
     // Non-locking precheck before discovering which mailbox and tenant locks
     // we need. This snapshot alone never authorizes a mutation.
     async fn resolve<'e>(executor: impl sqlx::PgExecutor<'e>, hash: &[u8]) -> Result<Self, Error> {
-        sqlx::query_as(
+        sqlx::query_as(concat!(
             "SELECT u.id AS user_id,s.id AS session_id,u.email,
             s.created_at > clock_timestamp() - make_interval(mins => $2) AS recent_sign_in
             FROM sessions s JOIN users u ON u.id=s.user_id
-            WHERE s.token_hash=$1 AND NOT u.disabled AND s.revoked_at IS NULL
-            AND s.expires_at>clock_timestamp()
-            AND s.last_seen_at>clock_timestamp()-interval '30 minutes'",
-        )
+            WHERE s.token_hash=$1 AND ",
+            live_session_predicate!("s.", "u."),
+        ))
         .bind(hash)
         .bind(RECENT_SIGN_IN_MINUTES)
         .fetch_optional(executor)

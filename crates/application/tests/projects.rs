@@ -83,7 +83,7 @@ impl ProjectUnitOfWork for Memory {
 }
 #[async_trait]
 impl TenantAuthority for Work {
-    async fn is_admin(&mut self, actor: &Actor, org: OrganizationId) -> Result<bool, Error> {
+    async fn admin_status(&mut self, actor: &Actor, org: OrganizationId) -> Result<bool, Error> {
         if self.state.sessions.get(&actor.session_id.into_uuid()) != Some(&actor.user_id) {
             return Err(Error::Unauthenticated);
         }
@@ -167,7 +167,7 @@ impl ProjectRepository for Work {
 impl ProjectTransaction for Work {
     async fn commit_change(mut self: Box<Self>, actor: &Actor) -> Result<(), Error> {
         let org = self.requested;
-        self.is_admin(actor, org).await?;
+        self.require_member(actor, org).await?;
         self.commit().await
     }
 }

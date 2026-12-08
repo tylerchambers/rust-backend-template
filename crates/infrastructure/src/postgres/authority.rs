@@ -1,4 +1,5 @@
 //! Explicit identity -> session ordering shared by tenant authority readers.
+use super::sessions::live_session_predicate;
 use application::Actor;
 use domain::Error;
 use sqlx::{Postgres, Transaction};
@@ -31,16 +32,16 @@ pub(crate) async fn live_email(
     tx: &mut Transaction<'_, Postgres>,
     actor: &Actor,
 ) -> Result<Option<String>, Error> {
-    sqlx::query_scalar(
+    sqlx::query_scalar(concat!(
         r"
         SELECT u.email
         FROM users u JOIN sessions s ON s.user_id=u.id
         WHERE u.id=$1 AND s.id=$2
-        AND NOT u.disabled AND s.revoked_at IS NULL
-        AND s.expires_at>clock_timestamp()
-        AND s.last_seen_at>clock_timestamp()-interval '30 minutes'
+        AND ",
+        live_session_predicate!("s.", "u."),
+        r"
         ",
-    )
+    ))
     .bind(actor.user_id.into_uuid())
     .bind(actor.session_id.into_uuid())
     .fetch_optional(&mut **tx)
@@ -96,7 +97,7 @@ impl TenantWork {
     ) -> Result<(), Error> {
         // Non-locking MVCC check: reject unauthorized callers before acquiring
         // organization or identity row locks.
-        let allowed: bool = sqlx::query_scalar(
+        let allowed: bool = sqlx::query_scalar(concat!(
             r"
             SELECT EXISTS(
                 SELECT 1
@@ -107,13 +108,12 @@ impl TenantWork {
                   AND m.user_id = $2
                   AND (NOT $4 OR m.is_admin)
                   AND s.id = $3
-                  AND NOT u.disabled
-                  AND s.revoked_at IS NULL
-                  AND s.expires_at > clock_timestamp()
-                  AND s.last_seen_at > clock_timestamp() - interval '30 minutes'
+                  AND ",
+            live_session_predicate!("s.", "u."),
+            r"
             )
             ",
-        )
+        ))
         .bind(organization.into_uuid())
         .bind(actor.user_id.into_uuid())
         .bind(actor.session_id.into_uuid())
@@ -200,7 +200,7 @@ impl IntoAuthorized<dyn AuthorizedInvitationTransaction> for TenantWork {
 
 #[async_trait]
 impl TenantAuthority for TenantWork {
-    async fn is_admin(
+    async fn admin_status(
         &mut self,
         actor: &Actor,
         organization: OrganizationId,

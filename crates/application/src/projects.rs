@@ -86,7 +86,7 @@ impl Projects {
         org: OrganizationId,
     ) -> Result<Box<dyn ProjectTransaction>, Error> {
         let mut tx = self.uow.begin_projects(org).await?;
-        tx.is_admin(actor, org).await?;
+        tx.require_member(actor, org).await?;
         Ok(tx)
     }
     /// Create a project with an atomic audit record and durable change job.
@@ -179,9 +179,7 @@ impl Projects {
         expected: i64,
     ) -> Result<(), Error> {
         let mut tx = self.uow.begin_projects(org).await?;
-        if !tx.is_admin(actor, org).await? {
-            return Err(Error::Forbidden);
-        }
+        tx.require_admin(actor, org).await?;
         tx.load_project(id).await?.expect_version(expected)?;
         tx.delete_project(id, expected).await?;
         tx.audit(actor, "project.deleted", id.into_uuid()).await?;

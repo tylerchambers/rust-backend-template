@@ -144,7 +144,7 @@ impl Organizations {
         org: OrganizationId,
     ) -> Result<OrganizationSummary, Error> {
         let mut tx = self.uow.begin_organization(org).await?;
-        let is_admin = tx.is_admin(actor, org).await?;
+        let is_admin = tx.admin_status(actor, org).await?;
         let name = tx.load_organization().await?;
         tx.commit().await?;
         Ok(OrganizationSummary {
@@ -164,7 +164,7 @@ impl Organizations {
         after: Option<UserId>,
     ) -> Result<Vec<MemberSummary>, Error> {
         let mut tx = self.uow.begin_organization(org).await?;
-        tx.is_admin(actor, org).await?;
+        tx.require_member(actor, org).await?;
         let rows = tx.list_members(after).await?;
         tx.commit().await?;
         Ok(rows)
