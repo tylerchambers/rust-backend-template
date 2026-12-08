@@ -1,9 +1,51 @@
 use infrastructure::InfraResult;
+use std::env::VarError;
 
 pub struct Config {
     pub(crate) database: String,
     pub(crate) origin: String,
-    pub(crate) capture: bool,
+    pub(crate) mail: MailConfig,
+}
+
+pub(crate) enum MailConfig {
+    Capture { port: u16 },
+    Smtp(SmtpConfig),
+}
+
+pub(crate) struct SmtpConfig {
+    pub(crate) host: String,
+    pub(crate) username: String,
+    pub(crate) password: String,
+    pub(crate) from: String,
+}
+
+impl MailConfig {
+    fn load(mail: &str) -> InfraResult<Self> {
+        if mail == "capture" {
+            let port = std::env::var("SMTP_PORT").ok();
+            return Ok(Self::Capture {
+                port: Config::capture_port(port.as_deref())?,
+            });
+        }
+        let host = optional_env("SMTP_HOST")?;
+        let username = optional_env("SMTP_USERNAME")?;
+        let password = optional_env("SMTP_PASSWORD")?;
+        let from = optional_env("SMTP_FROM")?;
+        Ok(Self::Smtp(Config::smtp_config(
+            host.as_deref(),
+            username.as_deref(),
+            password.as_deref(),
+            from.as_deref(),
+        )?))
+    }
+}
+
+fn optional_env(name: &str) -> InfraResult<Option<String>> {
+    match std::env::var(name) {
+        Ok(value) => Ok(Some(value)),
+        Err(VarError::NotPresent) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 impl Config {
     /// Validate the canonical public origin and mail mode.
@@ -33,6 +75,41 @@ impl Config {
         &self.origin
     }
 
+    /// Parse the loopback capture SMTP port, defaulting to 1025.
+    ///
+    /// # Errors
+    /// Returns an error when the port is not a valid `u16`.
+    pub fn capture_port(raw: Option<&str>) -> InfraResult<u16> {
+        Ok(raw.unwrap_or("1025").parse()?)
+    }
+
+    /// Validate that the production SMTP settings are present.
+    ///
+    /// # Errors
+    /// Returns an error for any missing SMTP setting.
+    pub fn validate_smtp(
+        host: Option<&str>,
+        username: Option<&str>,
+        password: Option<&str>,
+        from: Option<&str>,
+    ) -> InfraResult<()> {
+        Self::smtp_config(host, username, password, from).map(|_| ())
+    }
+
+    fn smtp_config(
+        host: Option<&str>,
+        username: Option<&str>,
+        password: Option<&str>,
+        from: Option<&str>,
+    ) -> InfraResult<SmtpConfig> {
+        Ok(SmtpConfig {
+            host: host.ok_or(VarError::NotPresent)?.to_owned(),
+            username: username.ok_or(VarError::NotPresent)?.to_owned(),
+            password: password.ok_or(VarError::NotPresent)?.to_owned(),
+            from: from.ok_or(VarError::NotPresent)?.to_owned(),
+        })
+    }
+
     /// Load the common database, origin and mail settings for a runtime process.
     ///
     /// # Errors
@@ -45,10 +122,11 @@ impl Config {
             &mail,
             std::env::var("ENVIRONMENT").as_deref() == Ok("development"),
         )?;
+        let database = std::env::var("DATABASE_URL")?;
         Ok(Self {
-            database: std::env::var("DATABASE_URL")?,
+            database,
             origin,
-            capture: mail == "capture",
+            mail: MailConfig::load(&mail)?,
         })
     }
 }

@@ -1,4 +1,5 @@
 use crate::Config;
+use crate::config::MailConfig;
 use infrastructure::InfraResult;
 use infrastructure::smtp::SmtpMailer;
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -23,24 +24,21 @@ impl Config {
     /// Construct the mail adapter for the configured delivery mode.
     ///
     /// # Errors
-    /// Returns an error for missing or invalid SMTP settings.
+    /// Returns an error for invalid SMTP settings.
     pub fn mail(&self) -> InfraResult<Arc<SmtpMailer>> {
-        if self.capture {
-            Ok(Arc::new(SmtpMailer::local_capture(
+        match &self.mail {
+            MailConfig::Capture { port } => Ok(Arc::new(SmtpMailer::local_capture(
                 "127.0.0.1",
-                std::env::var("SMTP_PORT")
-                    .unwrap_or_else(|_| "1025".into())
-                    .parse()?,
+                *port,
                 &self.origin,
-            )?))
-        } else {
-            Ok(Arc::new(SmtpMailer::production(
-                &std::env::var("SMTP_HOST")?,
-                std::env::var("SMTP_USERNAME")?,
-                std::env::var("SMTP_PASSWORD")?,
-                &std::env::var("SMTP_FROM")?,
+            )?)),
+            MailConfig::Smtp(smtp) => Ok(Arc::new(SmtpMailer::production(
+                &smtp.host,
+                smtp.username.clone(),
+                smtp.password.clone(),
+                &smtp.from,
                 self.origin.clone(),
-            )?))
+            )?)),
         }
     }
 }
