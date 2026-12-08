@@ -168,8 +168,6 @@ export function useAccountActivity() {
 		mutationFn: () => authentication.signOut(),
 		onSuccess: () => sessionNotifier.notify(),
 		onSettled: invalidateIdentity,
-		networkMode: "always",
-		retry: false,
 	});
 	return { changingSession, logout };
 }

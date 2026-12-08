@@ -12,7 +12,6 @@ export function useIdentity() {
 	const identity = useQuery({
 		queryKey: identityQueryKey,
 		queryFn: ({ signal }) => authentication.currentAccount(signal),
-		retry: false,
 		staleTime: 0,
 		gcTime: 0,
 		refetchOnMount: "always",
@@ -48,9 +47,7 @@ export function useSignInLink(checking: boolean) {
 	const authentication = useAuthentication();
 	const request = useMutation({
 		mutationFn: (email: string) => authentication.requestLink(email),
-		retry: false,
 		gcTime: 0,
-		networkMode: "always",
 	});
 	function requestLink(email: string): void {
 		const trimmed = email.trim();

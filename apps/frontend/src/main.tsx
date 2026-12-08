@@ -16,7 +16,10 @@ const root = document.getElementById("root");
 if (!root) throw new Error("Missing application root");
 
 const queries = new QueryClient({
-	defaultOptions: { queries: { retry: false } },
+	defaultOptions: {
+		queries: { retry: false },
+		mutations: { retry: false, networkMode: "always" },
+	},
 });
 const sessionNotifier = new BrowserSessionNotifier();
 const services = createWorkspaceServices({

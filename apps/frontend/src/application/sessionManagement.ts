@@ -22,8 +22,6 @@ export function useSessionManagement() {
 	const update = useMutation({
 		mutationKey: sessionChangeKey,
 		mutationFn: (change: SessionChange) => changeSession(client, change),
-		retry: false,
-		networkMode: "always",
 		onSettled: async () => {
 			// Even a lost response may have rotated or revoked this browser’s session.
 			sessionNotifier.notify();

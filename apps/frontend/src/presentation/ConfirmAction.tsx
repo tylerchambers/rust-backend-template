@@ -74,8 +74,6 @@ export function ConfirmAction({
 
 	const confirm = useMutation({
 		mutationFn: submit,
-		networkMode: "always",
-		retry: false,
 		onSuccess,
 		onSettled: () => {
 			submitting.current = false;

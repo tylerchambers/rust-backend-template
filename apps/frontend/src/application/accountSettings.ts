@@ -27,17 +27,13 @@ export function useAccountSettings() {
 			await checkAccount();
 			await authentication.requestEmailChange(email);
 		},
-		retry: false,
 		gcTime: 0,
-		networkMode: "always",
 	});
 	const confirm = useMutation({
 		mutationKey: sessionChangeKey,
 		mutationFn: (proof: string) => authentication.confirmEmailChange(proof),
 		onSettled: recheckAfterSignOut,
-		retry: false,
 		gcTime: 0,
-		networkMode: "always",
 	});
 	async function deleteAccount(): Promise<void> {
 		await checkAccount();

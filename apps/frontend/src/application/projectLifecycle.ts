@@ -140,8 +140,6 @@ export function useProjectCreation(organizationId: string) {
 	return useMutation({
 		mutationFn: (name: string) =>
 			applyProjectCreation(client, cache, organizationId, name),
-		networkMode: "always",
-		retry: false,
 	});
 }
 
@@ -151,8 +149,6 @@ export function useOrganizationCreation() {
 	return useMutation({
 		mutationFn: (name: string) =>
 			applyOrganizationCreation(client, cache, name),
-		networkMode: "always",
-		retry: false,
 	});
 }
 
@@ -169,8 +165,6 @@ export function useRenameProject(project: ProjectIdentity) {
 	const mutation = useMutation({
 		mutationFn: (name: string) =>
 			applyProjectRename(client, cache, project, name),
-		networkMode: "always",
-		retry: false,
 	});
 	const sync = useCallback(
 		(updated: Project) => applyProjectRecord(cache, updated),
