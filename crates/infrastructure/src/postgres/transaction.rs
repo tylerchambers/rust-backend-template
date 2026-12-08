@@ -23,7 +23,7 @@ pub(crate) struct AuthorizedDiscoveryWork {
     pub(crate) user_id: domain::UserId,
 }
 fn storage(error: sqlx::Error) -> Error {
-    errors::unavailable(error, "projects")
+    errors::unavailable(error, "tenant")
 }
 impl Database {
     pub(super) async fn tenant_work(
@@ -33,7 +33,7 @@ impl Database {
         let tx = self
             .begin_tenant(organization.into_uuid())
             .await
-            .map_err(|error| errors::unavailable(error, "projects"))?;
+            .map_err(|error| errors::unavailable(error, "tenant"))?;
         Ok(TenantWork {
             tx,
             organization: organization.into_uuid(),

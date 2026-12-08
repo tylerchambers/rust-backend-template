@@ -1,5 +1,9 @@
-use super::Database;
+use super::{Database, errors};
 use prometheus_client::metrics::gauge::Gauge;
+
+fn storage(error: sqlx::Error) -> domain::Error {
+    errors::unavailable(error, "metrics")
+}
 impl Database {
     pub async fn ready(&self) -> bool {
         matches!(
@@ -19,8 +23,8 @@ impl Database {
         &self,
         registry: &mut prometheus_client::registry::Registry,
     ) -> Result<(), domain::Error> {
-        let (queued,retry,dead):(i64,i64,i64)=sqlx::query_as("SELECT count(*) FILTER(WHERE state IN ('available','scheduled')),count(*) FILTER(WHERE state='retryable'),count(*) FILTER(WHERE state='discarded') FROM river_job").fetch_one(&self.pool).await.map_err(|_|domain::Error::Unavailable)?;
-        let (lag, retries): (f64, i64) = sqlx::query_as("SELECT coalesce(max(greatest(0,extract(epoch FROM clock_timestamp()-scheduled_at))) FILTER(WHERE state IN ('available','retryable')),0)::float8, coalesce(sum(greatest(attempt-1,0)),0)::bigint FROM river_job").fetch_one(&self.pool).await.map_err(|_|domain::Error::Unavailable)?;
+        let (queued,retry,dead):(i64,i64,i64)=sqlx::query_as("SELECT count(*) FILTER(WHERE state IN ('available','scheduled')),count(*) FILTER(WHERE state='retryable'),count(*) FILTER(WHERE state='discarded') FROM river_job").fetch_one(&self.pool).await.map_err(storage)?;
+        let (lag, retries): (f64, i64) = sqlx::query_as("SELECT coalesce(max(greatest(0,extract(epoch FROM clock_timestamp()-scheduled_at))) FILTER(WHERE state IN ('available','retryable')),0)::float8, coalesce(sum(greatest(attempt-1,0)),0)::bigint FROM river_job").fetch_one(&self.pool).await.map_err(storage)?;
         for (name, help, value) in [
             (
                 "river_attempt_retries",
