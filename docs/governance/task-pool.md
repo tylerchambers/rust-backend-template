@@ -1,30 +1,31 @@
 # Optimization task pool
 
 Evidence-backed findings from the 2026-12-08 inventory. Dispositions:
-**queued** (will fix), **accepted** (deliberate deviation, rationale recorded),
-**pending-product** (needs an owner/product decision; not touched).
+**done** (shipped on `governance/architecture`), **accepted** (deliberate
+deviation, rationale recorded), **pending-product** (needs an owner/product
+decision; not touched).
 
-## Queued
+## Done
 
-| ID | Finding | Value/Risk | Plan |
-|----|---------|-----------|------|
-| B1 | Live-session SQL predicate (`last_seen_at` idle window, `revoked_at IS NULL`, `expires_at`, `NOT disabled`) restated 8× across `postgres/sessions.rs` (5), `accounts.rs` (1), `authority.rs` (2). Only one variant covered by `authenticated_session_sql!`. | med/low | Canonical `live_session` predicate macro in `sessions.rs`, mirroring `pending_invitation_predicate!`; substitute all 8 sites. |
-| B2 | `TenantAuthority::is_admin` bool is load-bearing at 3 call sites and silently discarded at 3 others — two authorization semantics behind one method. | med/low | Split into `require_member` / `require_admin`; keep a status read only where the bool is data (`organizations::get`). |
-| B3 | Last-admin guard duplicated with divergent shapes in `application/memberships.rs` (`depart` vs `change_role`). | low-med/low | One private helper. |
-| B4 | Route table in 3 places: `api/router.rs`, hard-coded path list in `middleware/security.rs`, `openapi.rs`. Forgotten middleware update silently degrades admission to write-budget. | med/low-med | Single canonical const list of authentication-admission paths; middleware matches it; contract test pins. |
-| B5 | `postgres/metrics.rs` maps sqlx errors with `|_| Error::Unavailable`, bypassing the canonical `errors::unavailable` translator (unclassified, unlogged). | low-med/low | Route through `errors::unavailable(error, "metrics")`. |
-| B6 | `postgres/transaction.rs` labels all tenant-transaction storage errors `operation="projects"` though it serves all entity modules. | low/none | Label `"tenant"`. |
-| B7 | `application/src/lib.rs` re-exports only 3 of 6 services. | low/low | Consistent surface. |
-| B8 | SMTP env vars parsed inside `bootstrap/services.rs::mail()` constructor instead of `config.rs` with the rest. | low/low | Parse in `Config::load`, pass to `mail()`. |
-| T1 | `compose.api.yaml` sets `REDIS_URL:` (null) which unsets it even when an operator supplies it via env file — contradicts `.env.example`. | med/low | `REDIS_URL: ${REDIS_URL:-}` passthrough. |
-| T2 | `scripts/__pycache__/*.pyc` tracked in git; `.gitignore` has no Python entries. | med/low | Untrack + ignore `__pycache__/`. |
-| F1 | Frontend: two error channels (`WorkspaceHttpError`+`workspaceError` vs `AuthenticationError` + 5 bespoke status switches) with duplicated status→copy mapping. | high/med | One error type carrying status; one mapper owns all status→copy; per-call overrides only where copy is genuinely specific. |
-| F2 | Frontend: project mutations + create-organization bypass `application/` and do cache surgery inline in presentation; team/org-lifecycle go through `application/`. | high/low | `application/projectLifecycle.ts` + create-org move, mirroring `organizationLifecycle.ts`. |
-| F3 | Frontend: infinite-list page skeleton copy-pasted in 7 presentation files (~30-45 lines each, character-identical retry branching). | med/low | One `PagedQuery` wrapper; adopt in all 7. |
-| F4 | Frontend: `Sessions.tsx` reimplements confirm-dialog focus capture/restore instead of canonical `ConfirmAction` (used by 8 sites). | med/med | Render `ConfirmAction`; shrink `useSessionManagement`. |
-| F5 | Frontend: `nextIdCursor` helper under-adopted; `sessions.ts`/`members.ts` inline the same expression. | low/low | Parameterize key, reuse. |
-| F6 | Frontend: `components/ui/separator.tsx` orphaned (zero imports). | low/low | Delete. |
-| F7 | Frontend: mutation defaults (`retry: false, networkMode: "always", gcTime: 0`) restated ~8×. | low/low | Centralize in QueryClient `mutationDefaults`. |
+| ID | Finding | Resolution | Commit |
+|----|---------|-----------|--------|
+| B1 | Live-session SQL predicate restated 8× across `postgres/sessions.rs`, `accounts.rs`, `authority.rs`. | `live_session_predicate!` macro owns the one idle-window clause; all 8 sites consume it. Variants without the user-disabled clause preserved. | 779430f |
+| B2 | `TenantAuthority::is_admin` bool: load-bearing at 3 sites, silently discarded at 3 others. | Split: `require_member` / `require_admin` gates; `admin_status` remains only as response data. | 779430f |
+| B3 | Last-admin guard duplicated in `memberships.rs` (`depart` vs `change_role`). | One `ensure_not_last_admin` helper. | 8a1acb1 |
+| B4 | Auth-admission route list hard-coded in `middleware/security.rs`, drifting from `router.rs`. | `router::AUTH_ADMISSION_ROUTES` const consumed by the middleware; behavior pinned by DB-backed 429 tests. | 65179a2 |
+| B5 | `postgres/metrics.rs` bypassed the canonical `errors::unavailable` translator. | Standard per-file `storage` shim, label `"metrics"`. | 749f958 |
+| B6 | `postgres/transaction.rs` mislabeled all tenant errors `operation="projects"`. | Label `"tenant"`. | 749f958 |
+| B7 | `application/src/lib.rs` re-exported only 3 of 6 services. | All six re-exported uniformly. | 8a1acb1 |
+| B8 | SMTP env parsed inside `bootstrap/services.rs::mail()`. | `Config::load` parses `MailConfig`; `mail()` consumes it. Same error kinds/order. | 13bbe01 |
+| T1 | `compose.api.yaml` `REDIS_URL:` null unset operator-supplied values. | `${REDIS_URL:-}` passthrough. | 6db67ca |
+| T2 | `scripts/__pycache__/*.pyc` tracked; no Python ignores. | Untracked; `__pycache__/`/`*.pyc` ignored. | 6db67ca |
+| F1 | Two frontend error channels with duplicated status→copy switches. | `WorkspaceHttpError` carries status + optional `StatusCopy` overrides; `workspaceError` is the sole resolver; 5 switches deleted. Two copy unifications (session 429, unknown-error fallback). | 9cfe9aa |
+| F2 | Project/org-creation mutations bypassed `application/`; cache surgery inline in presentation. | `application/projectLifecycle.ts` owns all project mutations + org creation, mirroring `organizationLifecycle.ts`; 7 new tests. | 6e5f2c0 |
+| F3 | Infinite-list skeleton copy-pasted in 7 pages (~30-45 lines each). | `presentation/shared/PagedQuery.tsx`; adopted in all 7. Net −213 lines in wave B. | 5f1e7f1 |
+| F4 | `Sessions.tsx` reimplemented the confirm dialog instead of `ConfirmAction`. | Renders `ConfirmAction` (+ optional `fallbackFocusRef`); `useSessionManagement` shrunk to list + mutation. | 5f1e7f1 |
+| F5 | `nextIdCursor` under-adopted (sessions/members inlined it). | Key-parameterized; reused. | 9cfe9aa |
+| F6 | `components/ui/separator.tsx` orphaned. | Deleted. | 9cfe9aa |
+| F7 | Mutation defaults restated ~9× across 7 files. | `defaultOptions.mutations` on both query clients; `gcTime: 0` stays inline where load-bearing. | 555829d |
 
 ## Accepted deviations (rationale recorded, do not churn)
 
