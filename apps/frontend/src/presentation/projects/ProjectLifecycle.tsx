@@ -1,20 +1,8 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type JSX, useState } from "react";
-import { useBackend } from "../../application/backend";
+import { useProjectChange } from "../../application/projectLifecycle";
 import { Button } from "../../components/ui/button";
-import { auditEventsKey } from "../../infrastructure/audit";
-import {
-	deleteProject,
-	type Project,
-	projectDetail,
-	projectListKey,
-	setProjectArchived,
-} from "../../infrastructure/projects";
-import {
-	isVersionConflict,
-	isWorkspaceUnavailableToUser,
-} from "../../infrastructure/workspaceResponse";
+import type { Project } from "../../infrastructure/projects";
 import { ConfirmAction } from "../ConfirmAction";
 
 const actions = {
@@ -40,39 +28,15 @@ export function ProjectLifecycle({
 	project: Project;
 	isAdmin: boolean;
 }): JSX.Element {
-	const client = useBackend();
-	const cache = useQueryClient();
 	const navigate = useNavigate();
+	const change = useProjectChange();
 	const [decision, setDecision] = useState<Decision | null>(null);
 	const statusAction = project.archived ? "restore" : "archive";
 
 	async function submit({ action, reviewed }: Decision): Promise<void> {
-		const org = reviewed.organizationId;
-		const detail = projectDetail(client, org, reviewed.id).queryKey;
-		try {
-			if (action === "delete") {
-				await deleteProject(client, reviewed);
-				cache.removeQueries({ queryKey: projectListKey(org) });
-				cache.removeQueries({ queryKey: detail });
-			} else {
-				const updated = await setProjectArchived(
-					client,
-					reviewed,
-					action === "archive",
-				);
-				await cache.cancelQueries({ queryKey: detail });
-				cache.setQueryData(detail, (old) =>
-					!old || old.version <= updated.version ? updated : old,
-				);
-				void cache.invalidateQueries({ queryKey: projectListKey(org) });
-			}
-			void cache.invalidateQueries({ queryKey: auditEventsKey(org) });
-		} catch (error) {
-			if (isVersionConflict(error) || isWorkspaceUnavailableToUser(error)) {
-				void cache.invalidateQueries({ queryKey: detail });
-			}
-			throw error;
-		}
+		await change(reviewed, {
+			kind: action === "restore" ? "unarchive" : action,
+		});
 	}
 
 	return (

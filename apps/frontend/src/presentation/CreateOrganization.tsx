@@ -1,7 +1,6 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type JSX, useId, useState } from "react";
-import { useBackend } from "../application/backend";
+import { useOrganizationCreation } from "../application/projectLifecycle";
 import { Button } from "../components/ui/button";
 import {
 	Card,
@@ -12,29 +11,18 @@ import {
 } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { workspaceName } from "../domain/workspace";
-import {
-	createOrganization,
-	organizationListKey,
-} from "../infrastructure/organizations";
 import { workspaceError } from "../infrastructure/workspaceResponse";
 import { QueryErrorAlert, Spinner } from "./shared/Feedback";
 import { FormField } from "./shared/FormField";
 
 export function CreateOrganization(): JSX.Element {
-	const client = useBackend();
-	const cache = useQueryClient();
 	const navigate = useNavigate();
 	const nameId = useId();
 	const [name, setName] = useState("");
 	const parsed = workspaceName.safeParse(name);
 	const nameError =
 		name && !parsed.success ? parsed.error.issues[0]?.message : undefined;
-	const create = useMutation({
-		mutationFn: (newName: string) => createOrganization(client, newName),
-		networkMode: "always",
-		retry: false,
-		onSuccess: () => cache.invalidateQueries({ queryKey: organizationListKey }),
-	});
+	const create = useOrganizationCreation();
 
 	return (
 		<Card className="max-w-lg">

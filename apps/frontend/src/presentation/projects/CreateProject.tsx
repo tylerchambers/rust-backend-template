@@ -1,7 +1,6 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type JSX, useId, useState } from "react";
-import { useBackend } from "../../application/backend";
+import { useProjectCreation } from "../../application/projectLifecycle";
 import { Button } from "../../components/ui/button";
 import {
 	Card,
@@ -12,7 +11,6 @@ import {
 } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
 import { workspaceName } from "../../domain/workspace";
-import { createProject, projectList } from "../../infrastructure/projects";
 import { workspaceError } from "../../infrastructure/workspaceResponse";
 import { QueryErrorAlert, Spinner } from "../shared/Feedback";
 import { FormField } from "../shared/FormField";
@@ -22,8 +20,6 @@ export function CreateProject({
 }: {
 	organizationId: string;
 }): JSX.Element {
-	const client = useBackend();
-	const cache = useQueryClient();
 	const navigate = useNavigate();
 	const nameId = useId();
 	const projectsPage = {
@@ -34,16 +30,7 @@ export function CreateProject({
 	const parsed = workspaceName.safeParse(name);
 	const nameError =
 		name && !parsed.success ? parsed.error.issues[0]?.message : undefined;
-	const create = useMutation({
-		mutationFn: (newName: string) =>
-			createProject(client, organizationId, newName),
-		networkMode: "always",
-		retry: false,
-		onSuccess: () =>
-			cache.invalidateQueries({
-				queryKey: projectList(client, organizationId).queryKey,
-			}),
-	});
+	const create = useProjectCreation(organizationId);
 
 	return (
 		<Card className="max-w-lg">

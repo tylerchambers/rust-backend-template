@@ -1,15 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useBackend } from "../../application/backend";
+import { useRenameProject } from "../../application/projectLifecycle";
 import { workspaceName } from "../../domain/workspace";
 import {
 	type Project,
 	projectConflictDetail,
-	projectDetail,
-	projectDetailKey,
-	projectList,
-	projectSearchPrefix,
-	renameProject,
 } from "../../infrastructure/projects";
 import {
 	isVersionConflict,
@@ -42,17 +38,11 @@ export function useProjectRename(
 	onCancel: () => void,
 ): ProjectRename {
 	const client = useBackend();
-	const cache = useQueryClient();
 	// List refetches must not replace the version against which this draft was made.
 	const [base, setBase] = useState(project);
 	const [name, setDraftName] = useState(project.name);
 	const parsed = workspaceName.safeParse(name);
-	const rename = useMutation({
-		mutationFn: (newName: string) => renameProject(client, base, newName),
-		networkMode: "always",
-		retry: false,
-		onSuccess: updateCache,
-	});
+	const { mutation: rename, sync, refreshDetail } = useRenameProject(base);
 	const hasConflict = isVersionConflict(rename.error);
 	const latest = useQuery({
 		...projectConflictDetail(
@@ -69,18 +59,15 @@ export function useProjectRename(
 			latest.isError &&
 			isWorkspaceUnavailableToUser(latest.error)
 		) {
-			void cache.invalidateQueries({
-				queryKey: projectDetailKey(project.organizationId, project.id),
-				exact: true,
-			});
+			refreshDetail(project.organizationId, project.id);
 		}
 	}, [
-		cache,
 		hasConflict,
 		latest.error,
 		latest.isError,
 		project.id,
 		project.organizationId,
+		refreshDetail,
 	]);
 	const conflict = conflictState();
 	const canSave = !conflict && parsed.success && name !== base.name;
@@ -88,30 +75,6 @@ export function useProjectRename(
 	function setName(next: string): void {
 		setDraftName(next);
 		if (!hasConflict && rename.isError) rename.reset();
-	}
-
-	function updateCache(updated: Project): void {
-		cache.setQueryData(
-			projectDetail(client, updated.organizationId, updated.id).queryKey,
-			(old) => (!old || old.version <= updated.version ? updated : old),
-		);
-		cache.setQueryData(
-			projectList(client, project.organizationId).queryKey,
-			(old) =>
-				old && {
-					...old,
-					pages: old.pages.map((page) =>
-						page.map((item) =>
-							item.id === updated.id && item.version <= updated.version
-								? updated
-								: item,
-						),
-					),
-				},
-		);
-		void cache.invalidateQueries({
-			queryKey: projectSearchPrefix(updated.organizationId),
-		});
 	}
 
 	function conflictState(): Conflict | null {
@@ -134,7 +97,7 @@ export function useProjectRename(
 			version: current.version,
 			accept: () => {
 				setBase(current);
-				updateCache(current);
+				sync(current);
 				rename.reset();
 			},
 		};
@@ -160,7 +123,7 @@ export function useProjectRename(
 		},
 		cancel: () => {
 			if (hasConflict && latest.isSuccess && !latest.isFetching)
-				updateCache(latest.data);
+				sync(latest.data);
 			onCancel();
 		},
 	};
