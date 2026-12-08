@@ -18,17 +18,10 @@ import {
 import { hasMultipleAdmins, type Member } from "../domain/team";
 import { roleLabel } from "../domain/workspace";
 import { memberList } from "../infrastructure/members";
-import {
-	isWorkspaceUnavailableToUser,
-	workspaceError,
-} from "../infrastructure/workspaceResponse";
+import { isWorkspaceUnavailableToUser } from "../infrastructure/workspaceResponse";
 import { ConfirmAction } from "./ConfirmAction";
-import {
-	LoadingNotice,
-	LoadMoreButton,
-	QueryErrorAlert,
-	StatusNotice,
-} from "./shared/Feedback";
+import { StatusNotice } from "./shared/Feedback";
+import { PagedQuery } from "./shared/PagedQuery";
 import { SectionHeader } from "./shared/PageHeader";
 import { RoleBadge } from "./shared/StatusBadge";
 
@@ -112,8 +105,6 @@ function OrganizationMembers({ organizationId, isAdmin }: Props): JSX.Element {
 	const client = useBackend();
 	const members = useInfiniteQuery(memberList(client, organizationId, isAdmin));
 	const [notice, setNotice] = useState("");
-	const rows = members.data?.pages.flat();
-	const multipleAdmins = rows !== undefined && hasMultipleAdmins(rows);
 
 	return (
 		<section
@@ -125,103 +116,88 @@ function OrganizationMembers({ organizationId, isAdmin }: Props): JSX.Element {
 			{notice && !isWorkspaceUnavailableToUser(members.error) && (
 				<StatusNotice message={notice} />
 			)}
-			{members.isPending && <LoadingNotice text="Loading members…" />}
-			{members.isError && (
-				<QueryErrorAlert
-					title={
-						members.isFetchNextPageError
-							? "Could not load more members"
-							: "Could not load members"
-					}
-					message={workspaceError(members.error)}
-					retrying={members.isFetching}
-					onRetry={() => {
-						if (members.isFetchNextPageError) void members.fetchNextPage();
-						else void members.refetch();
-					}}
-				/>
-			)}
-			{rows && !isWorkspaceUnavailableToUser(members.error) && (
-				<div className="flex flex-col gap-4">
-					<Table aria-label="Members">
-						<TableHeader>
-							<TableRow>
-								<TableHead scope="col">Member</TableHead>
-								<TableHead scope="col" className="w-28">
-									Role
-								</TableHead>
-								{isAdmin && <TableHead scope="col">Actions</TableHead>}
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{rows.length === 0 && (
+			<PagedQuery
+				query={members}
+				errorTitle="Could not load members"
+				loadMoreErrorTitle="Could not load more members"
+				loadingText="Loading members…"
+				loadMoreLabel="Load more members"
+			>
+				{(rows) => {
+					const multipleAdmins = hasMultipleAdmins(rows);
+					return (
+						<Table aria-label="Members">
+							<TableHeader>
 								<TableRow>
-									<TableCell
-										colSpan={isAdmin ? 3 : 2}
-										className="py-8 text-center text-muted-foreground"
-									>
-										No organization members.
-									</TableCell>
+									<TableHead scope="col">Member</TableHead>
+									<TableHead scope="col" className="w-28">
+										Role
+									</TableHead>
+									{isAdmin && <TableHead scope="col">Actions</TableHead>}
 								</TableRow>
-							)}
-							{rows.map((member) => {
-								const protectedAdmin = member.isAdmin && !multipleAdmins;
-								return (
-									<TableRow key={member.userId}>
-										<TableCell>
-											<div className="space-y-0.5">
-												<p
-													className={
-														member.email
-															? "font-medium text-foreground"
-															: "font-mono text-xs font-medium text-foreground"
-													}
-												>
-													{member.email ?? member.userId}
-												</p>
-												{member.email && (
-													<p className="font-mono text-xs text-muted-foreground">
-														{member.userId}
-													</p>
-												)}
-											</div>
+							</TableHeader>
+							<TableBody>
+								{rows.length === 0 && (
+									<TableRow>
+										<TableCell
+											colSpan={isAdmin ? 3 : 2}
+											className="py-8 text-center text-muted-foreground"
+										>
+											No organization members.
 										</TableCell>
-										<TableCell>
-											<RoleBadge isAdmin={member.isAdmin} />
-										</TableCell>
-										{isAdmin && (
-											<TableCell>
-												{members.isSuccess && !protectedAdmin && (
-													<MemberActions
-														organizationId={organizationId}
-														member={member}
-														onSuccess={setNotice}
-													/>
-												)}
-												{protectedAdmin && (
-													<p className="text-xs text-muted-foreground">
-														{members.hasNextPage
-															? "Load more members to check for another admin."
-															: "The organization must keep at least one admin."}
-													</p>
-												)}
-											</TableCell>
-										)}
 									</TableRow>
-								);
-							})}
-						</TableBody>
-					</Table>
-					{members.hasNextPage && !members.isFetchNextPageError && (
-						<LoadMoreButton
-							label="Load more members"
-							loading={members.isFetchingNextPage}
-							disabled={members.isFetching}
-							onClick={() => void members.fetchNextPage()}
-						/>
-					)}
-				</div>
-			)}
+								)}
+								{rows.map((member) => {
+									const protectedAdmin = member.isAdmin && !multipleAdmins;
+									return (
+										<TableRow key={member.userId}>
+											<TableCell>
+												<div className="space-y-0.5">
+													<p
+														className={
+															member.email
+																? "font-medium text-foreground"
+																: "font-mono text-xs font-medium text-foreground"
+														}
+													>
+														{member.email ?? member.userId}
+													</p>
+													{member.email && (
+														<p className="font-mono text-xs text-muted-foreground">
+															{member.userId}
+														</p>
+													)}
+												</div>
+											</TableCell>
+											<TableCell>
+												<RoleBadge isAdmin={member.isAdmin} />
+											</TableCell>
+											{isAdmin && (
+												<TableCell>
+													{members.isSuccess && !protectedAdmin && (
+														<MemberActions
+															organizationId={organizationId}
+															member={member}
+															onSuccess={setNotice}
+														/>
+													)}
+													{protectedAdmin && (
+														<p className="text-xs text-muted-foreground">
+															{members.hasNextPage
+																? "Load more members to check for another admin."
+																: "The organization must keep at least one admin."}
+														</p>
+													)}
+												</TableCell>
+											)}
+										</TableRow>
+									);
+								})}
+							</TableBody>
+						</Table>
+					);
+				}}
+			</PagedQuery>
 		</section>
 	);
 }

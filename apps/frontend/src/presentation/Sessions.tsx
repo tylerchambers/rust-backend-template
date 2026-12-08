@@ -1,6 +1,5 @@
 import { LogOut, RefreshCw } from "lucide-react";
-import { type JSX, useEffect, useRef } from "react";
-import { useSessionVerifying } from "../application/accountSession";
+import { type JSX, useRef, useState } from "react";
 import { useSessionManagement } from "../application/sessionManagement";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -10,13 +9,9 @@ import {
 } from "../infrastructure/sessions";
 import { workspaceError } from "../infrastructure/workspaceResponse";
 import { cn } from "../lib/utils";
-import {
-	LoadingNotice,
-	LoadMoreButton,
-	QueryErrorAlert,
-	Spinner,
-	StatusNotice,
-} from "./shared/Feedback";
+import { ConfirmAction } from "./ConfirmAction";
+import { QueryErrorAlert, StatusNotice } from "./shared/Feedback";
+import { PagedQuery } from "./shared/PagedQuery";
 import { SectionHeader } from "./shared/PageHeader";
 
 function details(change: SessionChange): string {
@@ -33,47 +28,15 @@ function details(change: SessionChange): string {
 }
 
 export function Sessions(): JSX.Element {
-	const { sessions, draft, update, locked, select, confirm, cancel, retry } =
-		useSessionManagement();
-	const verifying = useSessionVerifying();
-	const openerRef = useRef<HTMLElement | null>(null);
-	const cancelRef = useRef<HTMLButtonElement | null>(null);
+	const { sessions, update } = useSessionManagement();
+	const [selected, setSelected] = useState<SessionChange | null>(null);
 	const rotateRef = useRef<HTMLButtonElement | null>(null);
-	const rows = sessions.data?.pages.flat();
+	const locked = selected !== null || update.isPending;
 
 	function beginChange(change: SessionChange): void {
-		openerRef.current =
-			document.activeElement instanceof HTMLElement
-				? document.activeElement
-				: null;
-		select(change);
+		update.reset();
+		setSelected(change);
 	}
-
-	useEffect(() => {
-		if (draft && !verifying) {
-			cancelRef.current?.focus({ preventScroll: true });
-		}
-	}, [draft, verifying]);
-
-	useEffect(() => {
-		if (draft || update.isPending || verifying || !openerRef.current) return;
-		const opener = openerRef.current;
-		openerRef.current = null;
-		if (
-			document.activeElement !== document.body &&
-			document.activeElement !== null
-		) {
-			return;
-		}
-		if (opener.isConnected && !opener.matches(":disabled")) {
-			opener.focus({ preventScroll: true });
-		} else if (
-			rotateRef.current?.isConnected &&
-			!rotateRef.current.matches(":disabled")
-		) {
-			rotateRef.current.focus({ preventScroll: true });
-		}
-	}, [draft, update.isPending, verifying]);
 
 	return (
 		<section
@@ -108,45 +71,24 @@ export function Sessions(): JSX.Element {
 					</>
 				}
 			/>
-			{draft && (
-				<fieldset
-					aria-label="Confirm session change"
-					className={cn(
-						"space-y-3 rounded-lg border p-4",
-						draft.kind === "rotate"
-							? "border-border bg-muted/40"
-							: "border-destructive-border bg-destructive-subtle",
-					)}
-					onKeyDown={(event) => {
-						if (event.key === "Escape" && !update.isPending) {
-							event.preventDefault();
-							cancel();
-						}
+			{selected && (
+				<ConfirmAction
+					destructive={selected.kind !== "rotate"}
+					label={
+						selected.kind === "rotate"
+							? "Confirm rotation"
+							: "Confirm revocation"
+					}
+					description={details(selected)}
+					submit={async () => {
+						// Failures surface through update.isError below, as they did
+						// before the confirmation became a dialog.
+						await update.mutateAsync(selected).catch(() => undefined);
 					}}
-				>
-					<p className="text-sm text-foreground">{details(draft)}</p>
-					<div className="flex flex-wrap items-center gap-2">
-						<Button
-							size="sm"
-							variant={draft.kind === "rotate" ? "default" : "destructive"}
-							disabled={update.isPending}
-							onClick={confirm}
-						>
-							{update.isPending && <Spinner />}
-							Confirm {draft.kind === "rotate" ? "rotation" : "revocation"}
-						</Button>
-						<Button
-							ref={cancelRef}
-							size="sm"
-							variant="outline"
-							className="bg-background"
-							disabled={update.isPending}
-							onClick={cancel}
-						>
-							Cancel
-						</Button>
-					</div>
-				</fieldset>
+					onCancel={() => setSelected(null)}
+					onSuccess={() => setSelected(null)}
+					fallbackFocusRef={rotateRef}
+				/>
 			)}
 			{update.isError && (
 				<QueryErrorAlert
@@ -165,22 +107,17 @@ export function Sessions(): JSX.Element {
 					}
 				/>
 			)}
-			{sessions.isPending && <LoadingNotice text="Loading sessions…" />}
-			{sessions.isError && (
-				<QueryErrorAlert
-					title={
-						sessions.isFetchNextPageError
-							? "Could not load more sessions"
-							: "Could not load sessions"
-					}
-					message={workspaceError(sessions.error)}
-					retrying={sessions.isFetching}
-					onRetry={retry}
-				/>
-			)}
-			{rows && !isSessionUnavailable(sessions.error) && (
-				<div className="flex flex-col gap-4">
-					{rows.length === 0 ? (
+			<PagedQuery
+				query={sessions}
+				errorTitle="Could not load sessions"
+				loadMoreErrorTitle="Could not load more sessions"
+				loadingText="Loading sessions…"
+				loadMoreLabel="Load more sessions"
+				hideRows={isSessionUnavailable}
+				loadMoreDisabled={locked}
+			>
+				{(rows) =>
+					rows.length === 0 ? (
 						<div className="rounded-lg border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
 							No active sessions.
 						</div>
@@ -240,17 +177,9 @@ export function Sessions(): JSX.Element {
 								))}
 							</ul>
 						</div>
-					)}
-					{sessions.hasNextPage && !sessions.isFetchNextPageError && (
-						<LoadMoreButton
-							label="Load more sessions"
-							loading={sessions.isFetchingNextPage}
-							disabled={sessions.isFetching || locked}
-							onClick={() => void sessions.fetchNextPage()}
-						/>
-					)}
-				</div>
-			)}
+					)
+				}
+			</PagedQuery>
 		</section>
 	);
 }

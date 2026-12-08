@@ -2,15 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import type { JSX } from "react";
 import { useBackend } from "../application/backend";
 import { auditEvents } from "../infrastructure/audit";
-import {
-	isWorkspaceUnavailableToUser,
-	workspaceError,
-} from "../infrastructure/workspaceResponse";
-import {
-	LoadingNotice,
-	LoadMoreButton,
-	QueryErrorAlert,
-} from "./shared/Feedback";
+import { PagedQuery } from "./shared/PagedQuery";
 import { SectionHeader } from "./shared/PageHeader";
 
 export function AuditEvents({
@@ -19,7 +11,6 @@ export function AuditEvents({
 	organizationId: string;
 }): JSX.Element {
 	const events = useInfiniteQuery(auditEvents(useBackend(), organizationId));
-	const rows = events.data?.pages.flat();
 
 	return (
 		<section
@@ -29,28 +20,19 @@ export function AuditEvents({
 		>
 			<SectionHeader
 				title="Audit events"
-				{...(rows && rows.length > 0 ? { description: "Newest first" } : {})}
+				{...(events.data?.pages.some((page) => page.length > 0)
+					? { description: "Newest first" }
+					: {})}
 			/>
-			{events.isPending && <LoadingNotice text="Loading events…" />}
-			{events.isError && (
-				<QueryErrorAlert
-					title={
-						events.isFetchNextPageError
-							? "Could not load more events"
-							: "Could not load audit events"
-					}
-					message={workspaceError(events.error)}
-					retrying={events.isFetching}
-					onRetry={() =>
-						void (events.isFetchNextPageError
-							? events.fetchNextPage()
-							: events.refetch())
-					}
-				/>
-			)}
-			{rows && !isWorkspaceUnavailableToUser(events.error) && (
-				<div className="flex flex-col gap-4">
-					{rows.length === 0 ? (
+			<PagedQuery
+				query={events}
+				errorTitle="Could not load audit events"
+				loadMoreErrorTitle="Could not load more events"
+				loadingText="Loading events…"
+				loadMoreLabel="Load more events"
+			>
+				{(rows) =>
+					rows.length === 0 ? (
 						<div className="rounded-lg border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
 							No events recorded yet.
 						</div>
@@ -88,17 +70,9 @@ export function AuditEvents({
 								))}
 							</ol>
 						</div>
-					)}
-					{events.hasNextPage && !events.isFetchNextPageError && (
-						<LoadMoreButton
-							label="Load more events"
-							loading={events.isFetchingNextPage}
-							disabled={events.isFetching}
-							onClick={() => void events.fetchNextPage()}
-						/>
-					)}
-				</div>
-			)}
+					)
+				}
+			</PagedQuery>
 		</section>
 	);
 }

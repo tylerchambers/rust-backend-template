@@ -3,7 +3,6 @@ import {
 	useMutation,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useState } from "react";
 import {
 	changeSession,
 	type SessionChange,
@@ -20,7 +19,6 @@ export function useSessionManagement() {
 	const { account, recheck } = useAccountSession();
 	const options = sessionList(client);
 	const sessions = useInfiniteQuery(options);
-	const [draft, setDraft] = useState<SessionChange | null>(null);
 	const update = useMutation({
 		mutationKey: sessionChangeKey,
 		mutationFn: (change: SessionChange) => changeSession(client, change),
@@ -28,7 +26,6 @@ export function useSessionManagement() {
 		networkMode: "always",
 		onSettled: async () => {
 			// Even a lost response may have rotated or revoked this browser’s session.
-			setDraft(null);
 			sessionNotifier.notify();
 			const current = await recheck();
 			if (current && current.id === account.id) {
@@ -39,25 +36,5 @@ export function useSessionManagement() {
 			}
 		},
 	});
-	function select(change: SessionChange): void {
-		update.reset();
-		setDraft(change);
-	}
-	function confirm(): void {
-		if (draft && !update.isPending) update.mutate(draft);
-	}
-	function retry(): void {
-		if (sessions.isFetchNextPageError) void sessions.fetchNextPage();
-		else void sessions.refetch();
-	}
-	return {
-		sessions,
-		draft,
-		update,
-		locked: draft !== null || update.isPending,
-		select,
-		cancel: () => setDraft(null),
-		confirm,
-		retry,
-	};
+	return { sessions, update };
 }

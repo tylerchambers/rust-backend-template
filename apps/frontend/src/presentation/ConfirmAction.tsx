@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { type JSX, useEffect, useRef, useState } from "react";
+import { type JSX, type RefObject, useEffect, useRef, useState } from "react";
 import { useSessionVerifying } from "../application/accountSession";
 import { Button } from "../components/ui/button";
 import {
@@ -21,6 +21,7 @@ type Props = {
 	submit: () => Promise<void>;
 	onSuccess: () => void;
 	onCancel: () => void;
+	fallbackFocusRef?: RefObject<HTMLElement | null>;
 };
 
 export function ConfirmAction({
@@ -30,6 +31,7 @@ export function ConfirmAction({
 	submit,
 	onSuccess,
 	onCancel,
+	fallbackFocusRef,
 }: Props): JSX.Element {
 	const verifying = useSessionVerifying();
 	const submitting = useRef(false);
@@ -48,17 +50,26 @@ export function ConfirmAction({
 		() => () => {
 			queueMicrotask(() => {
 				if (
+					document.activeElement !== document.body &&
+					document.activeElement !== null
+				) {
+					return;
+				}
+				if (
 					opener instanceof HTMLElement &&
 					opener.isConnected &&
-					!opener.matches(":disabled") &&
-					(document.activeElement === document.body ||
-						document.activeElement === null)
+					!opener.matches(":disabled")
 				) {
 					opener.focus({ preventScroll: true });
+					return;
+				}
+				const fallback = fallbackFocusRef?.current;
+				if (fallback?.isConnected && !fallback.matches(":disabled")) {
+					fallback.focus({ preventScroll: true });
 				}
 			});
 		},
-		[opener],
+		[opener, fallbackFocusRef],
 	);
 
 	const confirm = useMutation({

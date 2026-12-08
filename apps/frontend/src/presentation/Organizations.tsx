@@ -13,21 +13,12 @@ import {
 	TableRow,
 } from "../components/ui/table";
 import { organizationList } from "../infrastructure/organizations";
-import {
-	isWorkspaceUnavailableToUser,
-	workspaceError,
-} from "../infrastructure/workspaceResponse";
-import {
-	LoadingNotice,
-	LoadMoreButton,
-	QueryErrorAlert,
-} from "./shared/Feedback";
+import { PagedQuery } from "./shared/PagedQuery";
 import { PageHeader } from "./shared/PageHeader";
 import { RoleBadge } from "./shared/StatusBadge";
 
 export function Organizations(): JSX.Element {
 	const organizations = useInfiniteQuery(organizationList(useBackend()));
-	const rows = organizations.data?.pages.flat();
 	return (
 		<div className="space-y-6">
 			<PageHeader
@@ -46,27 +37,14 @@ export function Organizations(): JSX.Element {
 				aria-busy={organizations.isFetching}
 				className="space-y-4"
 			>
-				{organizations.isPending && (
-					<LoadingNotice text="Loading organizations…" />
-				)}
-				{organizations.isError && (
-					<QueryErrorAlert
-						title={
-							organizations.isFetchNextPageError
-								? "Could not load more organizations"
-								: "Could not load organizations"
-						}
-						message={workspaceError(organizations.error)}
-						retrying={organizations.isFetching}
-						onRetry={() => {
-							if (organizations.isFetchNextPageError)
-								void organizations.fetchNextPage();
-							else void organizations.refetch();
-						}}
-					/>
-				)}
-				{rows && !isWorkspaceUnavailableToUser(organizations.error) && (
-					<div className="flex flex-col gap-4">
+				<PagedQuery
+					query={organizations}
+					errorTitle="Could not load organizations"
+					loadMoreErrorTitle="Could not load more organizations"
+					loadingText="Loading organizations…"
+					loadMoreLabel="Load more organizations"
+				>
+					{(rows) => (
 						<Table aria-label="Active organizations">
 							<TableHeader>
 								<TableRow>
@@ -105,17 +83,8 @@ export function Organizations(): JSX.Element {
 								))}
 							</TableBody>
 						</Table>
-						{organizations.hasNextPage &&
-							!organizations.isFetchNextPageError && (
-								<LoadMoreButton
-									label="Load more organizations"
-									loading={organizations.isFetchingNextPage}
-									disabled={organizations.isFetching}
-									onClick={() => void organizations.fetchNextPage()}
-								/>
-							)}
-					</div>
-				)}
+					)}
+				</PagedQuery>
 			</section>
 		</div>
 	);

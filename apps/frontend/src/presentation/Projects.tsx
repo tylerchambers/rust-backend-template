@@ -14,16 +14,8 @@ import {
 } from "../components/ui/table";
 import { workspaceName } from "../domain/workspace";
 import { projectList } from "../infrastructure/projects";
-import {
-	isWorkspaceUnavailableToUser,
-	workspaceError,
-} from "../infrastructure/workspaceResponse";
-import {
-	LoadingNotice,
-	LoadMoreButton,
-	QueryErrorAlert,
-} from "./shared/Feedback";
 import { FormField } from "./shared/FormField";
+import { PagedQuery } from "./shared/PagedQuery";
 import { ProjectStatusBadge } from "./shared/StatusBadge";
 
 export function Projects({
@@ -39,7 +31,6 @@ export function Projects({
 	const projects = useInfiniteQuery(
 		projectList(client, organizationId, prefix),
 	);
-	const rows = projects.data?.pages.flat();
 
 	return (
 		<section
@@ -97,24 +88,14 @@ export function Projects({
 					again to refresh.
 				</p>
 			)}
-			{projects.isPending && <LoadingNotice text="Loading projects…" />}
-			{projects.isError && (
-				<QueryErrorAlert
-					title={
-						projects.isFetchNextPageError
-							? "Could not load more projects"
-							: "Could not load projects"
-					}
-					message={workspaceError(projects.error)}
-					retrying={projects.isFetching}
-					onRetry={() => {
-						if (projects.isFetchNextPageError) void projects.fetchNextPage();
-						else void projects.refetch();
-					}}
-				/>
-			)}
-			{rows && !isWorkspaceUnavailableToUser(projects.error) && (
-				<div className="flex flex-col gap-4">
+			<PagedQuery
+				query={projects}
+				errorTitle="Could not load projects"
+				loadMoreErrorTitle="Could not load more projects"
+				loadingText="Loading projects…"
+				loadMoreLabel="Load more projects"
+			>
+				{(rows) => (
 					<Table aria-label="Projects">
 						<TableHeader>
 							<TableRow>
@@ -161,16 +142,8 @@ export function Projects({
 							))}
 						</TableBody>
 					</Table>
-					{projects.hasNextPage && !projects.isFetchNextPageError && (
-						<LoadMoreButton
-							label="Load more projects"
-							loading={projects.isFetchingNextPage}
-							disabled={projects.isFetching}
-							onClick={() => void projects.fetchNextPage()}
-						/>
-					)}
-				</div>
-			)}
+				)}
+			</PagedQuery>
 		</section>
 	);
 }
