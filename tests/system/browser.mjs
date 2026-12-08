@@ -483,7 +483,10 @@ try {
 	await sessions
 		.getByRole("button", { name: "Rotate current session" })
 		.click();
-	await sessions.getByRole("button", { name: "Confirm rotation" }).click();
+	await adminPage
+		.getByRole("dialog", { name: "Confirm rotation" })
+		.getByRole("button", { name: "Confirm rotation", exact: true })
+		.click();
 	await sessions.getByText("Current session rotated.").waitFor();
 	await assertFitsViewport(adminPage);
 	await adminPage.goBack();
