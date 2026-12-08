@@ -16,7 +16,7 @@ services:
       SMTP_USERNAME: ${SMTP_USERNAME:?required}
       SMTP_PASSWORD: ${SMTP_PASSWORD:?required}
       SMTP_FROM: ${SMTP_FROM:?required}
-      REDIS_URL:
+      REDIS_URL: ${REDIS_URL:-}
       BIND_ADDRESS: 0.0.0.0:8080
       TRUSTED_PROXIES: 172.30.0.2/32
     networks:

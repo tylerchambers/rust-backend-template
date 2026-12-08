@@ -7,3 +7,6 @@ node_modules/
 /apps/frontend/dist/
 /docs/evidence/
 /docs/thermonuclear/
+
+__pycache__/
+*.pyc

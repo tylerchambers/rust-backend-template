@@ -2,6 +2,7 @@ name: rbt-edge
 
 services:
   caddy:
+    # This digest is also pinned in compose.integration.yaml; bump both together.
     image: docker.io/library/caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     environment:
       EDGE_SITE: ${PUBLIC_ORIGIN:?canonical HTTPS origin required}
