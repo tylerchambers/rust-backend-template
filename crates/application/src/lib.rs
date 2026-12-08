@@ -14,9 +14,12 @@ pub mod secrets;
 pub mod transaction;
 
 pub use actor::Actor;
+pub use administration::Administration;
 pub use authentication::{Authentication, IssuedSession};
 pub use clock::Clock;
 pub use ids::IdGenerator;
+pub use invitations::Invitations;
+pub use memberships::Memberships;
 pub use organizations::Organizations;
 pub use projects::Projects;
 pub use secrets::Secrets;

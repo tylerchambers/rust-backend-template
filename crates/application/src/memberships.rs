@@ -141,16 +141,27 @@ impl Memberships {
         Self::depart(own.tx, actor, own.user, "membership.left").await
     }
 
+    /// Reject removing the last enabled admin. Returns the member's prior admin
+    /// status so callers can distinguish effective role changes.
+    async fn ensure_not_last_admin(
+        tx: &mut dyn AuthorizedMembershipTransaction,
+        user: UserId,
+        removing_admin: bool,
+    ) -> Result<bool, Error> {
+        let old = tx.member_is_admin(user).await?;
+        if removing_admin && old && !tx.has_other_active_admin(user).await? {
+            return Err(Error::Conflict);
+        }
+        Ok(old)
+    }
+
     async fn depart(
         mut tx: Box<dyn AuthorizedMembershipTransaction>,
         actor: &Actor,
         user: UserId,
         event: &str,
     ) -> Result<(), Error> {
-        let old = tx.member_is_admin(user).await?;
-        if old && !tx.has_other_active_admin(user).await? {
-            return Err(Error::Conflict);
-        }
+        Self::ensure_not_last_admin(tx.as_mut(), user, true).await?;
         tx.remove_member(user).await?;
         for invitation in tx.revoke_pending_invitations(user).await? {
             tx.audit(actor, "invitation.revoked", invitation.into_uuid())
@@ -178,10 +189,7 @@ impl Memberships {
             .precheck_admin(actor, org)
             .await?;
         let mut tx = authorize_admin_mutation(prechecked, actor, org, &[user]).await?;
-        let old = tx.member_is_admin(user).await?;
-        if old && !is_admin && !tx.has_other_active_admin(user).await? {
-            return Err(Error::Conflict);
-        }
+        let old = Self::ensure_not_last_admin(tx.as_mut(), user, !is_admin).await?;
         tx.set_admin(user, is_admin).await?;
         if old != is_admin {
             tx.retire_sessions(user).await?;
