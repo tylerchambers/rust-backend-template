@@ -1,6 +1,6 @@
 use crate::{Secrets, platform::PlatformOperator};
 use async_trait::async_trait;
-use domain::{EmailAddress, Error};
+use domain::{AuditReason, EmailAddress, Error, LoginCode, OperatorId};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -34,7 +34,7 @@ pub trait OperatorRepository: Send + Sync {
     async fn revoke_operator(
         &self,
         token: &str,
-        target: Uuid,
+        target: OperatorId,
         correlation: Uuid,
         reason: &str,
     ) -> Result<(), Error>;
@@ -83,12 +83,10 @@ impl OperatorAuthentication {
     /// Rejects malformed, expired or consumed proofs and exhausted attempt budgets.
     pub async fn confirm(&self, email: &str, code: &str) -> Result<String, Error> {
         let email = EmailAddress::parse(email)?;
-        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(Error::Invalid);
-        }
+        let code = LoginCode::parse(code)?;
         let token = self.secrets.token();
         self.repository
-            .consume_code(email.as_str(), code, &token)
+            .consume_code(email.as_str(), code.as_str(), &token)
             .await?;
         Ok(token)
     }
@@ -115,13 +113,9 @@ impl OperatorAuthentication {
         reason: &str,
     ) -> Result<(), Error> {
         let email = EmailAddress::parse(email)?;
+        let reason = AuditReason::parse(reason)?;
         self.repository
-            .provision_operator(
-                token,
-                email.as_str(),
-                correlation,
-                crate::platform::audit_reason(reason)?,
-            )
+            .provision_operator(token, email.as_str(), correlation, reason.as_str())
             .await
     }
 
@@ -130,17 +124,13 @@ impl OperatorAuthentication {
     pub async fn revoke(
         &self,
         token: &str,
-        target: Uuid,
+        target: OperatorId,
         correlation: Uuid,
         reason: &str,
     ) -> Result<(), Error> {
+        let reason = AuditReason::parse(reason)?;
         self.repository
-            .revoke_operator(
-                token,
-                target,
-                correlation,
-                crate::platform::audit_reason(reason)?,
-            )
+            .revoke_operator(token, target, correlation, reason.as_str())
             .await
     }
 }

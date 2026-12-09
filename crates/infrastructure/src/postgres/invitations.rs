@@ -11,8 +11,7 @@ use application::invitations::{
     InvitationDelivery, InvitationTransaction, InvitationUnitOfWork, ReceivedInvitation,
 };
 use application::transaction::TenantTransaction;
-use domain::notifications::InvitationOutcome;
-use domain::{EmailAddress, Error, InvitationId, OrganizationId};
+use domain::{EmailAddress, Error, InvitationId, InvitationOutcome, OrganizationId};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 /// Single authoritative SQL predicate for a still-pending invitation.

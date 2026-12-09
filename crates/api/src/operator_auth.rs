@@ -12,6 +12,7 @@ use axum::{
     routing::{get, post},
 };
 use cookie::{Cookie, SameSite, time::Duration};
+use domain::OperatorId;
 use serde::Deserialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -232,7 +233,7 @@ pub(crate) async fn revoke_operator(
         .operator_auth
         .revoke(
             &operator_token(&headers)?,
-            id,
+            OperatorId::from(id),
             request_id(&headers)?,
             &input.reason,
         )

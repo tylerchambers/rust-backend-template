@@ -49,7 +49,6 @@ dependencies = [
  "async-trait",
  "domain",
  "jiff",
- "serde",
  "tokio",
  "uuid",
 ]

@@ -1,7 +1,7 @@
 use super::{Database, authentication::admit_budget};
 use application::{Secrets, operator_auth::OperatorRepository, platform::PlatformOperator};
 use async_trait::async_trait;
-use domain::Error;
+use domain::{Error, OperatorId};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
@@ -126,7 +126,7 @@ impl OperatorRepository for Database {
         .map_err(storage)?
         .ok_or(Error::Unauthenticated)?;
         Ok(PlatformOperator {
-            id,
+            id: OperatorId::from(id),
             email,
             revoked: false,
             created_at: created_at.to_jiff(),
@@ -166,13 +166,13 @@ impl OperatorRepository for Database {
     async fn revoke_operator(
         &self,
         token: &str,
-        target: Uuid,
+        target: OperatorId,
         correlation: Uuid,
         reason: &str,
     ) -> Result<(), Error> {
         sqlx::query("SELECT public.revoke_platform_operator($1,$2,$3,$4)")
             .bind(token)
-            .bind(target)
+            .bind(target.into_uuid())
             .bind(correlation)
             .bind(reason)
             .execute(&self.pool)

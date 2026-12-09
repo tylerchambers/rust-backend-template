@@ -81,7 +81,7 @@ pub enum LoginProof<'a> {
     Token(&'a str),
     Code {
         email: domain::EmailAddress,
-        code: &'a str,
+        code: domain::LoginCode<'a>,
     },
 }
 
@@ -91,12 +91,9 @@ impl<'a> LoginProof<'a> {
     /// # Errors
     /// Rejects invalid email addresses or codes other than six ASCII digits.
     pub fn code(email: &str, code: &'a str) -> Result<Self, Error> {
-        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(Error::Invalid);
-        }
         Ok(Self::Code {
+            code: domain::LoginCode::parse(code)?,
             email: domain::EmailAddress::parse(email)?,
-            code,
         })
     }
 }

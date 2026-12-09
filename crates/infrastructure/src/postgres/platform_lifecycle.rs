@@ -204,105 +204,159 @@ async fn set_suspended(
     Ok(AccountChange::Applied)
 }
 
+struct AppliedCommand {
+    action: &'static str,
+    resource: &'static str,
+    target_id: Uuid,
+    org: Option<Uuid>,
+    reviewed_version: Option<i64>,
+}
+
+enum CommandOutcome {
+    Applied(AppliedCommand),
+    Retry,
+}
+
+async fn apply_command(
+    db: &Database,
+    mut tx: Transaction<'static, Postgres>,
+    token: &str,
+    command: PlatformCommand,
+    correlation: Uuid,
+) -> Result<(Transaction<'static, Postgres>, CommandOutcome), Error> {
+    use PlatformCommand::{
+        ArchiveOrganization, ArchiveProject, RestoreAccount, RestoreOrganization, RestoreProject,
+        RevokeInvitation, SuspendAccount,
+    };
+    match command {
+        SuspendAccount(id) | RestoreAccount(id) => {
+            let suspend = matches!(command, SuspendAccount(_));
+            let raw_id = id.into_uuid();
+            if let AccountChange::LockSetChanged =
+                set_suspended(&mut tx, token, raw_id, suspend).await?
+            {
+                return Ok((tx, CommandOutcome::Retry));
+            }
+            let action = if suspend {
+                "account.suspended"
+            } else {
+                "account.restored"
+            };
+            Ok((
+                tx,
+                CommandOutcome::Applied(AppliedCommand {
+                    action,
+                    resource: "account",
+                    target_id: raw_id,
+                    org: None,
+                    reviewed_version: None,
+                }),
+            ))
+        }
+        ArchiveOrganization(id) | RestoreOrganization(id) => {
+            let raw_id = id.into_uuid();
+            let mut work = TenantTarget::Organization
+                .lock(db, tx, token, raw_id)
+                .await?;
+            let archive = matches!(command, ArchiveOrganization(_));
+            work.set_archived(archive, correlation).await?;
+            let action = if archive {
+                "organization.archived"
+            } else {
+                "organization.restored"
+            };
+            Ok((
+                work.tx,
+                CommandOutcome::Applied(AppliedCommand {
+                    action,
+                    resource: "organization",
+                    target_id: raw_id,
+                    org: Some(raw_id),
+                    reviewed_version: None,
+                }),
+            ))
+        }
+        ArchiveProject { id, version } | RestoreProject { id, version } => {
+            let raw_id = id.into_uuid();
+            let mut work = TenantTarget::Project.lock(db, tx, token, raw_id).await?;
+            let archive = matches!(command, ArchiveProject { .. });
+            let mut project = work.load_project(id).await?;
+            project.set_archived(version, archive)?;
+            work.save_project(&project, version).await?;
+            work.enqueue_project_change(project.id, correlation).await?;
+            let action = if archive {
+                "project.archived"
+            } else {
+                "project.restored"
+            };
+            Ok((
+                work.tx,
+                CommandOutcome::Applied(AppliedCommand {
+                    action,
+                    resource: "project",
+                    target_id: raw_id,
+                    org: Some(work.organization),
+                    reviewed_version: Some(version),
+                }),
+            ))
+        }
+        RevokeInvitation(id) => {
+            let raw_id = id.into_uuid();
+            let mut work = TenantTarget::Invitation.lock(db, tx, token, raw_id).await?;
+            work.revoke_invitation(id).await?;
+            Ok((
+                work.tx,
+                CommandOutcome::Applied(AppliedCommand {
+                    action: "invitation.revoked",
+                    resource: "invitation",
+                    target_id: raw_id,
+                    org: Some(work.organization),
+                    reviewed_version: None,
+                }),
+            ))
+        }
+    }
+}
+
 #[async_trait::async_trait]
 impl PlatformWrite for Database {
     async fn change(
         &self,
         token: &str,
         command: PlatformCommand,
-        id: Uuid,
         correlation: Uuid,
         reason: &str,
     ) -> Result<Option<OrganizationId>, Error> {
-        use PlatformCommand::{
-            ArchiveOrganization, ArchiveProject, RestoreAccount, RestoreOrganization,
-            RestoreProject, RevokeInvitation, SuspendAccount,
-        };
         loop {
             let mut tx = riverqueue::database::begin_postgres(&self.pool)
                 .await
                 .map_err(storage)?;
             authorize_operator(&mut tx, token).await?;
-            let (action, resource, org) = match command {
-                SuspendAccount | RestoreAccount => {
-                    let suspend = matches!(command, SuspendAccount);
-                    if let AccountChange::LockSetChanged =
-                        set_suspended(&mut tx, token, id, suspend).await?
-                    {
-                        tx.rollback().await.map_err(storage)?;
-                        continue;
-                    }
-                    (
-                        if suspend {
-                            "account.suspended"
-                        } else {
-                            "account.restored"
-                        },
-                        "account",
-                        None,
-                    )
-                }
-                ArchiveOrganization | RestoreOrganization => {
-                    let mut work = TenantTarget::Organization.lock(self, tx, token, id).await?;
-                    let archive = matches!(command, ArchiveOrganization);
-                    work.set_archived(archive, correlation).await?;
-                    tx = work.tx;
-                    (
-                        if archive {
-                            "organization.archived"
-                        } else {
-                            "organization.restored"
-                        },
-                        "organization",
-                        Some(id),
-                    )
-                }
-                ArchiveProject { version } | RestoreProject { version } => {
-                    let mut work = TenantTarget::Project.lock(self, tx, token, id).await?;
-                    let archive = matches!(command, ArchiveProject { .. });
-                    let mut project = work.load_project(id.into()).await?;
-                    project.set_archived(version, archive)?;
-                    work.save_project(&project, version).await?;
-                    work.enqueue_project_change(project.id, correlation).await?;
-                    tx = work.tx;
-                    (
-                        if archive {
-                            "project.archived"
-                        } else {
-                            "project.restored"
-                        },
-                        "project",
-                        Some(work.organization),
-                    )
-                }
-                RevokeInvitation => {
-                    let mut work = TenantTarget::Invitation.lock(self, tx, token, id).await?;
-                    work.revoke_invitation(id.into()).await?;
-                    tx = work.tx;
-                    ("invitation.revoked", "invitation", Some(work.organization))
+            let (mut tx, outcome) = apply_command(self, tx, token, command, correlation).await?;
+            let applied = match outcome {
+                CommandOutcome::Applied(applied) => applied,
+                CommandOutcome::Retry => {
+                    tx.rollback().await.map_err(storage)?;
+                    continue;
                 }
             };
             // The audit writer validates database-time session expiry again
             // after all lock waits. Failure rolls back the mutation and jobs.
-            let reviewed_version = match command {
-                ArchiveProject { version } | RestoreProject { version } => Some(version),
-                _ => None,
-            };
             append_operator_audit(
                 &mut tx,
                 token,
-                action,
-                resource,
-                id,
-                org,
+                applied.action,
+                applied.resource,
+                applied.target_id,
+                applied.org,
                 correlation,
                 reason,
-                reviewed_version,
+                applied.reviewed_version,
             )
             .await?;
             tx.commit().await.map_err(storage)?;
-            return Ok(if reviewed_version.is_some() {
-                org.map(OrganizationId::from)
+            return Ok(if applied.reviewed_version.is_some() {
+                applied.org.map(OrganizationId::from)
             } else {
                 None
             });

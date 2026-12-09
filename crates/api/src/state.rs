@@ -87,8 +87,8 @@ pub struct State {
     pub(crate) invitations: Arc<Invitations>,
     pub(crate) memberships: Arc<Memberships>,
     pub(crate) administration: Arc<Administration>,
-    pub(crate) platform: Arc<application::platform::PlatformAdministration>,
-    pub(crate) operator_auth: Arc<application::operator_auth::OperatorAuthentication>,
+    pub(crate) platform: Arc<application::PlatformAdministration>,
+    pub(crate) operator_auth: Arc<application::OperatorAuthentication>,
 }
 impl State {
     /// Register this application's instruments in the composition root's registry.
@@ -129,8 +129,8 @@ impl State {
         memberships: Arc<Memberships>,
         invitations: Arc<Invitations>,
         administration: Arc<Administration>,
-        platform: Arc<application::platform::PlatformAdministration>,
-        operator_auth: Arc<application::operator_auth::OperatorAuthentication>,
+        platform: Arc<application::PlatformAdministration>,
+        operator_auth: Arc<application::OperatorAuthentication>,
     ) -> Self {
         Self {
             metrics: Arc::new(HttpMetrics::default()),

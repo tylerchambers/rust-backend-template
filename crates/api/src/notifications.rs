@@ -9,8 +9,10 @@ use axum::{
     extract::{Path, Query, State as Extract},
     http::{HeaderMap, StatusCode},
 };
-use domain::notifications::InvitationOutcome;
-use domain::{NotificationAudience, NotificationFilter, NotificationPayload, NotificationState};
+use domain::{
+    InvitationOutcome, NotificationAudience, NotificationFilter, NotificationPayload,
+    NotificationState,
+};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;

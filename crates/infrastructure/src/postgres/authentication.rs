@@ -197,7 +197,7 @@ impl IdentityRepository for Database {
             }
             LoginProof::Code { email, code } => {
                 let email = email.as_str();
-                code_tag = self.login_code_tag(email, code);
+                code_tag = self.login_code_tag(email, code.as_str());
                 (Cow::Borrowed(email), code_tag.as_ref(), true)
             }
         };

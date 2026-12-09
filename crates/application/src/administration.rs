@@ -1,6 +1,6 @@
 use crate::{Actor, authority::TenantAuthority};
 use async_trait::async_trait;
-use domain::{Error, InvitationId, OrganizationId, UserId};
+use domain::{Error, InvitationId, InvitationStatus, OrganizationId, UserId};
 use jiff::Timestamp;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -26,8 +26,6 @@ pub struct InvitationSummary {
     pub status: InvitationStatus,
     pub expires_at: Timestamp,
 }
-
-pub use domain::InvitationStatus;
 
 #[async_trait]
 pub trait AdminReadUnitOfWork: Send + Sync {

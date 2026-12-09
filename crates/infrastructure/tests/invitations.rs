@@ -4,14 +4,15 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
-use application::administration::{Administration, InvitationStatus};
+use application::administration::Administration;
 use application::authentication::IdentityRepository;
 use application::authentication::LoginProof;
 use application::invitations::Invitations;
 use application::notifications::NotificationCursor;
 use application::{Actor, Notifications, Organizations, Projects, Secrets};
-use domain::notifications::InvitationOutcome;
-use domain::{Error, InvitationId, NotificationFilter, OrganizationId};
+use domain::{
+    Error, InvitationId, InvitationOutcome, InvitationStatus, NotificationFilter, OrganizationId,
+};
 use infrastructure::postgres::Database;
 use infrastructure::system::{SystemIds, SystemSecrets};
 use sqlx::PgPool;

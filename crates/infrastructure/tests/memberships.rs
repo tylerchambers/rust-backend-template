@@ -181,8 +181,5 @@ async fn assert_disabled_admin_and_pending_invitation_revocation(
     let admin_reads = application::administration::Administration::new(db.clone());
     let listed = admin_reads.invitations(actor, org, None).await.unwrap();
     let row = listed.iter().find(|row| row.id == pending).unwrap();
-    assert_eq!(
-        row.status,
-        application::administration::InvitationStatus::Revoked
-    );
+    assert_eq!(row.status, domain::InvitationStatus::Revoked);
 }

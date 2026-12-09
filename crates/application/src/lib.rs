@@ -24,6 +24,8 @@ pub use ids::IdGenerator;
 pub use invitations::Invitations;
 pub use memberships::Memberships;
 pub use notifications::Notifications;
+pub use operator_auth::OperatorAuthentication;
 pub use organizations::Organizations;
+pub use platform::PlatformAdministration;
 pub use projects::Projects;
 pub use secrets::Secrets;

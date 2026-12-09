@@ -3,11 +3,11 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
-use application::administration::{Administration, InvitationStatus};
+use application::administration::Administration;
 use application::authentication::IdentityRepository;
 use application::authentication::LoginProof;
 use application::{Actor, Secrets};
-use domain::{Error, OrganizationId};
+use domain::{Error, InvitationStatus, OrganizationId};
 use infrastructure::postgres::Database;
 use infrastructure::system::SystemSecrets;
 use sqlx::PgPool;

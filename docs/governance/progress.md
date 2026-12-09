@@ -16,4 +16,9 @@
   - Added Biome `noRestrictedImports` overrides isolating `apps/frontend` from `apps/admin` and protecting `apps/frontend/src/{domain,infrastructure}`.
   - Pinned all 69 OpenAPI operations in `crates/api/tests/contract.rs`, asserted `additionalProperties: false` across all request body schemas, and verified every `AUTH_ADMISSION_ROUTES` entry is documented.
   - Recorded architecture map, task pool, and pending confirmations (`P1`–`P6`) under `docs/governance/`.
-- **R2 — Domain Value Types, Export Hygiene & `PlatformAdministration` Boundary**: `in_progress`
+- **R2 — Domain Value Types, Export Hygiene & `PlatformAdministration` Boundary**: `done`
+  - Added `domain::OperatorId`, `domain::LoginCode`, and `domain::AuditReason` with unit tests; re-exported `InvitationOutcome` at `domain` root and `OperatorAuthentication` / `PlatformAdministration` at `application` root.
+  - Deleted duplicate 6-digit code validation across customer and operator auth, removed `application::platform::audit_reason`, removed redundant `application::administration::InvitationStatus` re-export, and dropped unused `serde` dependency from `crates/application/Cargo.toml`.
+  - Closed `PlatformAdministration::reads()` bypass with explicit service methods, replaced kitchen-sink `PlatformFilter` with validated `PlatformPage`, `TenantResourceFilter`, and `AuditLogFilter` (moving filter validation out of `crates/api/src/platform.rs`), and migrated all platform projections, queries, and `PlatformCommand` variants to typed domain IDs.
+  - Migrated `postgres/platform_reads.rs` from manual `PgRow::try_get` to `#[derive(sqlx::FromRow)]` (removing file-level `#![expect]`), extracted `apply_command` in `postgres/platform_lifecycle.rs`, and added `min_length = 1, max_length = 500` OpenAPI schema bounds to platform lifecycle reasons (`openapi.json` regenerated).
+- **R3 — Application Port Cohesion**: `in_progress`

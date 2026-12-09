@@ -4,12 +4,12 @@ use crate::{
     pagination::UuidCursor,
     state::State,
 };
-use application::administration::InvitationStatus;
 use axum::{
     Json,
     extract::{Path, Query, State as Extract},
     http::{HeaderMap, StatusCode},
 };
+use domain::InvitationStatus;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
