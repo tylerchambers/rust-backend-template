@@ -9,6 +9,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?nonowner NOBYPASSRLS runtime credential required}
+      LOGIN_CODE_KEY: ${LOGIN_CODE_KEY:?shared 32-byte hex login-code key required}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?canonical HTTPS origin required}
       ENVIRONMENT: production
       MAIL_MODE: smtp
@@ -19,6 +20,7 @@ services:
       REDIS_URL: ${REDIS_URL:-}
       BIND_ADDRESS: 0.0.0.0:8080
       TRUSTED_PROXIES: 172.30.0.2/32
+      SESSION_COUNTRY_DB: ${SESSION_COUNTRY_DB:-}
     networks:
       edge:
         ipv4_address: 172.30.0.3

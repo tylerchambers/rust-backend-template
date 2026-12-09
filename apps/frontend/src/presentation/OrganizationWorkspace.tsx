@@ -1,6 +1,6 @@
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { ArrowLeft, History, Plus, Settings, Users } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ArrowLeft, Plus, Settings } from "lucide-react";
 import type { JSX } from "react";
 import { z } from "zod";
 import { useBackend } from "../application/backend";
@@ -13,12 +13,6 @@ import {
 	CardTitle,
 } from "../components/ui/card";
 import {
-	Tabs,
-	TabsContent,
-	TabsList,
-	TabsTrigger,
-} from "../components/ui/tabs";
-import {
 	type Organization,
 	organizationDetail,
 } from "../infrastructure/organizations";
@@ -26,7 +20,6 @@ import {
 	isWorkspaceUnavailableToUser,
 	workspaceError,
 } from "../infrastructure/workspaceResponse";
-import { AuditEvents } from "./AuditEvents";
 import { Invitations } from "./Invitations";
 import { InviteMember } from "./InviteMember";
 import { Members } from "./Members";
@@ -35,7 +28,6 @@ import { Projects } from "./Projects";
 import { CreateProject } from "./projects/CreateProject";
 import { LoadingNotice, QueryErrorAlert } from "./shared/Feedback";
 import { PageHeader } from "./shared/PageHeader";
-import { RoleBadge } from "./shared/StatusBadge";
 import { WorkspaceBreadcrumbs } from "./WorkspaceBreadcrumbs";
 
 type OrganizationPage =
@@ -158,7 +150,6 @@ function OrganizationContent({
 		<div className="space-y-6">
 			<PageHeader
 				title={org.name}
-				badge={<RoleBadge isAdmin={org.isAdmin} />}
 				actions={
 					<>
 						<Button asChild variant="outline">
@@ -189,52 +180,16 @@ function OrganizationContent({
 	);
 }
 
-const settingsRoute = getRouteApi("/organizations/$organizationId/settings");
-
 function OrganizationSettings({ org }: { org: Organization }): JSX.Element {
-	const { tab } = settingsRoute.useSearch();
-	const navigate = settingsRoute.useNavigate();
-	const activeTab = org.isAdmin && tab === "audit" ? "audit" : "members";
-
 	return (
 		<div className="space-y-6">
-			<PageHeader
-				title={`${org.name} settings`}
-				badge={<RoleBadge isAdmin={org.isAdmin} />}
+			<PageHeader title={`${org.name} settings`} />
+			<Members
+				organizationId={org.id}
+				isAdmin={org.isAdmin}
+				canLeave={org.canLeave}
 			/>
-			<Tabs
-				value={activeTab}
-				onValueChange={(next) => {
-					void navigate({
-						search: next === "audit" ? { tab: "audit" } : {},
-						replace: true,
-					});
-				}}
-			>
-				<TabsList aria-label="Organization settings">
-					<TabsTrigger value="members">
-						<Users className="size-4" aria-hidden="true" />
-						Members
-					</TabsTrigger>
-					{org.isAdmin && (
-						<TabsTrigger value="audit">
-							<History className="size-4" aria-hidden="true" />
-							Audit events
-						</TabsTrigger>
-					)}
-				</TabsList>
-				<TabsContent value="members">
-					<div className="space-y-8">
-						<Members organizationId={org.id} isAdmin={org.isAdmin} />
-						{org.isAdmin && <Invitations organizationId={org.id} />}
-					</div>
-				</TabsContent>
-				{org.isAdmin && (
-					<TabsContent value="audit">
-						<AuditEvents organizationId={org.id} />
-					</TabsContent>
-				)}
-			</Tabs>
+			{org.isAdmin && <Invitations organizationId={org.id} />}
 			<OrganizationActions key={`${org.id}:${org.isAdmin}`} org={org} />
 		</div>
 	);

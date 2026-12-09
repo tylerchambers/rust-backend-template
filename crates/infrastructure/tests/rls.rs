@@ -51,7 +51,7 @@ async fn nonowner_role_denies_unscoped_and_cross_tenant_operations() {
     );
     for q in [
         "UPDATE organizations SET name='attack' WHERE id=$1",
-        "DELETE FROM organizations WHERE id=$1",
+        "UPDATE organizations SET archived=true WHERE id=$1",
     ] {
         assert_eq!(
             sqlx::query(q)

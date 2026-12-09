@@ -1,6 +1,6 @@
 use super::{Database, transaction::AuthorizedDiscoveryWork};
 use application::notifications::{
-    NotificationTransaction, NotificationUnitOfWork, NotificationView,
+    NotificationCursor, NotificationTransaction, NotificationUnitOfWork, NotificationView,
 };
 use domain::{
     Error, Notification, NotificationAudience, NotificationFilter, NotificationId,
@@ -62,14 +62,10 @@ async fn visible_notification_state(
         sqlx::query_as(
             r"
             SELECT s.read_at,s.dismissed_at
-            FROM notifications n
+            FROM account_notifications n
             LEFT JOIN notification_user_states s
               ON s.notification_id=n.id AND s.user_id=$1
             WHERE n.id=$2
-              AND (n.recipient_user_id=$1 OR EXISTS (
-                  SELECT 1 FROM memberships m
-                  WHERE m.organization_id=n.organization_id AND m.user_id=$1
-              ))
             ",
         )
         .bind(user.into_uuid())
@@ -90,14 +86,16 @@ impl NotificationUnitOfWork for Database {
     ) -> Result<Box<dyn NotificationTransaction>, Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
         super::authority::lock_actor(&mut tx, actor).await?;
-        super::authority::live_email(&mut tx, actor)
+        let email = super::authority::live_email(&mut tx, actor)
             .await?
             .ok_or(Error::Unauthenticated)?;
         sqlx::query(
             "SELECT set_config('app.notification_user_id',$1,true),\
-                    set_config('app.discovery_user_id',$1,true)",
+                    set_config('app.discovery_user_id',$1,true),\
+                    set_config('app.invitation_recipient',$2,true)",
         )
         .bind(actor.user_id.to_string())
+        .bind(email)
         .execute(&mut *tx)
         .await
         .map_err(storage)?;
@@ -113,39 +111,34 @@ impl NotificationTransaction for AuthorizedDiscoveryWork {
     async fn list_notifications(
         &mut self,
         user: UserId,
-        after: Option<NotificationId>,
+        after: Option<NotificationCursor>,
         filter: NotificationFilter,
     ) -> Result<Vec<NotificationView>, Error> {
         let rows = sqlx::query_as::<_, NotificationRow>(
             r"
-            SELECT n.id,n.organization_id,o.name AS organization_name,n.kind,n.audience,
-                   n.recipient_user_id,n.actor_id,n.subject_id,n.payload,n.occurred_at,
+            SELECT n.id,n.organization_id,
+                   CASE WHEN n.kind='invitation.received' AND n.audience='user'
+                        THEN n.payload->>'organization_name' ELSE n.organization_name END AS organization_name,
+                   n.kind,n.audience,n.recipient_user_id,n.actor_id,n.subject_id,
+                   CASE WHEN n.kind='invitation.received' AND n.audience='user'
+                        THEN n.payload - 'organization_name' ELSE n.payload END AS payload,n.occurred_at,
                    s.read_at,s.dismissed_at
-            FROM notifications n
-            LEFT JOIN organizations o ON o.id=n.organization_id
+            FROM account_notifications n
             LEFT JOIN notification_user_states s
               ON s.notification_id=n.id AND s.user_id=$1
-            WHERE (n.recipient_user_id=$1 OR EXISTS (
-                  SELECT 1 FROM memberships m
-                  WHERE m.organization_id=n.organization_id AND m.user_id=$1
-              ))
-              AND (
+            WHERE (
                   $3='all'
                   OR ($3='active' AND s.dismissed_at IS NULL)
                   OR ($3='dismissed' AND s.dismissed_at IS NOT NULL)
               )
-              AND (
-                  $2::uuid IS NULL OR (n.occurred_at,n.id) < (
-                      SELECT cursor.occurred_at,cursor.id
-                      FROM notifications cursor WHERE cursor.id=$2
-                  )
-              )
+              AND ($2::uuid IS NULL OR (n.occurred_at,n.id) < ($4::timestamptz,$2))
             ORDER BY n.occurred_at DESC,n.id DESC LIMIT 50
             ",
         )
         .bind(user.into_uuid())
-        .bind(after.map(NotificationId::into_uuid))
+        .bind(after.map(|cursor| cursor.id.into_uuid()))
         .bind(filter.as_str())
+        .bind(after.map(|cursor| jiff_sqlx::Timestamp::from(cursor.occurred_at)))
         .fetch_all(&mut *self.tx)
         .await
         .map_err(storage)?;
@@ -155,14 +148,10 @@ impl NotificationTransaction for AuthorizedDiscoveryWork {
     async fn active_notification_count(&mut self, user: UserId) -> Result<u64, Error> {
         let count: i64 = sqlx::query_scalar(
             r"
-            SELECT count(*) FROM notifications n
+            SELECT count(*) FROM account_notifications n
             LEFT JOIN notification_user_states s
               ON s.notification_id=n.id AND s.user_id=$1
-            WHERE (n.recipient_user_id=$1 OR EXISTS (
-                  SELECT 1 FROM memberships m
-                  WHERE m.organization_id=n.organization_id AND m.user_id=$1
-              ))
-              AND s.dismissed_at IS NULL
+            WHERE s.dismissed_at IS NULL
             ",
         )
         .bind(user.into_uuid())

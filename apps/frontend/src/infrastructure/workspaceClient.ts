@@ -49,9 +49,7 @@ export function createWorkspaceServices({
 			if (
 				response.status === 401 &&
 				schemaPath !== "/v1/me" &&
-				schemaPath !== "/v1/auth/confirm" &&
-				schemaPath !==
-					"/v1/organizations/{organization}/invitations/{invitation}/accept"
+				schemaPath !== "/v1/auth/confirm"
 			) {
 				onUnauthenticated();
 			}

@@ -7,7 +7,6 @@ import {
 	applyProjectCreation,
 	applyProjectRename,
 } from "../src/application/projectLifecycle";
-import { auditEventsKey } from "../src/infrastructure/audit";
 import { organizationListKey } from "../src/infrastructure/organizations";
 import {
 	type Project,
@@ -74,7 +73,7 @@ function seededCache(base: Project): QueryClient {
 		pages: [[base]],
 		pageParams: [""],
 	});
-	cache.setQueryData([...projectSearchPrefix(org), "Build"], "existing");
+	cache.setQueryData([...projectSearchPrefix(org), false, "Build"], "existing");
 	cache.setQueryData(projectListKey(otherOrg), "existing");
 	return cache;
 }
@@ -93,7 +92,8 @@ test("creating a project posts its name and invalidates the project list", async
 	]);
 	expect(cache.getQueryState(projectListKey(org))?.isInvalidated).toBe(true);
 	expect(
-		cache.getQueryState([...projectSearchPrefix(org), "Build"])?.isInvalidated,
+		cache.getQueryState([...projectSearchPrefix(org), false, "Build"])
+			?.isInvalidated,
 	).toBe(true);
 	expect(cache.getQueryState(projectListKey(otherOrg))?.isInvalidated).toBe(
 		false,
@@ -103,7 +103,7 @@ test("creating a project posts its name and invalidates the project list", async
 test("renaming merges the returned version into detail and loaded list pages", async () => {
 	const { client, writes } = respond(() => json(project("Renamed", 8)));
 	const cache = seededCache(project("Original", 7));
-	const searchKey = [...projectSearchPrefix(org), "Build"];
+	const searchKey = [...projectSearchPrefix(org), false, "Build"];
 	await applyProjectRename(
 		client,
 		cache,
@@ -145,12 +145,12 @@ test("a rename response older than the cached project does not downgrade it", as
 	expect(list.pages).toEqual([[project("Fresh", 9)]]);
 });
 
-test("archiving records the new version and refreshes the list and audit trail", async () => {
-	const { client, writes } = respond(() => json(project("Board", 8)));
+test("archiving records the new version and refreshes the project list", async () => {
+	const updated = { ...project("Board", 8), archived: true };
+	const { client, writes } = respond(() => json(updated));
 	const cache = seededCache(project("Board", 7));
-	cache.setQueryData(auditEventsKey(org), "existing");
 	const reviewed = project("Board", 7);
-	await applyProjectChange(client, cache, reviewed, { kind: "archive" });
+	await applyProjectChange(client, cache, reviewed, true);
 	expect(writes).toEqual([
 		{
 			method: "PATCH",
@@ -158,40 +158,42 @@ test("archiving records the new version and refreshes the list and audit trail",
 			body: { archived: true, version: 7 },
 		},
 	]);
-	expect(cache.getQueryData(projectDetailKey(org, id))).toEqual(
-		project("Board", 8),
-	);
+	expect(cache.getQueryData(projectDetailKey(org, id))).toEqual(updated);
 	expect(cache.getQueryState(projectListKey(org))?.isInvalidated).toBe(true);
-	expect(cache.getQueryState(auditEventsKey(org))?.isInvalidated).toBe(true);
 });
 
-test("deleting removes the project detail, list, and indexed results", async () => {
-	const { client, writes } = respond(() => new Response(null, { status: 204 }));
-	const cache = seededCache(project("Obsolete", 4));
-	const reviewed = project("Obsolete", 4);
-	await applyProjectChange(client, cache, reviewed, { kind: "delete" });
+test("restoring invalidates archived pages and searches only in the reviewed organization", async () => {
+	const { client, writes } = respond(() => json(project("Board", 9)));
+	const reviewed = { ...project("Board", 8), archived: true };
+	const cache = seededCache(reviewed);
+	const archiveKey = [...projectListKey(org), "archived"];
+	const searchKey = [...projectSearchPrefix(org), true, "Board"];
+	cache.setQueryData(archiveKey, { pages: [[reviewed]], pageParams: [""] });
+	cache.setQueryData(searchKey, { pages: [[reviewed]], pageParams: [""] });
+	await applyProjectChange(client, cache, reviewed, false);
 	expect(writes).toEqual([
 		{
-			method: "DELETE",
-			path: `/v1/organizations/${org}/projects/${id}`,
-			body: null,
+			method: "PATCH",
+			path: `/v1/organizations/${org}/projects/${id}/status`,
+			body: { archived: false, version: 8 },
 		},
 	]);
-	expect(cache.getQueryData(projectDetailKey(org, id))).toBeUndefined();
-	expect(cache.getQueryData(projectListKey(org))).toBeUndefined();
-	expect(
-		cache.getQueryData([...projectSearchPrefix(org), "Build"]),
-	).toBeUndefined();
-	expect(cache.getQueryData(projectListKey(otherOrg))).toBe("existing");
+	expect(cache.getQueryData(projectDetailKey(org, id))).toEqual(
+		project("Board", 9),
+	);
+	expect(cache.getQueryState(archiveKey)?.isInvalidated).toBe(true);
+	expect(cache.getQueryState(searchKey)?.isInvalidated).toBe(true);
+	expect(cache.getQueryState(projectListKey(org))?.isInvalidated).toBe(true);
+	expect(cache.getQueryState(projectListKey(otherOrg))?.isInvalidated).toBe(
+		false,
+	);
 });
 
 test("a stale archive is not applied and leaves the detail to refetch", async () => {
 	const { client } = respond(() => new Response(null, { status: 409 }));
 	const cache = seededCache(project("Contended", 3));
 	await expect(
-		applyProjectChange(client, cache, project("Contended", 3), {
-			kind: "unarchive",
-		}),
+		applyProjectChange(client, cache, project("Contended", 3), true),
 	).rejects.toThrow();
 	expect(cache.getQueryData(projectDetailKey(org, id))).toEqual(
 		project("Contended", 3),
@@ -199,6 +201,7 @@ test("a stale archive is not applied and leaves the detail to refetch", async ()
 	expect(cache.getQueryState(projectDetailKey(org, id))?.isInvalidated).toBe(
 		true,
 	);
+	expect(cache.getQueryState(projectListKey(org))?.isInvalidated).toBe(true);
 });
 
 test("creating an organization invalidates the organization list", async () => {

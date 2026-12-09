@@ -40,13 +40,13 @@ pub async fn project_contract(
         service.create(member, org, String::new()).await,
         Err(Error::Invalid)
     ));
-    let rows = service.list(member, org, None).await.unwrap();
+    let rows = service.list(member, org, None, false).await.unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].name, "Renamed");
     assert_eq!(rows[0].version, 2);
     assert!(
         service
-            .list(member, org, Some(created.id))
+            .list(member, org, Some(created.id), false)
             .await
             .unwrap()
             .is_empty()
@@ -57,6 +57,17 @@ pub async fn project_contract(
         .unwrap();
     assert!(archived.archived);
     assert_eq!(archived.version, 3);
+    assert!(
+        service
+            .list(member, org, None, false)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let archived_rows = service.list(member, org, None, true).await.unwrap();
+    assert_eq!(archived_rows.len(), 1);
+    assert_eq!(archived_rows[0].id, created.id);
+    assert_eq!(archived_rows[0].version, archived.version);
     assert!(matches!(
         service
             .rename(member, org, created.id, 3, "No".into())
@@ -81,23 +92,42 @@ pub async fn project_contract(
         .unwrap();
     assert!(!active.archived);
     assert_eq!(active.version, 4);
-    assert!(matches!(
-        service.delete(member, org, created.id, 4).await,
-        Err(Error::Forbidden)
-    ));
+    assert!(
+        service
+            .list(member, org, None, true)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        service.list(member, org, None, false).await.unwrap()[0].version,
+        active.version
+    );
+    assert_session_constraints(service, member, stranger, org, created.id).await;
+    assert_search_constraints(service, member, stranger, org).await;
+}
+
+async fn assert_session_constraints(
+    service: &Projects,
+    member: &Actor,
+    stranger: &Actor,
+    org: OrganizationId,
+    project: domain::ProjectId,
+) {
     let wrong_session = Actor {
         session_id: stranger.session_id,
         ..*member
     };
-    assert_eq!(
-        service.delete(&wrong_session, org, created.id, 4).await,
-        Err(Error::Unauthenticated)
-    );
     assert!(matches!(
-        service.list(&wrong_session, org, None).await,
+        service
+            .set_archived(&wrong_session, org, project, 4, true)
+            .await,
         Err(Error::Unauthenticated)
     ));
-    assert_search_constraints(service, member, stranger, org).await;
+    assert!(matches!(
+        service.list(&wrong_session, org, None, false).await,
+        Err(Error::Unauthenticated)
+    ));
 }
 
 async fn assert_search_constraints(
@@ -107,12 +137,12 @@ async fn assert_search_constraints(
     org: OrganizationId,
 ) {
     assert!(matches!(
-        service.search(stranger, org, "Ren", None).await,
+        service.search(stranger, org, "Ren", None, true).await,
         Err(Error::Forbidden)
     ));
     for invalid in ["", "  ", "name\n", &"a".repeat(121)] {
         assert!(matches!(
-            service.search(member, org, invalid, None).await,
+            service.search(member, org, invalid, None, false).await,
             Err(Error::Invalid)
         ));
     }

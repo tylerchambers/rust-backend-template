@@ -5,6 +5,7 @@
 )]
 
 use application::Secrets;
+use application::authentication::LoginProof;
 use application::{
     Authentication, Organizations, Projects,
     authentication::{IdentityRepository, LoginMailer},
@@ -21,7 +22,12 @@ struct Mail {
 }
 #[async_trait]
 impl LoginMailer for Mail {
-    async fn send_login(&self, _: &str, _: &str) -> Result<(), Error> {
+    async fn send_login(
+        &self,
+        _: &str,
+        _: &application::authentication::LoginChallenge,
+        _: application::authentication::LoginAudience,
+    ) -> Result<(), Error> {
         Ok(())
     }
 
@@ -35,9 +41,9 @@ fn test_app(db: &Arc<Database>) -> axum::Router {
     test_app_with_mail(db, Arc::new(Mail::default()))
 }
 
-fn test_app_with_mail(db: &Arc<Database>, mail: Arc<Mail>) -> axum::Router {
+fn test_state(db: &Arc<Database>, mail: Arc<Mail>) -> api::State {
     let secrets = Arc::new(infrastructure::system::SystemSecrets);
-    let state = api::State::new(
+    api::State::new(
         Arc::new(Authentication::new(db.clone(), mail, secrets.clone())),
         Arc::new(Organizations::new(
             db.clone(),
@@ -58,8 +64,11 @@ fn test_app_with_mail(db: &Arc<Database>, mail: Arc<Mail>) -> axum::Router {
             std::sync::Arc::new(infrastructure::system::SystemClock),
         )),
         Arc::new(application::administration::Administration::new(db.clone())),
-    );
-    api::router(state).layer(axum::Extension(axum::extract::ConnectInfo(
+    )
+}
+
+fn test_app_with_mail(db: &Arc<Database>, mail: Arc<Mail>) -> axum::Router {
+    api::router(test_state(db, mail)).layer(axum::Extension(axum::extract::ConnectInfo(
         std::net::SocketAddr::new(
             std::net::IpAddr::V6(std::net::Ipv6Addr::from(uuid::Uuid::now_v7().as_u128())),
             1234,
@@ -68,19 +77,117 @@ fn test_app_with_mail(db: &Arc<Database>, mail: Arc<Mail>) -> axum::Router {
 }
 
 #[tokio::test]
+async fn sessions_report_sign_in_devices_and_only_use_the_admitted_source_for_country() {
+    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
+    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
+    let countries = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/GeoIP2-Country-Test.mmdb");
+    let app = api::router(
+        test_state(&db, Arc::new(Mail::default()))
+            .with_trusted_proxies(vec!["172.30.0.2/32".parse().unwrap()])
+            .with_session_country_db(&countries)
+            .unwrap(),
+    );
+    let email = format!("{}@example.test", uuid::Uuid::now_v7());
+    let csrf = "a".repeat(64);
+    let mut cookie = String::new();
+    for (peer, agent) in [
+        (
+            "172.30.0.2:1234",
+            "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) Version/17.0 Mobile Safari/604.1",
+        ),
+        ("127.0.0.1:4321", "Custom private client ID"),
+    ] {
+        let (challenge, _) = db
+            .issue_login(&email, &infrastructure::system::SystemSecrets)
+            .await
+            .unwrap();
+        let body = if cookie.is_empty() {
+            serde_json::json!({"token":challenge.token})
+        } else {
+            serde_json::json!({"email":email.to_ascii_uppercase(),"code":challenge.code})
+        };
+        let login = app
+            .clone()
+            .oneshot(
+                Request::post("/v1/auth/confirm")
+                    .extension(axum::extract::ConnectInfo(
+                        peer.parse::<std::net::SocketAddr>().unwrap(),
+                    ))
+                    .header("origin", "http://localhost:58039")
+                    .header("content-type", "application/json")
+                    .header("cookie", format!("__Host-csrf={csrf}"))
+                    .header("x-csrf-token", &csrf)
+                    .header("user-agent", agent)
+                    .header("x-client-ip", "2001:218::42")
+                    .header("x-forwarded-for", "2001:220::1")
+                    .header("cf-ipcountry", "US")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login.status(), 200);
+        cookie = login.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned();
+    }
+    let page = app
+        .oneshot(
+            Request::get("/v1/auth/sessions")
+                .header("cookie", cookie)
+                .header("user-agent", "Firefox/130.0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.status(), 200);
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_slice(&axum::body::to_bytes(page.into_body(), 4096).await.unwrap())
+            .unwrap();
+    assert_eq!(rows.len(), 2);
+    let current = rows.iter().find(|row| row["is_current"] == true).unwrap();
+    assert_eq!(current["device_label"], "Unknown device");
+    assert_eq!(current.get("country_code"), Some(&serde_json::Value::Null));
+    let other = rows.iter().find(|row| row["is_current"] == false).unwrap();
+    assert_eq!(other["device_label"], "Safari on iPad");
+    assert_eq!(other["country_code"], "JP");
+}
+
+#[tokio::test]
 async fn membership_mutations_preserve_the_last_admin() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool).unwrap());
+    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
     let app = test_app(&db);
-    let login = infrastructure::system::SystemSecrets.token();
     let session = infrastructure::system::SystemSecrets.token();
-    db.issue_login(&format!("{}@example.test", uuid::Uuid::now_v7()), &login)
+    let login = db
+        .issue_login(
+            &format!("{}@example.test", uuid::Uuid::now_v7()),
+            &infrastructure::system::SystemSecrets,
+        )
+        .await
+        .unwrap()
+        .0
+        .token;
+    let actor = db
+        .consume_login(
+            LoginProof::Token(&login),
+            &session,
+            application::authentication::SignInDetails::UNKNOWN,
+        )
         .await
         .unwrap();
-    let actor = db.consume_login(&login, &session).await.unwrap();
     let org = Organizations::new(db, Arc::new(infrastructure::system::SystemIds))
         .create(&actor, "Membership mutations".into())
         .await
@@ -124,7 +231,7 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool.clone()).unwrap());
+    let db = Arc::new(Database::new(pool.clone(), &[17; 32]).unwrap());
     let app = test_app(&db);
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
     for (method, path, status, code) in [
@@ -155,12 +262,24 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
             "#/components/schemas/ErrorBody"
         );
     }
-    let login = infrastructure::system::SystemSecrets.token();
     let session = infrastructure::system::SystemSecrets.token();
-    db.issue_login(&format!("{}@example.test", uuid::Uuid::now_v7()), &login)
+    let login = db
+        .issue_login(
+            &format!("{}@example.test", uuid::Uuid::now_v7()),
+            &infrastructure::system::SystemSecrets,
+        )
+        .await
+        .unwrap()
+        .0
+        .token;
+    let admin = db
+        .consume_login(
+            LoginProof::Token(&login),
+            &session,
+            application::authentication::SignInDetails::UNKNOWN,
+        )
         .await
         .unwrap();
-    let admin = db.consume_login(&login, &session).await.unwrap();
     let org = Organizations::new(db.clone(), Arc::new(infrastructure::system::SystemIds))
         .create(&admin, "Discoverable".into())
         .await
@@ -330,7 +449,7 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
     let org_json: serde_json::Value = serde_json::from_slice(&org_body).unwrap();
     assert_eq!(
         org_json,
-        serde_json::json!({"id": org.into_uuid(), "name": "Discoverable", "is_admin": true})
+        serde_json::json!({"id": org.into_uuid(), "name": "Discoverable", "is_admin": true, "can_leave": false})
     );
     let missing_org = app
         .clone()
@@ -617,7 +736,7 @@ async fn trusted_proxy_isolates_client_admission_buckets() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool).unwrap());
+    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
     let secrets = Arc::new(infrastructure::system::SystemSecrets);
     let proxy_ip = std::net::IpAddr::V6(std::net::Ipv6Addr::from(uuid::Uuid::now_v7().as_u128()));
     let state = api::State::new(
@@ -693,16 +812,29 @@ async fn revoke_all_and_self_revoke_clear_session_cookie() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool).unwrap());
+    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
     let app = test_app(&db);
     let csrf = "b".repeat(64);
     let email = format!("{}@example.test", uuid::Uuid::now_v7());
     let mut sessions = Vec::new();
     for _ in 0..3 {
-        let link = infrastructure::system::SystemSecrets.token();
         let token = infrastructure::system::SystemSecrets.token();
-        db.issue_login(&email, &link).await.unwrap();
-        sessions.push((db.consume_login(&link, &token).await.unwrap(), token));
+        let link = db
+            .issue_login(&email, &infrastructure::system::SystemSecrets)
+            .await
+            .unwrap()
+            .0
+            .token;
+        sessions.push((
+            db.consume_login(
+                LoginProof::Token(&link),
+                &token,
+                application::authentication::SignInDetails::UNKNOWN,
+            )
+            .await
+            .unwrap(),
+            token,
+        ));
     }
     let post = |uri: String, token: &str| {
         Request::builder()
@@ -764,14 +896,26 @@ async fn mutating_endpoints_enforce_source_and_invitation_rate_limits() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool).unwrap());
+    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
     let app = test_app(&db);
-    let login = infrastructure::system::SystemSecrets.token();
     let session = infrastructure::system::SystemSecrets.token();
-    db.issue_login(&format!("{}@example.test", uuid::Uuid::now_v7()), &login)
+    let login = db
+        .issue_login(
+            &format!("{}@example.test", uuid::Uuid::now_v7()),
+            &infrastructure::system::SystemSecrets,
+        )
+        .await
+        .unwrap()
+        .0
+        .token;
+    let admin = db
+        .consume_login(
+            LoginProof::Token(&login),
+            &session,
+            application::authentication::SignInDetails::UNKNOWN,
+        )
         .await
         .unwrap();
-    let admin = db.consume_login(&login, &session).await.unwrap();
     let org = Organizations::new(db, Arc::new(infrastructure::system::SystemIds))
         .create(&admin, "Rate limits".into())
         .await
@@ -883,23 +1027,62 @@ async fn assert_lifecycle_admission_buckets(app: &axum::Router, csrf: &str) {
     }
 }
 
+async fn assert_email_change_state(app: &axum::Router, session: &str, email: Option<&str>) {
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get("/v1/me/email")
+                .header("cookie", format!("__Host-session={session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let body = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let state: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let expected = email.map(|email| {
+        let expiry = state["pending"]["expires_at"].as_str().unwrap();
+        assert!(expiry.parse::<jiff::Timestamp>().is_ok());
+        serde_json::json!({"email": email, "expires_at": expiry, "requested_in_this_session": true})
+    });
+    assert_eq!(state, serde_json::json!({"pending": expected}));
+}
+
+fn assert_session_cookie_cleared(response: &axum::response::Response) {
+    assert!(
+        response.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .contains("__Host-session=;")
+    );
+}
+
 #[tokio::test]
 async fn verified_email_change_and_account_deletion_clear_the_session_cookie() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool).unwrap());
+    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
     let mail = Arc::new(Mail::default());
     let app = test_app_with_mail(&db, mail.clone());
     let csrf = "d".repeat(64);
     let secret = infrastructure::system::SystemSecrets;
     let old_email = format!("{}@example.test", uuid::Uuid::now_v7());
     let new_email = format!("{}@example.test", uuid::Uuid::now_v7());
-    let login = secret.token();
     let session = secret.token();
-    db.issue_login(&old_email, &login).await.unwrap();
-    let actor = db.consume_login(&login, &session).await.unwrap();
+    let login = db.issue_login(&old_email, &secret).await.unwrap().0.token;
+    let actor = db
+        .consume_login(
+            LoginProof::Token(&login),
+            &session,
+            application::authentication::SignInDetails::UNKNOWN,
+        )
+        .await
+        .unwrap();
     let request = |method: &str, path: &str, session: &str, body: Body| {
         Request::builder()
             .method(method)
@@ -914,17 +1097,21 @@ async fn verified_email_change_and_account_deletion_clear_the_session_cookie() {
             .body(body)
             .unwrap()
     };
-    let issued = app
-        .clone()
-        .oneshot(request(
-            "POST",
-            "/v1/me/email/request",
-            &session,
-            Body::from(serde_json::json!({"email": new_email}).to_string()),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(issued.status(), 202);
+    assert_email_change_state(&app, &session, None).await;
+    for expected in [202, 409] {
+        let issued = app
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/v1/me/email/request",
+                &session,
+                Body::from(serde_json::json!({"email": new_email}).to_string()),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(issued.status(), expected);
+    }
+    assert_email_change_state(&app, &session, Some(&new_email)).await;
     let (recipient, proof) = mail.email_change.lock().unwrap().take().unwrap();
     assert_eq!(recipient, new_email);
     assert_eq!(db.current_account(&session).await.unwrap().email, old_email);
@@ -939,22 +1126,23 @@ async fn verified_email_change_and_account_deletion_clear_the_session_cookie() {
         .await
         .unwrap();
     assert_eq!(confirmed.status(), 204);
-    assert!(
-        confirmed.headers()["set-cookie"]
-            .to_str()
-            .unwrap()
-            .contains("__Host-session=;")
-    );
+    assert_session_cookie_cleared(&confirmed);
     assert!(matches!(
         db.current_account(&session).await,
         Err(Error::Unauthenticated)
     ));
 
-    let login = secret.token();
     let session = secret.token();
-    db.issue_login(&new_email, &login).await.unwrap();
+    let login = db.issue_login(&new_email, &secret).await.unwrap().0.token;
     assert_eq!(
-        db.consume_login(&login, &session).await.unwrap().user_id,
+        db.consume_login(
+            LoginProof::Token(&login),
+            &session,
+            application::authentication::SignInDetails::UNKNOWN
+        )
+        .await
+        .unwrap()
+        .user_id,
         actor.user_id
     );
     let deleted = app
@@ -962,12 +1150,7 @@ async fn verified_email_change_and_account_deletion_clear_the_session_cookie() {
         .await
         .unwrap();
     assert_eq!(deleted.status(), 204);
-    assert!(
-        deleted.headers()["set-cookie"]
-            .to_str()
-            .unwrap()
-            .contains("__Host-session=;")
-    );
+    assert_session_cookie_cleared(&deleted);
     assert!(matches!(
         db.current_account(&session).await,
         Err(Error::Unauthenticated)
@@ -984,14 +1167,26 @@ async fn notification_routes_expose_read_and_dismiss_state() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool).unwrap());
+    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
     let app = test_app(&db);
-    let login = infrastructure::system::SystemSecrets.token();
     let session = infrastructure::system::SystemSecrets.token();
-    db.issue_login(&format!("{}@example.test", uuid::Uuid::now_v7()), &login)
+    let login = db
+        .issue_login(
+            &format!("{}@example.test", uuid::Uuid::now_v7()),
+            &infrastructure::system::SystemSecrets,
+        )
+        .await
+        .unwrap()
+        .0
+        .token;
+    let actor = db
+        .consume_login(
+            LoginProof::Token(&login),
+            &session,
+            application::authentication::SignInDetails::UNKNOWN,
+        )
         .await
         .unwrap();
-    let actor = db.consume_login(&login, &session).await.unwrap();
     let org = Organizations::new(db.clone(), Arc::new(infrastructure::system::SystemIds))
         .create(&actor, "Notification HTTP".into())
         .await
@@ -1029,6 +1224,33 @@ async fn notification_routes_expose_read_and_dismiss_state() {
         serde_json::json!({"project_name":"Apollo"})
     );
     let notification = page[0]["id"].as_str().unwrap();
+    let time = page[0]["occurred_at"].as_str().unwrap();
+    for (after, status) in [
+        (format!("{time}%2C{notification}"), 200),
+        (format!("invalid%2C{notification}"), 400),
+        (format!("{time}%2Cmissing-id"), 400),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get(format!("{base}?after={after}"))
+                    .header("cookie", format!("__Host-session={session}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        if status == 200 {
+            let body = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+                serde_json::json!([])
+            );
+        }
+    }
 
     let csrf = "n".repeat(64);
     let mutate = |action: &str| {
@@ -1102,4 +1324,60 @@ async fn notification_routes_expose_read_and_dismiss_state() {
     assert_eq!(page.as_array().unwrap().len(), 1);
     assert_eq!(page[0]["state"], "dismissed");
     assert_eq!(page[0]["organization_name"], "Notification HTTP");
+}
+
+#[tokio::test]
+async fn confirmation_requires_exactly_one_complete_proof_and_six_ascii_digits() {
+    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
+    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
+    let app = test_app(&db);
+    let csrf = "e".repeat(64);
+    let email = format!("{}@example.test", uuid::Uuid::now_v7());
+    let (challenge, _) = db
+        .issue_login(&email, &infrastructure::system::SystemSecrets)
+        .await
+        .unwrap();
+    for (body, expected) in [
+        (
+            serde_json::json!({"token":challenge.token, "email":email, "code":challenge.code}),
+            422,
+        ),
+        (serde_json::json!({"token":challenge.token, "extra":1}), 422),
+        (serde_json::json!({"code":challenge.code}), 422),
+        (serde_json::json!({"email":email}), 422),
+        (serde_json::json!({"email":email, "code":123_456}), 422),
+        (
+            serde_json::json!({"email":email, "code":"１２３４５６"}),
+            400,
+        ),
+        (serde_json::json!({"email":email, "code":"12345"}), 400),
+        (serde_json::json!({"email":"@", "code":challenge.code}), 400),
+        (
+            serde_json::json!({"email":email, "code":challenge.code}),
+            200,
+        ),
+        (serde_json::json!({"token":challenge.token}), 401),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post("/v1/auth/confirm")
+                    .header("origin", "http://localhost:58039")
+                    .header("content-type", "application/json")
+                    .header("cookie", format!("__Host-csrf={csrf}"))
+                    .header("x-csrf-token", &csrf)
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+        assert_eq!(
+            response.headers().contains_key("set-cookie"),
+            expected == 200
+        );
+    }
 }

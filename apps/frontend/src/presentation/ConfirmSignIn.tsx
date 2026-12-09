@@ -1,74 +1,80 @@
 import { ArrowLeft } from "lucide-react";
 import { type JSX, useLayoutEffect, useRef, useState } from "react";
 import { useAuthentication, useSessionNotifier } from "../application/backend";
-import { Button } from "../components/ui/button";
 import {
 	Card,
 	CardContent,
-	CardDescription,
 	CardFooter,
 	CardHeader,
 	CardTitle,
 } from "../components/ui/card";
 import { authenticationMessage } from "../infrastructure/authentication";
-import { QueryErrorAlert, Spinner } from "./shared/Feedback";
+import { LoadingNotice, QueryErrorAlert } from "./shared/Feedback";
 
 type ConfirmationState =
-	| { status: "missing" | "ready" | "pending" }
+	| { status: "missing" | "pending" }
 	| { status: "error"; message: string };
 
 export function ConfirmSignIn(): JSX.Element {
 	const authentication = useAuthentication();
 	const sessionNotifier = useSessionNotifier();
-	const link = useRef<{ token: string } | null>(null);
-	const submitting = useRef(false);
+	const generation = useRef(0);
+	const exchange = useRef<Promise<void> | null>(null);
 	const [state, setState] = useState<ConfirmationState>({ status: "missing" });
+	const destination =
+		new URLSearchParams(window.location.search).get("next") === "invites"
+			? "/invites"
+			: "/";
 
 	useLayoutEffect(() => {
 		function capture(): void {
+			if ("prerendering" in document && document.prerendering) return;
+			if (!window.location.href.includes("#")) return;
 			const token = window.location.hash.slice(1);
-			window.history.replaceState(null, "", window.location.pathname);
-			link.current = token ? { token } : null;
-			submitting.current = false;
-			setState({ status: token ? "ready" : "missing" });
+			window.history.replaceState(
+				window.history.state,
+				"",
+				window.location.pathname + window.location.search,
+			);
+			const current = ++generation.current;
+			if (!token) {
+				setState({ status: "missing" });
+				return;
+			}
+			setState({ status: "pending" });
+			async function signIn(): Promise<void> {
+				if (generation.current !== current) return;
+				try {
+					await authentication.confirmSignIn({ token });
+				} catch (error) {
+					if (generation.current === current) {
+						setState({
+							status: "error",
+							message: authenticationMessage(error),
+						});
+					}
+					return;
+				}
+				sessionNotifier.notify();
+				if (generation.current === current && !window.location.hash)
+					window.location.replace(destination);
+			}
+			// Replacement links must set their session cookies in navigation order.
+			exchange.current = exchange.current
+				? exchange.current.then(signIn)
+				: signIn();
 		}
 		function onHashChange(event: HashChangeEvent): void {
 			if (event.newURL === window.location.href) capture();
 		}
-		if (window.location.href.includes("#")) capture();
+		capture();
+		document.addEventListener("prerenderingchange", capture);
 		window.addEventListener("hashchange", onHashChange);
-		return () => window.removeEventListener("hashchange", onHashChange);
-	}, []);
-
-	async function confirm(): Promise<void> {
-		const submitted = link.current;
-		if (
-			!submitted ||
-			submitting.current ||
-			state.status === "pending" ||
-			window.location.href.includes("#")
-		)
-			return;
-		submitting.current = true;
-		setState({ status: "pending" });
-		let failure: string | undefined;
-		try {
-			await authentication.confirmLink(submitted.token);
-		} catch (error) {
-			failure = authenticationMessage(error);
-		} finally {
-			if (submitted === link.current) submitting.current = false;
-		}
-		// A replacement can reach the address bar before its hashchange event runs.
-		if (submitted !== link.current || window.location.href.includes("#"))
-			return;
-		if (failure !== undefined) {
-			setState({ status: "error", message: failure });
-			return;
-		}
-		sessionNotifier.notify();
-		window.location.replace("/");
-	}
+		return () => {
+			document.removeEventListener("prerenderingchange", capture);
+			window.removeEventListener("hashchange", onHashChange);
+		};
+	}, [authentication, destination, sessionNotifier]);
 
 	return (
 		<Card className="mx-auto w-full max-w-md">
@@ -76,39 +82,27 @@ export function ConfirmSignIn(): JSX.Element {
 				<CardTitle>
 					<h1 className="text-xl font-semibold tracking-tight">Sign in</h1>
 				</CardTitle>
-				<CardDescription>
-					{state.status === "missing"
-						? "Open the full sign-in link from your email."
-						: "Confirm to sign in to Project desk in this browser."}
-				</CardDescription>
 			</CardHeader>
-			{state.status !== "missing" && (
-				<CardContent className="space-y-4">
-					{state.status === "error" && (
-						<QueryErrorAlert
-							title="Sign-in not confirmed"
-							message={state.message}
-						/>
-					)}
-					<Button
-						onClick={confirm}
-						disabled={state.status === "pending"}
-						className="w-full sm:w-auto"
+			<CardContent>
+				{state.status === "error" ? (
+					<QueryErrorAlert title="Could not sign in" message={state.message} />
+				) : state.status === "pending" ? (
+					<LoadingNotice text="Signing you in…" />
+				) : (
+					<p>Open the full sign-in link from your email.</p>
+				)}
+			</CardContent>
+			{state.status !== "pending" && (
+				<CardFooter className="border-t pt-4">
+					<a
+						href={destination}
+						className="inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground"
 					>
-						{state.status === "pending" && <Spinner />}
-						Confirm sign in
-					</Button>
-				</CardContent>
+						<ArrowLeft className="size-3.5" aria-hidden="true" />
+						Sign in another way
+					</a>
+				</CardFooter>
 			)}
-			<CardFooter className="border-t pt-4">
-				<a
-					href="/"
-					className="inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground"
-				>
-					<ArrowLeft className="size-3.5" aria-hidden="true" />
-					Back to Project desk
-				</a>
-			</CardFooter>
 		</Card>
 	);
 }

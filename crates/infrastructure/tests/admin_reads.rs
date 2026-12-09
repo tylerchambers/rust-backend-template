@@ -5,6 +5,7 @@
 
 use application::administration::{Administration, InvitationStatus};
 use application::authentication::IdentityRepository;
+use application::authentication::LoginProof;
 use application::{Actor, Secrets};
 use domain::{Error, OrganizationId};
 use infrastructure::postgres::Database;
@@ -75,8 +76,8 @@ async fn seed(pool: &PgPool, tenant: &Tenant) {
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,token_hash,expires_at,accepted_at,revoked_at)
-         SELECT id,$1,$3,id::text || '@example.test',n%2=1,sha256(uuid_send(id)),
+        "INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,expires_at,accepted_at,revoked_at)
+         SELECT id,$1,$3,id::text || '@example.test',n%2=1,
                 CASE WHEN n<=3 THEN now()-interval '1 day' ELSE now()+interval '1 day' END,
                 CASE WHEN n=1 THEN now()-interval '2 days' END,
                 CASE WHEN n=2 THEN now()-interval '2 days' END
@@ -106,13 +107,19 @@ async fn seed(pool: &PgPool, tenant: &Tenant) {
 }
 
 async fn login(db: &Database, mailbox: Uuid) -> Actor {
-    let link = SystemSecrets.token();
-    db.issue_login(&format!("{mailbox}@example.test"), &link)
-        .await
-        .unwrap();
-    db.consume_login(&link, &SystemSecrets.token())
+    let link = db
+        .issue_login(&format!("{mailbox}@example.test"), &SystemSecrets)
         .await
         .unwrap()
+        .0
+        .token;
+    db.consume_login(
+        LoginProof::Token(&link),
+        &SystemSecrets.token(),
+        application::authentication::SignInDetails::UNKNOWN,
+    )
+    .await
+    .unwrap()
 }
 
 // Tenant-local only: other tests can write unrelated rows, and authentication can touch sessions.
@@ -266,7 +273,7 @@ async fn admin_reads_enforce_tenant_authority_and_page_without_mutating_history(
         .await
         .unwrap();
     assert_eq!(role, "template_app");
-    let db = Arc::new(Database::new(runtime).unwrap());
+    let db = Arc::new(Database::new(runtime, &[17; 32]).unwrap());
     let service = Administration::new(db.clone());
     let admin = login(&db, local.users[0]).await;
     let member = login(&db, local.users[1]).await;

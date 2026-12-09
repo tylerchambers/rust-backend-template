@@ -53,7 +53,7 @@ use super::transaction::TenantWork;
 use application::authority::{
     OrganizationLockedAuthority, PrecheckedAuthority, TenantAuthority, UsersLockedAdminAuthority,
 };
-use application::invitations::{AuthorizedInvitationTransaction, UsersLockedInvitationAcceptance};
+use application::invitations::AuthorizedInvitationTransaction;
 use application::memberships::{
     AuthorizedMembershipTransaction, MembershipTransaction, OwnMembership,
 };
@@ -131,7 +131,7 @@ impl TenantWork {
     pub(super) async fn lock_organization_row(&mut self) -> Result<(), Error> {
         // Serialize administration decisions without blocking foreign key checks.
         // Return Forbidden (not NotFound) so missing and foreign tenants stay indistinguishable.
-        sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR NO KEY UPDATE")
+        sqlx::query("SELECT id FROM organizations WHERE id=$1 AND NOT archived FOR NO KEY UPDATE")
             .bind(self.organization)
             .fetch_optional(&mut *self.tx)
             .await
@@ -176,12 +176,6 @@ impl IntoLocked<dyn UsersLockedAdminAuthority<dyn AuthorizedInvitationTransactio
     }
 }
 
-impl IntoLocked<dyn UsersLockedInvitationAcceptance> for StagedTenantWork<UsersLocked> {
-    fn into_locked(self) -> Box<dyn UsersLockedInvitationAcceptance> {
-        Box::new(self)
-    }
-}
-
 pub(crate) trait IntoAuthorized<M: ?Sized> {
     fn into_authorized(self) -> Box<M>;
 }
@@ -205,10 +199,10 @@ impl TenantAuthority for TenantWork {
         actor: &Actor,
         organization: OrganizationId,
     ) -> Result<bool, Error> {
-        // A concurrent delete must finish (or wait for this transaction)
+        // A concurrent archive must finish (or wait for this transaction)
         // before we lock an identity, membership or project. KEY SHARE
         // remains compatible with ordinary NO KEY UPDATE administration.
-        sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR KEY SHARE")
+        sqlx::query("SELECT id FROM organizations WHERE id=$1 AND NOT archived FOR KEY SHARE")
             .bind(organization.into_uuid())
             .fetch_optional(&mut *self.tx)
             .await

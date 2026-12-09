@@ -18,7 +18,7 @@ async fn project_and_river_enqueue_share_commit_and_rollback() {
         .await
         .unwrap();
     migrate(&pool).await.unwrap();
-    let db = Database::new(pool.clone()).unwrap();
+    let db = Database::new(pool.clone(), &[17; 32]).unwrap();
     let id = Uuid::now_v7();
     let mut tx = db.begin_tenant(id).await.unwrap();
     sqlx::query("INSERT INTO organizations(id,name) VALUES ($1,'test')")

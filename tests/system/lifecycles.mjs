@@ -1,20 +1,18 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { emailedSignInUrl, mailText, origin } from "./mail.mjs";
+import { mailText, origin, signInEmail } from "./mail.mjs";
 
 const require = createRequire(
 	new URL("../../sdk/package.json", import.meta.url),
 );
 const { chromium } = require("playwright");
 
-async function signIn(page, email) {
+async function signIn(page, email, subject = "Welcome to Project desk") {
 	await page.goto("/");
 	await page.getByLabel("Email address").fill(email);
-	await page.getByRole("button", { name: "Send sign-in link" }).click();
-	await page.goto((await emailedSignInUrl(email)).href);
-	await page
-		.getByRole("button", { name: "Confirm sign in", exact: true })
-		.click();
+	await page.getByRole("button", { name: "Send sign-in email" }).click();
+	const { url } = await signInEmail(email, subject);
+	await page.goto(url.href);
 	await page.getByRole("button", { name: `Profile: ${email}` }).waitFor();
 }
 
@@ -44,7 +42,8 @@ try {
 	const admin = await browser.newPage({ baseURL: origin });
 	const member = await browser.newPage({ baseURL: origin });
 	const memberEmail = `${crypto.randomUUID()}@example.test`;
-	await signIn(admin, `${crypto.randomUUID()}@example.test`);
+	const adminEmail = `${crypto.randomUUID()}@example.test`;
+	await signIn(admin, adminEmail);
 	await signIn(member, memberEmail);
 	const { user_id: memberId } = await (
 		await member.request.get("/v1/me")
@@ -67,30 +66,135 @@ try {
 				201,
 			)
 		).json();
-		const message = await mailText(memberEmail, "Organization invitation");
-		const hash = message.match(/\/accept-invitation#([^\s]+)/)?.[1];
-		assert.ok(hash?.startsWith(`${org}:${id}:`));
-		return {
-			path: `${base}/invitations/${id}/accept`,
-			token: hash.split(":").at(-1),
-		};
+		const challenge = await signInEmail(
+			memberEmail,
+			"You’re invited to join Lifecycle workspace",
+			"?next=invites",
+		);
+		assert.ok(
+			challenge.text.includes(adminEmail),
+			"The invitation identifies the inviter",
+		);
+		assert.match(challenge.text, /sign in/i);
+		assert.ok(
+			challenge.text.includes(`${origin}/invites`),
+			"Code users need a way to open Invites without following the token link",
+		);
+		assert.doesNotMatch(
+			challenge.text,
+			/create your (?:Project desk )?account/i,
+		);
+		return { id, ...challenge };
 	}
 
-	// The recipient has no tenant access. Decline from Account settings also retires the emailed link.
+	await member.getByRole("button", { name: `Profile: ${memberEmail}` }).click();
+	await member.getByRole("menuitem", { name: "Log out" }).click();
+	await member.getByLabel("Email address").waitFor();
+	let emailRequests = 0;
+	member.on("request", (request) => {
+		if (
+			request.method() === "POST" &&
+			new URL(request.url()).pathname === "/v1/auth/request"
+		) {
+			emailRequests++;
+		}
+	});
 	const first = await invitation();
-	await member.goto("/account/settings");
+	// Use the invitation's code in a signed-out browser without requesting another email.
+	await member.goto("/invites");
+	await member.getByRole("button", { name: "Enter a code" }).click();
+	const address = member.getByLabel("Email address");
+	const code = member.getByLabel("Sign-in code");
+	const submit = member.getByRole("button", { name: "Sign in", exact: true });
+	await member.waitForFunction(
+		() => document.activeElement?.getAttribute("name") === "email",
+	);
+	await address.fill(adminEmail);
+	await code.fill(first.code);
+	const wrongAddress = member.waitForResponse(`${origin}/v1/auth/confirm`);
+	await submit.click();
+	assert.equal((await wrongAddress).status(), 401);
+	await member
+		.getByRole("alert")
+		.getByText(/invalid or has expired/i)
+		.waitFor();
+	assert.equal((await member.request.get("/v1/me")).status(), 401);
+	await address.fill(memberEmail);
+	const confirmed = member.waitForResponse(`${origin}/v1/auth/confirm`);
+	await submit.click();
+	const response = await confirmed;
+	assert.equal(response.status(), 200);
+	assert.deepEqual(response.request().postDataJSON(), {
+		email: memberEmail,
+		code: first.code,
+	});
+	await member.getByRole("heading", { name: "Invites", exact: true }).waitFor();
+	assert.equal(new URL(member.url()).pathname, "/invites");
+	assert.equal(emailRequests, 0);
+	assert.equal((await member.request.get(base)).status(), 403);
+	await post(
+		member,
+		"/v1/auth/confirm",
+		{ token: first.url.hash.slice(1) },
+		401,
+	);
+	await post(
+		member,
+		"/v1/auth/confirm",
+		{ email: memberEmail, code: first.code },
+		401,
+	);
+	const firstPath = `/v1/me/invitations/${first.id}`;
+	await member.goto("/");
+	await member.getByRole("button", { name: "Notifications, 1 active" }).click();
+	const popover = member.getByRole("dialog");
+	assert.equal(
+		await popover
+			.getByRole("button", { name: /Accept invitation|Decline invitation/ })
+			.count(),
+		0,
+	);
+	await popover
+		.getByRole("link", {
+			name: `${adminEmail} invited you to Lifecycle workspace`,
+		})
+		.click();
+	await member.waitForURL(`${origin}/invites`);
 	await confirm(
 		member,
 		"Decline invitation from Lifecycle workspace",
 		"Decline invitation",
 	);
-	await member.getByText("No pending invitations.").waitFor();
-	await post(member, first.path, { token: first.token }, 403);
+	await member
+		.getByRole("button", { name: "Notifications, 0 active" })
+		.waitFor();
+	await member.goto("/notifications");
+	await member.getByRole("tab", { name: "Dismissed", exact: true }).click();
+	const declinedNotice = member
+		.getByRole("listitem")
+		.filter({ hasText: `${adminEmail} invited you to Lifecycle workspace` });
+	await declinedNotice.getByText(/^declined$/i).waitFor();
+	assert.equal(await declinedNotice.getByRole("link").count(), 0);
+	await member.getByRole("button", { name: `Profile: ${memberEmail}` }).click();
+	const menu = member.getByRole("menu");
+	const entries = await menu.getByRole("menuitem").allTextContents();
+	assert.ok(
+		entries.indexOf("Invites") >= 0 &&
+			entries.indexOf("Invites") < entries.indexOf("Account settings"),
+	);
+	await menu.getByRole("menuitem", { name: "Invites" }).click();
+	await member
+		.getByRole("region", { name: "Pending invitations" })
+		.getByText("No pending invitations.")
+		.waitFor();
+	await post(member, `${firstPath}/accept`, undefined, 404);
+	await post(member, `${firstPath}/decline`, undefined, 404);
+	assert.equal((await member.request.get(base)).status(), 403);
 	const next = await invitation();
-	await post(member, next.path, { token: next.token }, 204);
+	await post(member, `/v1/me/invitations/${next.id}/accept`, undefined, 204);
 
 	await member.goto(`/organizations/${org}`);
-	await member.getByLabel("Project name starts with").fill("INDEX NE");
+	await member.getByLabel("Search projects", { exact: true }).fill("Ex Nee");
 	const search = member.waitForResponse(
 		(response) =>
 			new URL(response.url()).pathname === projects &&
@@ -164,11 +268,33 @@ try {
 		await member.getByRole("button", { name: "Rename project" }).waitFor();
 		await admin.reload();
 	}
-	await confirm(admin, "Delete project");
-	await admin.waitForURL(`${origin}/organizations/${org}`);
 	assert.equal(
-		(await member.request.get(`${projects}/${project}`)).status(),
-		404,
+		await admin.getByRole("button", { name: "Delete project" }).count(),
+		0,
+	);
+	await confirm(admin, "Archive project");
+	await admin.getByRole("button", { name: "Restore project" }).waitFor();
+	await admin.goto(`/organizations/${org}`);
+	await admin.getByRole("link", { name: "Different project" }).waitFor();
+	assert.equal(
+		await admin.getByRole("link", { name: "Index Needle" }).count(),
+		0,
+	);
+	await admin.getByRole("button", { name: "View archived" }).click();
+	await admin.getByRole("link", { name: "Index Needle" }).waitFor();
+	assert.equal(
+		await admin.getByRole("link", { name: "Different project" }).count(),
+		0,
+	);
+	await confirm(admin, "Restore project");
+	await admin
+		.getByRole("link", { name: "Index Needle" })
+		.waitFor({ state: "detached" });
+	await admin.getByRole("button", { name: "View active" }).click();
+	await admin.getByRole("link", { name: "Index Needle" }).waitFor();
+	assert.equal(
+		await admin.getByRole("button", { name: "View archived" }).count(),
+		0,
 	);
 
 	await admin.goto(`/organizations/${org}/settings`);
@@ -177,21 +303,169 @@ try {
 	await admin
 		.getByRole("heading", { name: "Renamed workspace settings" })
 		.waitFor();
-	await member.goto(`/organizations/${org}/settings`);
-	await confirm(member, "Leave organization");
-	await member.waitForURL(`${origin}/`);
-	assert.equal((await member.request.get(base)).status(), 403);
-	await confirm(admin, "Delete organization");
+	await confirm(admin, "Archive organization");
 	await admin.waitForURL(`${origin}/`);
 	assert.deepEqual(
 		await (await admin.request.get("/v1/organizations")).json(),
 		[],
 	);
+	await admin.getByRole("button", { name: "View archived" }).click();
+	const archived = admin.getByRole("table", { name: "Archived organizations" });
+	const archivedRow = archived.getByRole("row", { name: /Renamed workspace/ });
+	await archivedRow.waitFor();
+	assert.equal((await admin.request.get(projects)).status(), 403);
+	await member.goto("/");
+	await member.getByRole("button", { name: "View archived" }).click();
+	const memberArchive = member.getByRole("table", {
+		name: "Archived organizations",
+	});
+	await memberArchive.getByText("Renamed workspace", { exact: true }).waitFor();
+	assert.equal(
+		await memberArchive.getByRole("button", { name: "Restore" }).count(),
+		0,
+	);
+	await post(member, `${base}/restore`, undefined, 403);
+	await confirm(admin, "Restore", "Restore organization");
+	await archivedRow.waitFor({ state: "detached" });
+	await admin.getByRole("button", { name: "View active" }).click();
+	await admin.getByRole("link", { name: "Renamed workspace" }).waitFor();
+	assert.equal(
+		await admin.getByRole("button", { name: "View archived" }).count(),
+		0,
+	);
+	await admin.getByRole("link", { name: "Renamed workspace" }).click();
+	await admin.getByRole("link", { name: "Different project" }).waitFor();
+
+	await admin.goto("/account/settings");
+	await admin
+		.getByRole("button", { name: "Delete account", exact: true })
+		.waitFor();
+	const headings = await admin
+		.getByRole("main")
+		.getByRole("heading")
+		.allTextContents();
+	assert.equal(headings.at(-1), "Delete account");
+	assert.ok(headings.includes("Sessions"));
+	const deleteAccount = admin.getByRole("button", {
+		name: "Delete account",
+		exact: true,
+	});
+	const review = admin.getByRole("dialog", { name: "Review account deletion" });
+	const blockers = review.getByRole("table", {
+		name: "Blocking organizations",
+	});
+	const shared = blockers.getByRole("row", { name: /Renamed workspace/ });
+	await deleteAccount.click();
+	await shared.getByRole("link", { name: "Settings", exact: true }).waitFor();
+	assert.equal(
+		await shared.getByRole("button", { name: "Delete", exact: true }).count(),
+		0,
+	);
+	await admin.keyboard.press("Escape");
+	await review.waitFor({ state: "detached" });
+	await deleteAccount.and(admin.locator(":focus")).waitFor();
+	await deleteAccount.click();
+	await shared.getByRole("link", { name: "Settings", exact: true }).click();
+	await admin.waitForURL(`${origin}/organizations/${org}/settings`);
+	await member.goto(`/organizations/${org}/settings`);
+	await confirm(member, "Leave organization");
+	await member.waitForURL(`${origin}/`);
+	assert.equal((await member.request.get(base)).status(), 403);
+
+	// The only irreversible org action is in account exit, and only for a sole member.
+	const { id: archivedSolo } = await (
+		await post(
+			admin,
+			"/v1/organizations",
+			{ name: "Archived solo workspace" },
+			201,
+		)
+	).json();
+	await post(
+		admin,
+		`/v1/organizations/${archivedSolo}/archive`,
+		undefined,
+		204,
+	);
+	await admin.goto("/account/settings");
+	await deleteAccount.click();
+	const archivedBlocker = blockers.getByRole("row", {
+		name: /Archived solo workspace/,
+	});
+	await shared.getByRole("link", { name: "Settings" }).waitFor();
+	const settingsBox = await shared
+		.getByRole("link", { name: "Settings" })
+		.boundingBox();
+	const deleteBox = await shared
+		.getByRole("button", { name: "Delete", exact: true })
+		.boundingBox();
+	assert.ok(settingsBox && deleteBox);
+	const gap = deleteBox.x - (settingsBox.x + settingsBox.width);
+	assert.ok(
+		gap >= 0 && gap <= 12,
+		`Expected adjacent Settings and Delete actions, got ${gap}px`,
+	);
+	await admin.setViewportSize({ width: 375, height: 740 });
+	const modalBox = await review.boundingBox();
+	assert.ok(modalBox && modalBox.x >= 0 && modalBox.x + modalBox.width <= 375);
+	await archivedBlocker
+		.getByRole("button", { name: "Restore organization" })
+		.waitFor();
+	const purgeDialog = admin.getByRole("dialog", {
+		name: "Permanently delete organization",
+	});
+	await archivedBlocker
+		.getByRole("button", { name: "Delete", exact: true })
+		.click();
+	await purgeDialog.waitFor();
+	assert.equal(await admin.getByRole("dialog").count(), 1);
+	await purgeDialog.getByRole("button", { name: "Cancel" }).click();
+	await archivedBlocker
+		.getByRole("button", { name: "Delete", exact: true })
+		.and(admin.locator(":focus"))
+		.waitFor();
+	await archivedBlocker
+		.getByRole("button", { name: "Delete", exact: true })
+		.click();
+	await purgeDialog
+		.getByRole("button", { name: "Permanently delete organization" })
+		.click();
+	await archivedBlocker.waitFor({ state: "detached" });
+	await shared.getByRole("button", { name: "Delete", exact: true }).click();
+	await purgeDialog
+		.getByRole("button", { name: "Permanently delete organization" })
+		.click();
+	const finalAccountDialog = admin.getByRole("dialog", {
+		name: "Permanently delete account",
+	});
+	await finalAccountDialog.waitFor();
+	assert.equal((await admin.request.get("/v1/me")).status(), 200);
+	await finalAccountDialog.getByRole("button", { name: "Cancel" }).click();
+	assert.deepEqual(
+		await (await admin.request.get("/v1/organizations")).json(),
+		[],
+	);
+	assert.deepEqual(
+		await (await admin.request.get("/v1/organizations?archived=true")).json(),
+		[],
+	);
 
 	await member.goto("/account/settings");
 	const newEmail = `${crypto.randomUUID()}@example.test`;
+	await member.getByLabel("New sign-in email").waitFor();
+	assert.equal(await member.getByLabel("Confirmation code").count(), 0);
 	await member.getByLabel("New sign-in email").fill(newEmail);
 	await member.getByRole("button", { name: "Send confirmation code" }).click();
+	await member.getByLabel("Confirmation code").waitFor();
+	await member.reload();
+	await member.getByLabel("Confirmation code").waitFor();
+	assert.equal(await member.getByLabel("New sign-in email").count(), 0);
+	await post(
+		member,
+		"/v1/me/email/request",
+		{ email: `${crypto.randomUUID()}@example.test` },
+		409,
+	);
 	const proof = (
 		await mailText(newEmail, "Confirm your new sign-in email")
 	).match(/^[a-f0-9]{64}\r?$/m)?.[0];
@@ -199,7 +473,7 @@ try {
 	await member.getByLabel("Confirmation code").fill(proof.trim());
 	await member.getByRole("button", { name: "Confirm email change" }).click();
 	await member.getByLabel("Email address").waitFor();
-	await signIn(member, newEmail);
+	await signIn(member, newEmail, "Sign in to Project desk");
 	assert.deepEqual(await (await member.request.get("/v1/me")).json(), {
 		user_id: memberId,
 		email: newEmail,
@@ -209,7 +483,7 @@ try {
 	await member.getByLabel("Email address").waitFor();
 	assert.equal((await member.request.get("/v1/me")).status(), 401);
 	console.log(
-		"PASS: project search and lifecycle, organization rename/leave/delete, recipient decline, verified email change and account deletion",
+		"PASS: direct invitation code sign-in, notification decline, project search, organization archive, restore and leave, email change and account deletion",
 	);
 } finally {
 	await browser.close();

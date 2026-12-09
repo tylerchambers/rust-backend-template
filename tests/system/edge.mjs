@@ -20,7 +20,7 @@ const baseline = "frontend-v0.0.1";
 const entries = [
 	"/",
 	"/sign-in",
-	"/accept-invitation",
+	"/invites",
 	"/notifications",
 	"/account/settings",
 	"/organizations",

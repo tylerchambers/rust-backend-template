@@ -30,7 +30,12 @@ async fn server() -> Result<(), Failure> {
         .await
         .map_err(|_| Failure::RuntimeRole)?;
     let services = ServerServices::build(&config, &pool).await?;
-    let state = services.state.with_trusted_proxies(config.trusted_proxies);
+    let mut state = services.state.with_trusted_proxies(config.trusted_proxies);
+    if let Some(path) = config.session_country_db {
+        state = state
+            .with_session_country_db(&path)
+            .map_err(|_| Failure::Configuration)?;
+    }
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await
         .map_err(|_| Failure::ListenerBind)?;

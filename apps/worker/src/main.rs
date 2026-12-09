@@ -21,7 +21,7 @@ async fn worker() -> Result<(), Failure> {
         .await
         .map_err(|_| Failure::RuntimeRole)?;
     let client = infrastructure::river::client::worker_client(
-        Database::new(pool.clone()).map_err(|_| Failure::Dependency)?,
+        Database::new(pool.clone(), config.login_code_key()).map_err(|_| Failure::Dependency)?,
         config.mail().map_err(|_| Failure::Configuration)?,
         Arc::new(infrastructure::system::SystemSecrets),
     )

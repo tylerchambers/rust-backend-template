@@ -20,7 +20,10 @@ pub(crate) struct ServerServices {
 
 impl ServerServices {
     pub(crate) async fn build(config: &ServerConfig, pool: &PgPool) -> Result<Self, Failure> {
-        let db = Arc::new(Database::new(pool.clone()).map_err(|_| Failure::Dependency)?);
+        let db = Arc::new(
+            Database::new(pool.clone(), config.runtime.login_code_key())
+                .map_err(|_| Failure::Dependency)?,
+        );
         let secrets = Arc::new(SystemSecrets);
         let mail = config.runtime.mail().map_err(|_| Failure::Configuration)?;
         let mut auth = Authentication::new(db.clone(), mail, secrets.clone());

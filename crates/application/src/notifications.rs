@@ -9,12 +9,18 @@ pub struct NotificationView {
     pub state: NotificationState,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct NotificationCursor {
+    pub occurred_at: jiff::Timestamp,
+    pub id: NotificationId,
+}
+
 #[async_trait]
 pub trait NotificationTransaction: Send {
     async fn list_notifications(
         &mut self,
         user: UserId,
-        after: Option<NotificationId>,
+        after: Option<NotificationCursor>,
         filter: NotificationFilter,
     ) -> Result<Vec<NotificationView>, Error>;
     async fn active_notification_count(&mut self, user: UserId) -> Result<u64, Error>;
@@ -62,7 +68,7 @@ impl Notifications {
     pub async fn list(
         &self,
         actor: &Actor,
-        after: Option<NotificationId>,
+        after: Option<NotificationCursor>,
         filter: NotificationFilter,
     ) -> Result<Vec<NotificationView>, Error> {
         let mut tx = self.uow.begin_notifications(actor).await?;

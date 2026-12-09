@@ -48,6 +48,7 @@ utoipa = { version = "6", features = ["uuid", "jiff_0_2"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 sha2 = "0.11"
+ring = "0.17"
 rand = "0.10"
 hex = "0.4"
 redis = { version = "1.8.3", features = ["tokio-comp", "connection-manager"] }
@@ -56,3 +57,4 @@ email_address = { version = "0.2.10", default-features = false }
 cookie = "0.18.3"
 prometheus-client = "0.26"
 tower-http = { version = "0.7.1", features = ["trace", "set-header"] }
+maxminddb = "0.33"

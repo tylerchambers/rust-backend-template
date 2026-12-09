@@ -8,8 +8,8 @@ use application::{
     authentication::SecurityLimiter,
     authority::{OrganizationLockedAuthority, PrecheckedAuthority, UsersLockedAdminAuthority},
     invitations::{
-        AuthorizedInvitationIssue, AuthorizedInvitationTransaction, InvitationTransaction,
-        InvitationUnitOfWork, Invitations, ReceivedInvitation, UsersLockedInvitationAcceptance,
+        AcceptedInvitation, AuthorizedInvitationIssue, AuthorizedInvitationTransaction,
+        InvitationTransaction, InvitationUnitOfWork, Invitations, ReceivedInvitation,
     },
     transaction::TenantTransaction,
 };
@@ -37,8 +37,15 @@ struct Record {
     expires_at: Timestamp,
     email: String,
     is_admin: bool,
-    token: Option<String>,
     status: RecordStatus,
+}
+
+impl Record {
+    fn pending_for(&self, email: &str) -> bool {
+        self.email == email
+            && self.status == RecordStatus::Pending
+            && self.expires_at > FixedClock.now()
+    }
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
@@ -85,22 +92,6 @@ struct AuthorizedAdminWork {
     state: State,
 }
 
-struct PrecheckedAcceptWork {
-    memory: Memory,
-    state: State,
-}
-
-struct OrgLockedAcceptWork {
-    memory: Memory,
-    state: State,
-}
-
-struct UsersLockedAcceptWork {
-    memory: Memory,
-    state: State,
-    users: Vec<UserId>,
-}
-
 struct PendingAudit {
     memory: Memory,
     state: State,
@@ -132,21 +123,52 @@ impl InvitationUnitOfWork for Memory {
         Ok(state
             .invitations
             .iter()
-            .filter(|(id, row)| {
-                after.is_none_or(|cursor| **id > cursor)
-                    && &row.email == email
-                    && row.status == RecordStatus::Pending
-                    && row.expires_at > FixedClock.now()
-            })
+            .filter(|(id, row)| after.is_none_or(|cursor| **id > cursor) && row.pending_for(email))
             .take(50)
             .map(|(&id, row)| ReceivedInvitation {
                 id,
                 organization_id: row.organization_id,
                 organization_name: state.organizations[&row.organization_id].clone(),
+                inviter_name: state.emails[&row.invited_by].clone(),
                 is_admin: row.is_admin,
                 expires_at: row.expires_at,
             })
             .collect())
+    }
+
+    async fn accept_invitation(
+        &self,
+        actor: &Actor,
+        id: InvitationId,
+    ) -> Result<(Box<dyn TenantTransaction>, AcceptedInvitation), Error> {
+        let mut state = self.0.lock().unwrap().clone();
+        let email = state
+            .emails
+            .get(&actor.user_id)
+            .ok_or(Error::Unauthenticated)?;
+        let record = state
+            .invitations
+            .get_mut(&id)
+            .filter(|record| record.pending_for(email))
+            .ok_or(Error::NotFound)?;
+        record.status = RecordStatus::Accepted;
+        let accepted = AcceptedInvitation {
+            organization: record.organization_id,
+            invited_by: record.invited_by,
+            invitee_email: record.email.clone(),
+            is_admin: record.is_admin,
+        };
+        state
+            .members
+            .entry(actor.user_id)
+            .or_insert(record.is_admin);
+        Ok((
+            Box::new(PendingAudit {
+                memory: self.clone(),
+                state,
+            }),
+            accepted,
+        ))
     }
 
     async fn decline_invitation(
@@ -162,14 +184,9 @@ impl InvitationUnitOfWork for Memory {
         let row = state
             .invitations
             .get_mut(&id)
-            .filter(|row| {
-                &row.email == email
-                    && row.status == RecordStatus::Pending
-                    && row.expires_at > FixedClock.now()
-            })
+            .filter(|row| row.pending_for(email))
             .ok_or(Error::NotFound)?;
         row.status = RecordStatus::Declined;
-        row.token = None;
         Ok(Box::new(PendingAudit {
             memory: self.clone(),
             state,
@@ -213,31 +230,6 @@ impl InvitationTransaction for EntryWork {
             return Err(Error::Forbidden);
         }
         Ok(Box::new(PrecheckedAdminWork {
-            memory: self.memory,
-            state: self.state,
-        }))
-    }
-
-    async fn precheck_invitation(
-        self: Box<Self>,
-        actor: &Actor,
-        id: InvitationId,
-        token: &str,
-    ) -> Result<Box<dyn PrecheckedAuthority<dyn UsersLockedInvitationAcceptance>>, Error> {
-        let email = self
-            .state
-            .emails
-            .get(&actor.user_id)
-            .ok_or(Error::Unauthenticated)?;
-        let matching = self.state.invitations.get(&id).is_some_and(|record| {
-            record.status == RecordStatus::Pending
-                && record.email == *email
-                && record.token.as_deref() == Some(token)
-        });
-        if !matching {
-            return Err(Error::Forbidden);
-        }
-        Ok(Box::new(PrecheckedAcceptWork {
             memory: self.memory,
             state: self.state,
         }))
@@ -330,7 +322,6 @@ impl AuthorizedInvitationIssue for LockedIssue<'_> {
                 expires_at,
                 email: recipient.as_str().into(),
                 is_admin,
-                token: None,
                 status: RecordStatus::Pending,
             },
         );
@@ -369,87 +360,6 @@ impl TenantTransaction for AuthorizedAdminWork {
     async fn commit(self: Box<Self>) -> Result<(), Error> {
         *self.memory.0.lock().unwrap() = self.state;
         Ok(())
-    }
-}
-
-#[async_trait]
-impl PrecheckedAuthority<dyn UsersLockedInvitationAcceptance> for PrecheckedAcceptWork {
-    async fn lock_organization(
-        mut self: Box<Self>,
-    ) -> Result<Box<dyn OrganizationLockedAuthority<dyn UsersLockedInvitationAcceptance>>, Error>
-    {
-        self.state.locks_acquired += 1;
-        Ok(Box::new(OrgLockedAcceptWork {
-            memory: self.memory,
-            state: self.state,
-        }))
-    }
-}
-
-#[async_trait]
-impl OrganizationLockedAuthority<dyn UsersLockedInvitationAcceptance> for OrgLockedAcceptWork {
-    async fn lock_users(
-        mut self: Box<Self>,
-        users: &[UserId],
-    ) -> Result<Box<dyn UsersLockedInvitationAcceptance>, Error> {
-        self.state.locks_acquired += 1;
-        Ok(Box::new(UsersLockedAcceptWork {
-            memory: self.memory,
-            state: self.state,
-            users: users.to_vec(),
-        }))
-    }
-}
-
-#[async_trait]
-impl UsersLockedInvitationAcceptance for UsersLockedAcceptWork {
-    async fn accept_invitation(
-        mut self: Box<Self>,
-        actor: &Actor,
-        id: InvitationId,
-        token: &str,
-    ) -> Result<
-        (
-            Box<dyn TenantTransaction>,
-            application::invitations::AcceptedInvitation,
-        ),
-        Error,
-    > {
-        assert!(self.users.contains(&actor.user_id));
-        let email = self
-            .state
-            .emails
-            .get(&actor.user_id)
-            .ok_or(Error::Unauthenticated)?
-            .clone();
-        let record = self
-            .state
-            .invitations
-            .get_mut(&id)
-            .ok_or(Error::Forbidden)?;
-        if record.status != RecordStatus::Pending
-            || record.email != email
-            || record.token.as_deref() != Some(token)
-        {
-            return Err(Error::Forbidden);
-        }
-        record.status = RecordStatus::Accepted;
-        let accepted = application::invitations::AcceptedInvitation {
-            invited_by: record.invited_by,
-            invitee_email: record.email.clone(),
-            is_admin: record.is_admin,
-        };
-        self.state
-            .members
-            .entry(actor.user_id)
-            .or_insert(record.is_admin);
-        Ok((
-            Box::new(PendingAudit {
-                memory: self.memory,
-                state: self.state,
-            }),
-            accepted,
-        ))
     }
 }
 
@@ -505,10 +415,6 @@ fn actor() -> Actor {
 }
 
 #[tokio::test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "One ordered invitation journey retains shared state across lifecycle assertions"
-)]
 async fn invitation_workflows_enforce_precheck_locking_and_terminal_transitions() {
     let memory = Memory::default();
     let admin = actor();
@@ -547,34 +453,17 @@ async fn invitation_workflows_enforce_precheck_locking_and_terminal_transitions(
         .invite(&admin, org, "  INVITEE@EXAMPLE.TEST ", true)
         .await
         .unwrap();
-    // Acceptance fails before delivery (no token yet).
+    // The mailbox owner can join from their inbox even before SMTP delivery.
     assert_eq!(
-        service
-            .accept(&invitee, org, accepted_id, "delivered-token")
-            .await,
-        Err(Error::Forbidden)
+        service.accept(&outsider, accepted_id).await,
+        Err(Error::NotFound)
     );
-
-    // Simulate delivery populating the token, then accept.
-    memory
-        .0
-        .lock()
-        .unwrap()
-        .invitations
-        .get_mut(&accepted_id)
-        .unwrap()
-        .token = Some("delivered-token".into());
-    service
-        .accept(&invitee, org, accepted_id, "delivered-token")
-        .await
-        .unwrap();
+    service.accept(&invitee, accepted_id).await.unwrap();
 
     // Terminal accepted invitation cannot be accepted again or revoked.
     assert_eq!(
-        service
-            .accept(&invitee, org, accepted_id, "delivered-token")
-            .await,
-        Err(Error::Forbidden)
+        service.accept(&invitee, accepted_id).await,
+        Err(Error::NotFound)
     );
     assert_eq!(
         service.revoke_invitation(&admin, org, accepted_id).await,
@@ -718,6 +607,9 @@ async fn decline_publishes_one_recipient_event_and_no_membership() {
         state.admins.insert(admin.user_id);
         state
             .emails
+            .insert(admin.user_id, "admin@example.test".into());
+        state
+            .emails
             .insert(invitee.user_id, "invited@example.test".into());
         state
             .emails
@@ -738,6 +630,7 @@ async fn decline_publishes_one_recipient_event_and_no_membership() {
             id,
             organization_id: org,
             organization_name: "Example".into(),
+            inviter_name: "admin@example.test".into(),
             is_admin: true,
             expires_at: FixedClock.now() + SignedDuration::from_hours(24),
         }]

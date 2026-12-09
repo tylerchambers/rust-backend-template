@@ -88,6 +88,7 @@ pub struct ReceivedInvitationResponse {
     id: Uuid,
     organization_id: Uuid,
     organization_name: String,
+    inviter_name: String,
     is_admin: bool,
     expires_at: Timestamp,
 }
@@ -118,6 +119,7 @@ pub(crate) async fn list_received_invitations(
                 id: row.id.into_uuid(),
                 organization_id: row.organization_id.into_uuid(),
                 organization_name: row.organization_name,
+                inviter_name: row.inviter_name,
                 is_admin: row.is_admin,
                 expires_at: row.expires_at,
             })
@@ -223,38 +225,27 @@ pub(crate) async fn invite(
 
 #[utoipa::path(
     post,
-    path="/v1/organizations/{organization}/invitations/{invitation}/accept",
+    path="/v1/me/invitations/{invitation}/accept",
     params(
         ("Origin"=String,Header,description="Exact configured public origin"),
         ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-        ("organization"=Uuid,Path),
         ("invitation"=Uuid,Path),
     ),
-    request_body=AcceptInvitationRequest,
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
+        (status=404,description="No matching pending invitation for this account",body=ErrorBody),
         (status=204,description="Invitation accepted"),
     )
 )]
 pub(crate) async fn accept(
     Extract(state): Extract<State>,
-    Path((org, id)): Path<(Uuid, Uuid)>,
+    Path(id): Path<Uuid>,
     headers: HeaderMap,
-    Json(input): Json<AcceptInvitationRequest>,
 ) -> Result<StatusCode, ApiError> {
     let actor = actor(&state, &headers).await?;
-    state
-        .invitations
-        .accept(&actor, org.into(), id.into(), &input.token)
-        .await?;
+    state.invitations.accept(&actor, id.into()).await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct AcceptInvitationRequest {
-    token: String,
 }
 
 #[derive(Serialize, ToSchema)]

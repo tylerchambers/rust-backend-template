@@ -61,6 +61,7 @@ dev: _build _deps
     export BIND_ADDRESS={{quote(dev_api)}} API_UPSTREAM={{quote(dev_api)}} TRUSTED_PROXIES=127.0.0.1/32
     export FRONTEND_HTML_ROOT="$PWD/apps/frontend/dist" FRONTEND_ASSETS_ROOT="$PWD/apps/frontend/dist/assets"
     export DATABASE_URL="postgres://template_app:local-app-test@127.0.0.1:55439/template" ENVIRONMENT=development MAIL_MODE=capture SMTP_PORT="51029"
+    export LOGIN_CODE_KEY="$(openssl rand -hex 32)"
     unset REDIS_URL
     exec bun run --parallel dev:edge dev:server dev:worker
 

@@ -1,8 +1,9 @@
 use super::transaction::{AuthorizedDiscoveryWork, DiscoveryWork, TenantWork};
 use application::Actor;
+use application::memberships::MembershipRepository;
 use application::organizations::{
     AuthorizedDiscoveryTransaction, DiscoveryTransaction, MemberSummary, OrganizationChange,
-    OrganizationRepository, OrganizationSummary,
+    OrganizationDetail, OrganizationRepository, OrganizationSummary,
 };
 use async_trait::async_trait;
 use domain::{Error, OrganizationId, UserId};
@@ -38,6 +39,7 @@ impl AuthorizedDiscoveryTransaction for AuthorizedDiscoveryWork {
     async fn list_organizations(
         &mut self,
         after: Option<OrganizationId>,
+        archived: bool,
     ) -> Result<Vec<OrganizationSummary>, Error> {
         let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
             r"
@@ -45,6 +47,7 @@ impl AuthorizedDiscoveryTransaction for AuthorizedDiscoveryWork {
             FROM organizations o
             JOIN memberships m ON m.organization_id=o.id
             WHERE m.user_id=$1
+            AND o.archived=$3
             AND ($2::uuid IS NULL OR o.id>$2)
             ORDER BY o.id
             LIMIT 50
@@ -52,6 +55,7 @@ impl AuthorizedDiscoveryTransaction for AuthorizedDiscoveryWork {
         )
         .bind(self.user_id.into_uuid())
         .bind(after.map(OrganizationId::into_uuid))
+        .bind(archived)
         .fetch_all(&mut *self.tx)
         .await
         .map_err(storage)?;
@@ -78,8 +82,7 @@ impl OrganizationRepository for TenantWork {
     ) -> Result<Box<dyn OrganizationChange>, Error> {
         let organization = self.organization.into();
         self.precheck_admin_row(actor, organization).await?;
-        // Take deletion-strength authority up front, before the actor/session
-        // locks. Ordinary tenant work takes KEY SHARE before locking its actor.
+        // Serialize changes against ordinary tenant work before locking the actor.
         sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR UPDATE")
             .bind(organization.into_uuid())
             .fetch_optional(&mut *self.tx)
@@ -91,13 +94,23 @@ impl OrganizationRepository for TenantWork {
         }
         Ok(self)
     }
-    async fn load_organization(&mut self) -> Result<String, Error> {
-        sqlx::query_scalar("SELECT name FROM organizations WHERE id=$1")
+    async fn load_organization(
+        &mut self,
+        user: UserId,
+        is_admin: bool,
+    ) -> Result<OrganizationDetail, Error> {
+        let name = sqlx::query_scalar("SELECT name FROM organizations WHERE id=$1")
             .bind(self.organization)
             .fetch_optional(&mut *self.tx)
             .await
             .map_err(storage)?
-            .ok_or(Error::Forbidden)
+            .ok_or(Error::Forbidden)?;
+        Ok(OrganizationDetail {
+            id: self.organization.into(),
+            name,
+            is_admin,
+            can_leave: !is_admin || self.has_other_active_admin(user).await?,
+        })
     }
     async fn list_members(&mut self, after: Option<UserId>) -> Result<Vec<MemberSummary>, Error> {
         let rows: Vec<(Uuid, bool)> = sqlx::query_as(
@@ -159,21 +172,27 @@ impl OrganizationRepository for TenantWork {
 #[async_trait]
 impl OrganizationChange for TenantWork {
     async fn rename(&mut self, name: &str) -> Result<(), Error> {
-        sqlx::query("UPDATE organizations SET name=$2, version=version+1 WHERE id=$1")
+        sqlx::query("UPDATE organizations SET name=$2, version=version+1 WHERE id=$1 AND NOT archived RETURNING id")
             .bind(self.organization)
             .bind(name)
-            .execute(&mut *self.tx)
+            .fetch_optional(&mut *self.tx)
             .await
-            .map_err(storage)?;
+            .map_err(storage)?
+            .ok_or(Error::Forbidden)?;
         Ok(())
     }
 
-    async fn delete(&mut self) -> Result<(), Error> {
-        sqlx::query("DELETE FROM organizations WHERE id=$1")
+    async fn set_archived(&mut self, archived: bool, correlation_id: Uuid) -> Result<(), Error> {
+        sqlx::query("UPDATE organizations SET archived=$2, version=version+1 WHERE id=$1 AND archived<>$2 RETURNING id")
             .bind(self.organization)
-            .execute(&mut *self.tx)
+            .bind(archived)
+            .fetch_optional(&mut *self.tx)
             .await
-            .map_err(storage)?;
+            .map_err(storage)?
+            .ok_or(Error::Conflict)?;
+        if !archived {
+            self.resume_invitation_delivery(correlation_id).await?;
+        }
         Ok(())
     }
 }

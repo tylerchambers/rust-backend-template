@@ -11,6 +11,7 @@ pub(crate) struct ServerConfig {
     pub(crate) runtime: Config,
     pub(crate) bind: String,
     pub(crate) trusted_proxies: Vec<api::TrustedProxy>,
+    pub(crate) session_country_db: Option<std::path::PathBuf>,
     pub(crate) redis: Option<RedisConfig>,
 }
 
@@ -67,6 +68,9 @@ impl ServerConfig {
             runtime: Config::load()?,
             bind: Self::optional_env("BIND_ADDRESS")?.unwrap_or_else(|| "127.0.0.1:8080".into()),
             trusted_proxies,
+            session_country_db: Self::optional_env("SESSION_COUNTRY_DB")?
+                .filter(|value| !value.is_empty())
+                .map(Into::into),
             redis,
         })
     }

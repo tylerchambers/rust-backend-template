@@ -6,7 +6,6 @@ import {
 } from "@tanstack/react-query";
 import { useCallback } from "react";
 import type { BackendClient } from "rust-backend-template-sdk";
-import { auditEventsKey } from "../infrastructure/audit";
 import { notificationPrefix } from "../infrastructure/notifications";
 import {
 	createOrganization,
@@ -14,7 +13,6 @@ import {
 } from "../infrastructure/organizations";
 import {
 	createProject,
-	deleteProject,
 	type Project,
 	projectDetailKey,
 	projectListKey,
@@ -34,11 +32,6 @@ import { useBackend } from "./backend";
 type ProjectPages = InfiniteData<Project[], string>;
 type ProjectIdentity = Pick<Project, "organizationId" | "id" | "version">;
 
-export type ProjectChange =
-	| { kind: "archive" }
-	| { kind: "unarchive" }
-	| { kind: "delete" };
-
 /**
  * Merge a server-backed project into the detail and list caches, keeping any
  * newer cached version and refreshing indexed search results.
@@ -48,6 +41,12 @@ export function applyProjectRecord(cache: QueryClient, updated: Project): void {
 		projectDetailKey(updated.organizationId, updated.id),
 		(old) => (!old || old.version <= updated.version ? updated : old),
 	);
+	if (updated.archived) {
+		void cache.invalidateQueries({
+			queryKey: projectListKey(updated.organizationId),
+		});
+		return;
+	}
 	cache.setQueryData<ProjectPages>(
 		projectListKey(updated.organizationId),
 		(old) =>
@@ -96,33 +95,23 @@ export async function applyProjectChange(
 	client: BackendClient,
 	cache: QueryClient,
 	project: Project,
-	change: ProjectChange,
+	archived: boolean,
 ): Promise<void> {
 	const { organizationId } = project;
 	const detailKey = projectDetailKey(organizationId, project.id);
 	try {
-		if (change.kind === "delete") {
-			await deleteProject(client, project);
-			cache.removeQueries({ queryKey: projectListKey(organizationId) });
-			cache.removeQueries({ queryKey: detailKey });
-		} else {
-			const updated = await setProjectArchived(
-				client,
-				project,
-				change.kind === "archive",
-			);
-			await cache.cancelQueries({ queryKey: detailKey });
-			cache.setQueryData<Project>(detailKey, (old) =>
-				!old || old.version <= updated.version ? updated : old,
-			);
-			void cache.invalidateQueries({
-				queryKey: projectListKey(organizationId),
-			});
-		}
-		void cache.invalidateQueries({ queryKey: auditEventsKey(organizationId) });
+		const updated = await setProjectArchived(client, project, archived);
+		await cache.cancelQueries({ queryKey: detailKey });
+		cache.setQueryData<Project>(detailKey, (old) =>
+			!old || old.version <= updated.version ? updated : old,
+		);
+		await cache.invalidateQueries({ queryKey: projectListKey(organizationId) });
 	} catch (error) {
 		if (isVersionConflict(error) || isWorkspaceUnavailableToUser(error)) {
 			void cache.invalidateQueries({ queryKey: detailKey });
+			void cache.invalidateQueries({
+				queryKey: projectListKey(organizationId),
+			});
 		}
 		throw error;
 	}
@@ -159,8 +148,8 @@ export function useOrganizationCreation() {
 export function useProjectChange() {
 	const client = useBackend();
 	const cache = useQueryClient();
-	return (project: Project, change: ProjectChange): Promise<void> =>
-		applyProjectChange(client, cache, project, change);
+	return (project: Project, archived: boolean): Promise<void> =>
+		applyProjectChange(client, cache, project, archived);
 }
 
 export function useRenameProject(project: ProjectIdentity) {

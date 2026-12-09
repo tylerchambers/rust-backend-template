@@ -4,6 +4,7 @@
 )]
 
 use application::authentication::IdentityRepository;
+use application::authentication::LoginProof;
 use application::invitations::Invitations;
 use application::{Actor, Notifications, Organizations, Projects, Secrets};
 use domain::{
@@ -16,10 +17,18 @@ use uuid::Uuid;
 
 async fn login(db: &Database) -> (Actor, String) {
     let email = format!("{}@example.test", Uuid::now_v7());
-    let link = SystemSecrets.token();
-    db.issue_login(&email, &link).await.unwrap();
+    let link = db
+        .issue_login(&email, &SystemSecrets)
+        .await
+        .unwrap()
+        .0
+        .token;
     let actor = db
-        .consume_login(&link, &SystemSecrets.token())
+        .consume_login(
+            LoginProof::Token(&link),
+            &SystemSecrets.token(),
+            application::authentication::SignInDetails::UNKNOWN,
+        )
         .await
         .unwrap();
     (actor, email)
@@ -38,7 +47,7 @@ async fn account_inbox_spans_organizations_with_filters_and_per_user_state() {
     let runtime = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
         .await
         .unwrap();
-    let db = Arc::new(Database::new(runtime).unwrap());
+    let db = Arc::new(Database::new(runtime, &[17; 32]).unwrap());
     let (admin, _) = login(&db).await;
     let (member, _) = login(&db).await;
     let (invitee, invitee_email) = login(&db).await;
@@ -153,14 +162,41 @@ async fn account_inbox_spans_organizations_with_filters_and_per_user_state() {
         .invite(&admin, org, &invitee_email, false)
         .await
         .unwrap();
-    let token = SystemSecrets.token();
-    db.prepare_invitation_delivery(org.into_uuid(), invitation.into_uuid(), &token)
+    let offers = notifications
+        .list(&invitee, None, NotificationFilter::Active)
         .await
         .unwrap();
-    invitations
-        .accept(&invitee, org, invitation, &token)
+    assert!(
+        matches!(&offers[..], [row] if row.notification.subject_id == invitation.into_uuid()
+        && row.notification.audience == NotificationAudience::Mailbox)
+    );
+    let offered = offers[0].notification.id;
+    assert_eq!(
+        notifications.dismiss(&member, offered).await,
+        Err(Error::NotFound)
+    );
+    notifications.mark_read(&invitee, offered).await.unwrap();
+    assert_eq!(notifications.active_count(&invitee).await, Ok(1));
+    notifications.dismiss(&invitee, offered).await.unwrap();
+    assert_eq!(notifications.active_count(&invitee).await, Ok(0));
+    let dismissed_offer = notifications
+        .list(&invitee, None, NotificationFilter::Dismissed)
         .await
         .unwrap();
+    assert!(matches!(&dismissed_offer[..], [row] if row.notification.id == offered));
+    invitations.accept(&invitee, invitation).await.unwrap();
+    assert_eq!(
+        notifications.mark_read(&invitee, offered).await,
+        Err(Error::Conflict)
+    );
+    let history = notifications
+        .list(&invitee, None, NotificationFilter::Dismissed)
+        .await
+        .unwrap();
+    assert!(
+        matches!(&history[..], [row] if row.notification.id == offered
+        && row.notification.audience == NotificationAudience::User(invitee.user_id))
+    );
 
     let admin_page = notifications
         .list(&admin, None, NotificationFilter::Active)
@@ -221,8 +257,8 @@ async fn account_inbox_spans_organizations_with_filters_and_per_user_state() {
         Some("Elsewhere")
     );
 
-    organizations.delete(&admin, org).await.unwrap();
-    let remaining: (i64, i64) = sqlx::query_as(
+    organizations.set_archived(&admin, org, true).await.unwrap();
+    let retained: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM notifications WHERE organization_id=$1),\
          (SELECT count(*) FROM notification_user_states WHERE notification_id=$2)",
     )
@@ -231,13 +267,31 @@ async fn account_inbox_spans_organizations_with_filters_and_per_user_state() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(remaining, (0, 0));
+    assert_eq!(retained, (3, 1));
+    assert_eq!(notifications.active_count(&invitee).await.unwrap(), 0);
+    assert_eq!(
+        notifications
+            .dismiss(&invitee, project_notification_id)
+            .await,
+        Err(Error::NotFound)
+    );
     assert_eq!(
         notifications
             .list(&admin, None, NotificationFilter::All)
             .await
             .unwrap()
             .len(),
-        1
+        2 // The unrelated project and the admin's own private invitation notice.
+    );
+    organizations
+        .set_archived(&admin, org, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        notifications
+            .list(&member, None, NotificationFilter::Dismissed)
+            .await
+            .unwrap(),
+        dismissed
     );
 }

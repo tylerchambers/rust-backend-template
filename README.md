@@ -7,7 +7,7 @@ The example application supports:
 
 - Passwordless email sign-in, verified email changes, session management and account deletion.
 - Organizations with self-service membership, email invitations and one admin flag per membership.
-- Searching, renaming, archiving and deleting projects, with version checks to prevent lost updates.
+- Searching, renaming, archiving and restoring projects, with version checks to prevent lost updates.
 - Tenant isolation through PostgreSQL row-level security, plus audit records for identity and membership changes.
 - Background invitation delivery, project indexing and identity cleanup through River.
 
@@ -29,33 +29,39 @@ just dev
 
 This starts PostgreSQL and Mailpit, runs migrations, builds the frontend and
 starts the API, worker and Caddy. Open [Project desk](http://localhost:58039/) and
-enter your email. A new account starts with no organizations.
-Choose **New organization** above the table to create one. After creation,
-the table shows your organization and your role.
+enter your email and choose **Send sign-in email**. Find the message at
+<http://localhost:58029>. Open the link to sign in, or
+choose **Enter a code** in Project desk and enter the six-digit code instead.
+A new account starts with no organizations. Choose **New organization** above
+the table to create one. **View archived** appears when you have archived organizations.
 
 For the sample organizations, run `just seed` before first signing in as
 `owner@example.test`. The seed is optional; startup never overwrites project edits.
 Ctrl-C stops Caddy, the API and the worker. `just down` stops PostgreSQL and Mailpit
 without deleting the database.
 
-Find the email at <http://localhost:58029> and open its link. Choose
-**Confirm sign in** in Project desk. Your workspace opens in the same tab.
-Every member can create projects, search by name prefix, or open a project to
-rename, archive or unarchive it. Archived projects must be unarchived before
-renaming. Admins can also permanently delete projects.
+Every member can create, search, rename, and archive projects. **View archived**
+appears when an organization has archived projects. Restore a project to make
+it active again; there is no project delete action.
 The breadcrumb trail above the page title links to each parent. From an invitation,
 choose **Settings** to return to members or the organization name to return to projects.
 
 Open the cog beside the organization name to see its members or leave.
-Admins can rename or delete the organization, manage members, review audit
-events, or choose **Invite member**. Each organization must keep an active
-admin. Recipients sign in with the invited email address to accept the emailed
-link, or decline the invitation in **Account settings**.
+Admins can rename or archive the organization, manage members, or choose
+**Invite member**. Archiving keeps projects and memberships. An admin can
+restore the organization from the archived list. Each organization must keep
+an active admin. An invitation email lets the recipient sign in with its link
+or code. Signing in does not join the organization. Select the invitation in
+Notifications, or open **Invites** in your profile menu, to accept or decline.
+After you respond, the notification moves to **Dismissed** and shows your decision.
 
 Open your profile menu in the header to log out. **Account settings** lets you
-change your sign-in address, delete your account, review sessions or sign out
-everywhere. Verify a new address with the code sent to that mailbox. Use
-`localhost` consistently: the frontend and [API](http://localhost:58039/openapi.json)
+change your sign-in address, review devices, or delete your account. Deletion
+lists organizations where you're the only active admin. Transfer admin access
+in Settings, or delete the organization if you're its only member. Request
+one email change at a time, then enter the code sent to
+the new address in the browser session that requested it. Use `localhost`
+consistently: the frontend and [API](http://localhost:58039/openapi.json)
 share the origin and cookies. Development email stays in the capture service.
 
 ## Development

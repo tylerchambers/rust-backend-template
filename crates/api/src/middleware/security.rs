@@ -18,7 +18,7 @@ fn single_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     values.next().is_none().then_some(value)
 }
 
-fn source_address(request: &Request, state: &State) -> Result<String, Error> {
+fn source_address(request: &Request, state: &State) -> Result<std::net::IpAddr, Error> {
     let peer = request
         .extensions()
         .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
@@ -29,17 +29,16 @@ fn source_address(request: &Request, state: &State) -> Result<String, Error> {
         .iter()
         .any(|proxy| proxy.contains(peer))
     {
-        let client: std::net::IpAddr = single_header(request.headers(), "x-client-ip")
+        single_header(request.headers(), "x-client-ip")
             .and_then(|value| value.parse().ok())
-            .ok_or(Error::Unavailable)?;
-        Ok(client.to_string())
+            .ok_or(Error::Unavailable)
     } else {
-        Ok(peer.to_string())
+        Ok(peer)
     }
 }
 pub(super) async fn security(
     Extract(state): Extract<State>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     let is_mutation = !matches!(
@@ -69,9 +68,10 @@ pub(super) async fn security(
                 if request.method() == axum::http::Method::POST
                     && crate::router::AUTH_ADMISSION_ROUTES.contains(&route) =>
             {
-                state.auth.admit_source(&source).await
+                request.extensions_mut().insert(source);
+                state.auth.admit_source(&source.to_string()).await
             }
-            Ok(source) => state.auth.admit_write_source(&source).await,
+            Ok(source) => state.auth.admit_write_source(&source.to_string()).await,
             Err(error) => Err(error),
         }
     } else {

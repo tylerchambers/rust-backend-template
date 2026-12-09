@@ -1,6 +1,9 @@
 use super::Database;
-use application::Actor;
-use application::authentication::{CurrentAccount, IdentityRepository, SessionSummary};
+use application::authentication::{
+    CurrentAccount, IdentityRepository, LoginAudience, LoginChallenge, LoginProof,
+    PendingEmailChange, SessionSummary, SignInDetails,
+};
+use application::{Actor, Secrets};
 use async_trait::async_trait;
 use domain::{Error, SessionId};
 use sha2::{Digest, Sha256};
@@ -72,6 +75,75 @@ pub(super) async fn lock_mailboxes(
     Ok(())
 }
 
+impl Database {
+    // A database dump must not permit brute-forcing a million short codes.
+    // Domain separation and the normalized mailbox bind each tag to its purpose.
+    fn login_code_tag(&self, email: &str, code: &str) -> ring::hmac::Tag {
+        let mut ctx = ring::hmac::Context::with_key(&self.login_code_key);
+        ctx.update(b"login-code-v1\0");
+        ctx.update(email.as_bytes());
+        ctx.update(&[0]);
+        ctx.update(code.as_bytes());
+        ctx.sign()
+    }
+
+    /// Caller holds the mailbox lock and commits the debit even on `Error::RateLimited`.
+    /// Invitation delivery uses this same transaction to authorize delivery.
+    pub(super) async fn store_login_challenge(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        email: &str,
+        secrets: &dyn Secrets,
+    ) -> Result<(LoginChallenge, LoginAudience), Error> {
+        if !charge_budget(&mut **tx, email, 5).await? {
+            return Err(Error::RateLimited);
+        }
+        // Don't accidentally reissue a superseded code while its email still
+        // promises validity. Issuance and these reads share the mailbox lock.
+        let (code, tag) = loop {
+            let code = secrets.login_code();
+            let tag = self.login_code_tag(email, &code);
+            let reused: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM magic_links WHERE email=$1 AND code_mac=$2
+                 AND expires_at>clock_timestamp())",
+            )
+            .bind(email)
+            .bind(tag.as_ref())
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+            if !reused {
+                break (code, tag);
+            }
+        };
+        sqlx::query("UPDATE magic_links SET consumed_at=clock_timestamp() WHERE email=$1 AND consumed_at IS NULL")
+            .bind(email)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        let token = secrets.token();
+        sqlx::query("INSERT INTO magic_links(token_hash,email,code_mac) VALUES($1,$2,$3)")
+            .bind(token_hash(&token))
+            .bind(email)
+            .bind(tag.as_ref())
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+        let returning: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE email=$1)")
+                .bind(email)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?;
+        let audience = if returning {
+            LoginAudience::Returning
+        } else {
+            LoginAudience::New
+        };
+        Ok((LoginChallenge { token, code }, audience))
+    }
+}
+
 #[async_trait]
 impl IdentityRepository for Database {
     async fn admit_source(&self, source: &str) -> Result<(), Error> {
@@ -80,56 +152,73 @@ impl IdentityRepository for Database {
     async fn admit_write_source(&self, source: &str) -> Result<(), Error> {
         admit_budget(&self.pool, &format!("write-source:{source}"), 300).await
     }
-    async fn issue_login(&self, email: &str, token: &str) -> Result<(), Error> {
+    async fn issue_login(
+        &self,
+        email: &str,
+        secrets: &dyn Secrets,
+    ) -> Result<(LoginChallenge, LoginAudience), Error> {
         let mut tx = riverqueue::database::begin_postgres(&self.pool)
             .await
             .map_err(storage)?;
         lock_mailboxes(&mut tx, email, None).await?;
-        if !charge_budget(&mut *tx, email, 5).await? {
+        let result = self.store_login_challenge(&mut tx, email, secrets).await;
+        if result.is_ok() || matches!(result, Err(Error::RateLimited)) {
             tx.commit().await.map_err(storage)?;
-            return Err(Error::RateLimited);
         }
-        sqlx::query("INSERT INTO magic_links(token_hash,email) VALUES($1,$2)")
-            .bind(token_hash(token))
-            .bind(email)
-            .execute(&mut *tx)
-            .await
-            .map_err(storage)?;
-        tx.commit().await.map_err(storage)
+        result
     }
-    async fn consume_login(&self, token: &str, session: &str) -> Result<Actor, Error> {
-        if token.len() != 64 {
-            return Err(Error::Unauthenticated);
-        }
-        // The token, not caller-supplied email, determines the mailbox bucket.
-        // Admission commits outside consumption so failed/replayed attempts count.
-        let mailbox: Option<String> =
-            sqlx::query_scalar("SELECT email FROM magic_links WHERE token_hash=$1")
-                .bind(token_hash(token))
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(storage)?;
-        let mailbox = mailbox.ok_or(Error::Unauthenticated)?;
+    async fn consume_login(
+        &self,
+        proof: LoginProof<'_>,
+        session: &str,
+        details: SignInDetails<'_>,
+    ) -> Result<Actor, Error> {
+        use std::borrow::Cow;
+        let link_hash;
+        let code_tag;
+        let (mailbox, verifier, by_code): (Cow<'_, str>, &[u8], bool) = match &proof {
+            LoginProof::Token(token) => {
+                if token.len() != 64
+                    || !token
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                {
+                    return Err(Error::Unauthenticated);
+                }
+                link_hash = Sha256::digest(token.as_bytes());
+                let email: String =
+                    sqlx::query_scalar("SELECT email FROM magic_links WHERE token_hash=$1")
+                        .bind(&link_hash[..])
+                        .fetch_optional(&self.pool)
+                        .await
+                        .map_err(storage)?
+                        .ok_or(Error::Unauthenticated)?;
+                (Cow::Owned(email), &link_hash[..], false)
+            }
+            LoginProof::Code { email, code } => {
+                let email = email.as_str();
+                code_tag = self.login_code_tag(email, code);
+                (Cow::Borrowed(email), code_tag.as_ref(), true)
+            }
+        };
+        // Debit before checking whether a challenge exists. Invalid guesses and
+        // replayed proofs must survive a failed or rolled-back consumption.
         admit_budget(&self.pool, &format!("confirm-email:{mailbox}"), 5).await?;
         let mut tx = riverqueue::database::begin_postgres(&self.pool)
             .await
             .map_err(storage)?;
         lock_mailboxes(&mut tx, &mailbox, None).await?;
-        let email: Option<String> = sqlx::query_scalar(
-            r"
-            UPDATE magic_links
-            SET consumed_at=clock_timestamp()
-            WHERE token_hash=$1
-            AND consumed_at IS NULL
-            AND expires_at>clock_timestamp()
-            RETURNING email
-            ",
+        let stored_hash: Vec<u8> = sqlx::query_scalar(
+            "SELECT token_hash FROM magic_links WHERE email=$1 AND consumed_at IS NULL
+             AND expires_at>clock_timestamp() AND CASE WHEN $3 THEN code_mac=$2 ELSE token_hash=$2 END",
         )
-        .bind(token_hash(token))
+        .bind(mailbox.as_ref())
+        .bind(verifier)
+        .bind(by_code)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(storage)?;
-        let email = email.ok_or(Error::Unauthenticated)?;
+        .map_err(storage)?
+        .ok_or(Error::Unauthenticated)?;
         let (user_id, disabled): (Uuid, bool) = sqlx::query_as(
             r"
             INSERT INTO users(id,email)
@@ -140,17 +229,31 @@ impl IdentityRepository for Database {
             ",
         )
         .bind(Uuid::now_v7())
-        .bind(email)
+        .bind(mailbox.as_ref())
         .fetch_one(&mut *tx)
         .await
         .map_err(storage)?;
+        // The user upsert may have waited for another account operation. Check
+        // database time again after that final lock, before minting a session.
+        let consumed = sqlx::query(
+            "UPDATE magic_links SET consumed_at=clock_timestamp()
+             WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>clock_timestamp()",
+        )
+        .bind(stored_hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if consumed.rows_affected() != 1 {
+            return Err(Error::Unauthenticated);
+        }
         if disabled {
             tx.commit().await.map_err(storage)?;
             return Err(Error::Unauthenticated);
         }
         // The helper borrows this transaction; link consumption, user upsert
         // and session creation are published by the single commit below.
-        let session_id = super::sessions::insert_session(&mut tx, user_id, session).await?;
+        let session_id =
+            super::sessions::insert_session(&mut tx, user_id, session, details).await?;
         tx.commit().await.map_err(storage)?;
         Ok(Actor {
             correlation_id: Uuid::now_v7(),
@@ -163,6 +266,27 @@ impl IdentityRepository for Database {
     }
     async fn current_account(&self, token: &str) -> Result<CurrentAccount, Error> {
         self.session_current_account(token).await
+    }
+    async fn pending_email_change(
+        &self,
+        actor: &Actor,
+    ) -> Result<Option<PendingEmailChange>, Error> {
+        let row = sqlx::query_as::<_, (String, jiff_sqlx::Timestamp, bool)>(
+            "SELECT new_email, expires_at, session_id=$2 FROM email_change_proofs
+             WHERE user_id=$1 AND expires_at>clock_timestamp()",
+        )
+        .bind(actor.user_id.into_uuid())
+        .bind(actor.session_id.into_uuid())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(storage)?;
+        Ok(row.map(
+            |(email, expires_at, requested_in_this_session)| PendingEmailChange {
+                email,
+                expires_at: expires_at.to_jiff(),
+                requested_in_this_session,
+            },
+        ))
     }
     async fn email_change_requester(
         &self,
@@ -186,6 +310,22 @@ impl IdentityRepository for Database {
         correlation: Uuid,
     ) -> Result<(), Error> {
         self.apply_email_change(session, proof, correlation).await
+    }
+    async fn deletion_blockers(
+        &self,
+        actor: &Actor,
+    ) -> Result<Vec<application::authentication::DeletionBlocker>, Error> {
+        self.account_deletion_blockers(actor).await
+    }
+    async fn delete_blocking_organization(
+        &self,
+        session: &str,
+        organization: domain::OrganizationId,
+        reviewed_archived: bool,
+        correlation: Uuid,
+    ) -> Result<(), Error> {
+        self.erase_blocking_organization(session, organization, reviewed_archived, correlation)
+            .await
     }
     async fn delete_account(&self, session: &str, correlation_id: Uuid) -> Result<(), Error> {
         self.erase_account(session, correlation_id).await

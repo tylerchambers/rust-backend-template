@@ -56,8 +56,28 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed mailbox or sign-in code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Login confirmation rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Confirmation attempt limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -544,6 +564,205 @@
         ]
       }
     },
+    "/v1/me/deletion-blockers": {
+      "get": {
+        "tags": [
+          "authentication"
+        ],
+        "operationId": "deletion_blockers",
+        "responses": {
+          "200": {
+            "description": "Organizations where this account is the only active administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeletionBlockerResponse"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Live session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Stable JSON error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/me/deletion-blockers/{organization}": {
+      "delete": {
+        "tags": [
+          "authentication"
+        ],
+        "operationId": "delete_blocking_organization",
+        "parameters": [
+          {
+            "name": "organization",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "description": "The archive state reviewed before confirmation",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact configured public origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Blocking organization and its projects permanently deleted"
+          },
+          "401": {
+            "description": "Live session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Recent passwordless sign-in and valid CSRF proof required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Organization not found or caller is not its administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another member exists or the archive state changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Stable JSON error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/me/email": {
+      "get": {
+        "tags": [
+          "authentication"
+        ],
+        "operationId": "email_change_state",
+        "responses": {
+          "200": {
+            "description": "Unexpired email change, or null when the account has no pending change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailChangeStateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Live session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Stable JSON error envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/me/email/confirm": {
       "post": {
         "tags": [
@@ -692,6 +911,16 @@
               }
             }
           },
+          "409": {
+            "description": "Another email change is pending; its code remains valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Email change request rate limit exceeded",
             "content": {
@@ -754,6 +983,73 @@
           },
           "default": {
             "description": "Stable JSON error envelope, including transport, authentication and availability failures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/me/invitations/{invitation}/accept": {
+      "post": {
+        "tags": [
+          "invitations"
+        ],
+        "operationId": "accept",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact configured public origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "invitation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Invitation accepted"
+          },
+          "404": {
+            "description": "No matching pending invitation for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -847,11 +1143,10 @@
           {
             "name": "after",
             "in": "query",
-            "description": "Last notification ID from the previous page. Returns up to 50 older notifications in descending issue-time order.",
+            "description": "Exclusive cursor: the last row's exact RFC 3339 occurred_at string, a comma, and its UUID id, URL-encoded as one value. Returns up to 50 older rows ordered by occurred_at DESC, id DESC; the boundary row need not still be visible.",
             "required": false,
             "schema": {
-              "type": "string",
-              "format": "uuid"
+              "type": "string"
             }
           },
           {
@@ -1071,6 +1366,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "description": "List archived organizations only; defaults to active organizations only",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -1187,72 +1491,17 @@
         ],
         "responses": {
           "200": {
-            "description": "Organization summary",
+            "description": "Organization and current member capabilities",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrganizationSummaryResponse"
+                  "$ref": "#/components/schemas/OrganizationDetailResponse"
                 }
               }
             }
           },
           "default": {
             "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      },
-      "delete": {
-        "tags": [
-          "organizations"
-        ],
-        "operationId": "delete_organization",
-        "parameters": [
-          {
-            "name": "organization",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Origin",
-            "in": "header",
-            "description": "Exact configured public origin",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "x-csrf-token",
-            "in": "header",
-            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Organization and its contents deleted by a current administrator"
-          },
-          "default": {
-            "description": "Stable JSON error envelope, including authentication, authorization and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1318,6 +1567,73 @@
           },
           "default": {
             "description": "Stable JSON error envelope, including validation, authentication, authorization and availability failures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization}/archive": {
+      "post": {
+        "tags": [
+          "organizations"
+        ],
+        "operationId": "archive_organization",
+        "parameters": [
+          {
+            "name": "organization",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact configured public origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Organization archived by a current administrator"
+          },
+          "409": {
+            "description": "Organization is already archived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Stable JSON error envelope, including authentication, authorization and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1515,82 +1831,6 @@
                 }
               }
             }
-          },
-          "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      }
-    },
-    "/v1/organizations/{organization}/invitations/{invitation}/accept": {
-      "post": {
-        "tags": [
-          "invitations"
-        ],
-        "operationId": "accept",
-        "parameters": [
-          {
-            "name": "Origin",
-            "in": "header",
-            "description": "Exact configured public origin",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "x-csrf-token",
-            "in": "header",
-            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "organization",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "invitation",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AcceptInvitationRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Invitation accepted"
           },
           "default": {
             "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
@@ -1909,6 +2149,16 @@
           "204": {
             "description": "Member removed from organization"
           },
+          "409": {
+            "description": "Cannot remove yourself; use the leave operation. The last active admin cannot be removed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "default": {
             "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
             "content": {
@@ -2030,9 +2280,18 @@
             }
           },
           {
+            "name": "archived",
+            "in": "query",
+            "description": "List or search archived projects only; defaults to active projects only",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
-            "description": "Case-insensitive literal name prefix (1–120 characters). Searches the asynchronous index; omit to list current projects.",
+            "description": "Match any part of a project name, ignoring case (1–120 literal characters). Searches the asynchronous index; omit to list current projects.",
             "required": false,
             "schema": {
               "type": "string"
@@ -2182,110 +2441,6 @@
           },
           "default": {
             "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "session": []
-          }
-        ]
-      },
-      "delete": {
-        "tags": [
-          "projects"
-        ],
-        "operationId": "delete_project",
-        "parameters": [
-          {
-            "name": "Origin",
-            "in": "header",
-            "description": "Exact configured public origin",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "x-csrf-token",
-            "in": "header",
-            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "organization",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "project",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "version",
-            "in": "query",
-            "description": "Project version reviewed before deletion",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Project permanently deleted"
-          },
-          "400": {
-            "description": "Missing or invalid version query parameter",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Current organization admin required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Project version conflict",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Stable JSON error envelope",
             "content": {
               "application/json": {
                 "schema": {
@@ -2485,22 +2640,77 @@
           }
         ]
       }
+    },
+    "/v1/organizations/{organization}/restore": {
+      "post": {
+        "tags": [
+          "organizations"
+        ],
+        "operationId": "restore_organization",
+        "parameters": [
+          {
+            "name": "organization",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact configured public origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Organization restored by a current administrator"
+          },
+          "409": {
+            "description": "Organization is already active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Stable JSON error envelope, including authentication, authorization and availability failures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
     }
   },
   "components": {
     "schemas": {
-      "AcceptInvitationRequest": {
-        "type": "object",
-        "required": [
-          "token"
-        ],
-        "properties": {
-          "token": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
       "ActiveCountResponse": {
         "type": "object",
         "required": [
@@ -2609,6 +2819,30 @@
           }
         }
       },
+      "DeletionBlockerResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "archived",
+          "only_member"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "only_member": {
+            "type": "boolean"
+          }
+        }
+      },
       "DirectoryMemberResponse": {
         "type": "object",
         "required": [
@@ -2626,6 +2860,24 @@
           "user_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "EmailChangeStateResponse": {
+        "type": "object",
+        "required": [
+          "pending"
+        ],
+        "properties": {
+          "pending": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PendingEmailChangeResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -2651,6 +2903,13 @@
             "format": "uuid"
           }
         }
+      },
+      "InvitationOutcomeResponse": {
+        "type": "string",
+        "enum": [
+          "accepted",
+          "declined"
+        ]
       },
       "InvitationRequest": {
         "type": "object",
@@ -2720,16 +2979,38 @@
         }
       },
       "LoginConfirmationRequest": {
-        "type": "object",
-        "required": [
-          "token"
-        ],
-        "properties": {
-          "token": {
-            "type": "string"
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "token"
+            ],
+            "properties": {
+              "token": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "email",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[0-9]{6}$"
+              },
+              "email": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
           }
-        },
-        "additionalProperties": false
+        ]
       },
       "LoginRequest": {
         "type": "object",
@@ -2763,6 +3044,7 @@
         "type": "string",
         "enum": [
           "organization",
+          "mailbox",
           "user"
         ]
       },
@@ -2776,6 +3058,27 @@
             "properties": {
               "project_name": {
                 "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "inviter_name"
+            ],
+            "properties": {
+              "inviter_name": {
+                "type": "string"
+              },
+              "outcome": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/InvitationOutcomeResponse"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           },
@@ -2865,6 +3168,30 @@
           "dismissed"
         ]
       },
+      "OrganizationDetailResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "is_admin",
+          "can_leave"
+        ],
+        "properties": {
+          "can_leave": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_admin": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "OrganizationResponse": {
         "type": "object",
         "required": [
@@ -2894,6 +3221,26 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "PendingEmailChangeResponse": {
+        "type": "object",
+        "required": [
+          "email",
+          "expires_at",
+          "requested_in_this_session"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requested_in_this_session": {
+            "type": "boolean"
           }
         }
       },
@@ -2950,6 +3297,7 @@
           "id",
           "organization_id",
           "organization_name",
+          "inviter_name",
           "is_admin",
           "expires_at"
         ],
@@ -2961,6 +3309,9 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "inviter_name": {
+            "type": "string"
           },
           "is_admin": {
             "type": "boolean"
@@ -3020,14 +3371,29 @@
         "required": [
           "id",
           "is_current",
+          "device_label",
+          "country_code",
           "created_at",
           "last_seen_at",
           "expires_at"
         ],
         "properties": {
+          "country_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Approximate country at sign-in from a local IP database, if available.",
+            "maxLength": 2,
+            "minLength": 2
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "device_label": {
+            "type": "string",
+            "description": "Browser and platform family inferred from the sign-in request, never the raw user agent."
           },
           "expires_at": {
             "type": "string",

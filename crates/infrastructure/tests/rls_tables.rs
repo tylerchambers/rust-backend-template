@@ -48,7 +48,7 @@ async fn every_tenant_table_hides_other_tenants_and_discovery_is_read_only_local
             .unwrap();
         sqlx::query("INSERT INTO project_index(project_id,organization_id,name,version) VALUES($1,$1,'RLS',1)").bind(org).execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO audit_events(id,organization_id,actor_id,action,subject) VALUES($1,$1,$2,'test',$1)").bind(org).bind(u).execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,token_hash,expires_at) VALUES($1,$1,$2,'rls@example.test',false,$3,clock_timestamp()+interval '1 hour')").bind(org).bind(u).bind(infrastructure::postgres::token_hash(&org.to_string())).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,expires_at) VALUES($1,$1,$2,'rls@example.test',false,clock_timestamp()+interval '1 hour')").bind(org).bind(u).execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO notifications(id,organization_id,kind,audience,actor_id,subject_id,payload,dedupe_key) VALUES($1,$1,'project.created','organization',$2,$1,'{\"project_name\":\"RLS\"}',$3)").bind(org).bind(u).bind(format!("project.created:{org}")).execute(&pool).await.unwrap();
     }
     let tables = [
@@ -130,6 +130,7 @@ async fn every_tenant_table_hides_other_tenants_and_discovery_is_read_only_local
     assert_eq!(n, 0, "discovery context leaked from transaction");
     for forbidden in [
         "DELETE FROM users WHERE id=$1",
+        "DELETE FROM organizations WHERE id=$1",
         "UPDATE audit_events SET action='tampered' WHERE id=$1",
         "DELETE FROM audit_events WHERE id=$1",
         "SELECT count(*) FROM identity_audit",

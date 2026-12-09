@@ -1,29 +1,15 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronDown, LogOut, Mail, Settings } from "lucide-react";
-import {
-	type FormEvent,
-	type JSX,
-	type ReactNode,
-	useEffect,
-	useId,
-	useRef,
-} from "react";
+import { type JSX, type ReactNode, useEffect, useRef } from "react";
 import {
 	AccountSessionProvider,
 	SessionVerifyingProvider,
 	useAccountActivity,
 	useAccountSession,
 } from "../application/accountSession";
-import { useIdentity, useSignInLink } from "../application/authentication";
+import { useIdentity } from "../application/authentication";
 import { Avatar, AvatarFallback } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "../components/ui/card";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -32,117 +18,14 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
-import { Input } from "../components/ui/input";
 import { authenticationMessage } from "../infrastructure/authentication";
 import { NotificationBell } from "./notifications/NotificationBell";
 import { ProjectDesk } from "./ProjectDesk";
-import { LoadingNotice, QueryErrorAlert, Spinner } from "./shared/Feedback";
-import { FormField } from "./shared/FormField";
+import { SignIn } from "./SignIn";
+import { LoadingNotice, QueryErrorAlert } from "./shared/Feedback";
 
 function emailInitial(email: string): string {
 	return (email.trim().charAt(0) || "?").toUpperCase();
-}
-
-function SignIn({ checking }: { checking: boolean }): JSX.Element {
-	const { request, requestLink } = useSignInLink(checking);
-	const emailId = useId();
-	const emailInputRef = useRef<HTMLInputElement | null>(null);
-	const resetButtonRef = useRef<HTMLButtonElement | null>(null);
-	const previousSuccess = useRef(false);
-
-	useEffect(() => {
-		if (request.isSuccess && !previousSuccess.current) {
-			resetButtonRef.current?.focus({ preventScroll: true });
-		} else if (!request.isSuccess && previousSuccess.current) {
-			emailInputRef.current?.focus({ preventScroll: true });
-		}
-		previousSuccess.current = request.isSuccess;
-	}, [request.isSuccess]);
-
-	function submit(event: FormEvent<HTMLFormElement>): void {
-		event.preventDefault();
-		const email = new FormData(event.currentTarget).get("email");
-		if (typeof email === "string") requestLink(email);
-	}
-
-	return (
-		<Card className="mx-auto w-full max-w-md">
-			<CardHeader>
-				<CardTitle>
-					<h1 className="text-xl font-semibold tracking-tight">
-						{request.isSuccess ? "Check your inbox" : "Sign in"}
-					</h1>
-				</CardTitle>
-				{!request.isSuccess && (
-					<CardDescription>
-						Enter your email address to receive a one-time sign-in link.
-					</CardDescription>
-				)}
-			</CardHeader>
-			<CardContent>
-				{request.isSuccess ? (
-					<div className="space-y-4">
-						<div
-							role="status"
-							className="flex items-start gap-2.5 rounded-md border border-success-border bg-success-subtle px-3.5 py-3 text-sm text-foreground"
-						>
-							<Mail
-								className="mt-0.5 size-4 shrink-0 text-success"
-								aria-hidden="true"
-							/>
-							<p>
-								Open the sign-in link sent to{" "}
-								<strong className="font-medium">{request.variables}</strong>.
-							</p>
-						</div>
-						<Button
-							ref={resetButtonRef}
-							variant="outline"
-							onClick={() => request.reset()}
-						>
-							Use a different email
-						</Button>
-					</div>
-				) : (
-					<form onSubmit={submit} className="space-y-4">
-						<FormField id={emailId} label="Email address" required>
-							<Input
-								id={emailId}
-								ref={emailInputRef}
-								name="email"
-								type="email"
-								required
-								maxLength={254}
-								autoComplete="email"
-								autoCapitalize="none"
-								spellCheck={false}
-								placeholder="you@example.com"
-								disabled={request.isPending}
-								aria-invalid={request.isError || undefined}
-								onChange={() => {
-									if (request.isError) request.reset();
-								}}
-							/>
-						</FormField>
-						{request.isError && (
-							<QueryErrorAlert
-								title="Could not request a sign-in link"
-								message={authenticationMessage(request.error)}
-							/>
-						)}
-						<Button
-							type="submit"
-							disabled={checking || request.isPending}
-							className="w-full sm:w-auto"
-						>
-							{request.isPending && <Spinner />}
-							Send sign-in link
-						</Button>
-					</form>
-				)}
-			</CardContent>
-		</Card>
-	);
 }
 
 function ProfileMenu({
@@ -158,7 +41,7 @@ function ProfileMenu({
 				<Button
 					variant="ghost"
 					size="sm"
-					className="max-w-full min-w-0 gap-2 px-2 font-normal"
+					className="max-w-full min-w-0 shrink gap-2 px-2 font-normal"
 					aria-label={`Profile: ${email}`}
 				>
 					<Avatar className="size-6" aria-hidden="true">
@@ -178,6 +61,12 @@ function ProfileMenu({
 					{email}
 				</DropdownMenuLabel>
 				<DropdownMenuSeparator />
+				<DropdownMenuItem asChild>
+					<Link to="/invites">
+						<Mail aria-hidden="true" />
+						Invites
+					</Link>
+				</DropdownMenuItem>
 				<DropdownMenuItem asChild>
 					<Link to="/account/settings">
 						<Settings aria-hidden="true" />

@@ -143,6 +143,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/deletion-blockers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["deletion_blockers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/deletion-blockers/{organization}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["delete_blocking_organization"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["email_change_state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/email/confirm": {
         parameters: {
             query?: never;
@@ -185,6 +233,22 @@ export interface paths {
         get: operations["list_received_invitations"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/invitations/{invitation}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["accept"];
         delete?: never;
         options?: never;
         head?: never;
@@ -297,10 +361,26 @@ export interface paths {
         get: operations["get_organization"];
         put?: never;
         post?: never;
-        delete: operations["delete_organization"];
+        delete?: never;
         options?: never;
         head?: never;
         patch: operations["rename_organization"];
+        trace?: never;
+    };
+    "/v1/organizations/{organization}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["archive_organization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/organizations/{organization}/audit-events": {
@@ -329,22 +409,6 @@ export interface paths {
         get: operations["list_invitations"];
         put?: never;
         post: operations["invite"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/organizations/{organization}/invitations/{invitation}/accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["accept"];
         delete?: never;
         options?: never;
         head?: never;
@@ -473,7 +537,7 @@ export interface paths {
         get: operations["get_project"];
         put?: never;
         post?: never;
-        delete: operations["delete_project"];
+        delete?: never;
         options?: never;
         head?: never;
         patch: operations["rename_project"];
@@ -495,13 +559,26 @@ export interface paths {
         patch: operations["set_project_status"];
         trace?: never;
     };
+    "/v1/organizations/{organization}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restore_organization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        AcceptInvitationRequest: {
-            token: string;
-        };
         ActiveCountResponse: {
             /** Format: int64 */
             count: number;
@@ -534,11 +611,21 @@ export interface components {
             /** Format: uuid */
             user_id: string;
         };
+        DeletionBlockerResponse: {
+            archived: boolean;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            only_member: boolean;
+        };
         DirectoryMemberResponse: {
             email: string;
             is_admin: boolean;
             /** Format: uuid */
             user_id: string;
+        };
+        EmailChangeStateResponse: {
+            pending: components["schemas"]["PendingEmailChangeResponse"] | null;
         };
         ErrorBody: {
             code: string;
@@ -547,6 +634,8 @@ export interface components {
             /** Format: uuid */
             user_id: string;
         };
+        /** @enum {string} */
+        InvitationOutcomeResponse: "accepted" | "declined";
         InvitationRequest: {
             email: string;
             is_admin: boolean;
@@ -568,6 +657,9 @@ export interface components {
         };
         LoginConfirmationRequest: {
             token: string;
+        } | {
+            code: string;
+            email: string;
         };
         LoginRequest: {
             email: string;
@@ -578,9 +670,12 @@ export interface components {
             user_id: string;
         };
         /** @enum {string} */
-        NotificationAudienceResponse: "organization" | "user";
+        NotificationAudienceResponse: "organization" | "mailbox" | "user";
         NotificationPayloadResponse: {
             project_name: string;
+        } | {
+            inviter_name: string;
+            outcome?: components["schemas"]["InvitationOutcomeResponse"] | null;
         } | {
             invitee_email: string;
             is_admin: boolean;
@@ -606,6 +701,13 @@ export interface components {
         };
         /** @enum {string} */
         NotificationStateResponse: "unread" | "read" | "dismissed";
+        OrganizationDetailResponse: {
+            can_leave: boolean;
+            /** Format: uuid */
+            id: string;
+            is_admin: boolean;
+            name: string;
+        };
         OrganizationResponse: {
             /** Format: uuid */
             id: string;
@@ -615,6 +717,12 @@ export interface components {
             id: string;
             is_admin: boolean;
             name: string;
+        };
+        PendingEmailChangeResponse: {
+            email: string;
+            /** Format: date-time */
+            expires_at: string;
+            requested_in_this_session: boolean;
         };
         ProjectResponse: {
             archived: boolean;
@@ -636,6 +744,7 @@ export interface components {
             expires_at: string;
             /** Format: uuid */
             id: string;
+            inviter_name: string;
             is_admin: boolean;
             /** Format: uuid */
             organization_id: string;
@@ -653,8 +762,12 @@ export interface components {
             email: string;
         };
         SessionSummaryResponse: {
+            /** @description Approximate country at sign-in from a local IP database, if available. */
+            country_code: string | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Browser and platform family inferred from the sign-in request, never the raw user agent. */
+            device_label: string;
             /** Format: date-time */
             expires_at: string;
             /** Format: uuid */
@@ -699,8 +812,26 @@ export interface operations {
                     "application/json": components["schemas"]["IdentityResponse"];
                 };
             };
+            /** @description Malformed mailbox or sign-in code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Login confirmation rejected */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Confirmation attempt limit exceeded */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1052,6 +1183,155 @@ export interface operations {
             };
         };
     };
+    deletion_blockers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organizations where this account is the only active administrator */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionBlockerResponse"][];
+                };
+            };
+            /** @description Live session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Stable JSON error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_blocking_organization: {
+        parameters: {
+            query: {
+                /** @description The archive state reviewed before confirmation */
+                archived: boolean;
+            };
+            header: {
+                /** @description Exact configured public origin */
+                Origin: string;
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
+                "x-csrf-token": string;
+            };
+            path: {
+                organization: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Blocking organization and its projects permanently deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Live session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recent passwordless sign-in and valid CSRF proof required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Organization not found or caller is not its administrator */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another member exists or the archive state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Stable JSON error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    email_change_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unexpired email change, or null when the account has no pending change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailChangeStateResponse"];
+                };
+            };
+            /** @description Live session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Stable JSON error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     confirm_email_change: {
         parameters: {
             query?: never;
@@ -1158,6 +1438,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Another email change is pending; its code remains valid */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Email change request rate limit exceeded */
             429: {
                 headers: {
@@ -1200,6 +1489,49 @@ export interface operations {
                 };
             };
             /** @description Stable JSON error envelope, including transport, authentication and availability failures */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    accept: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exact configured public origin */
+                Origin: string;
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
+                "x-csrf-token": string;
+            };
+            path: {
+                invitation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Invitation accepted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No matching pending invitation for this account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1256,7 +1588,7 @@ export interface operations {
     list_notifications: {
         parameters: {
             query?: {
-                /** @description Last notification ID from the previous page. Returns up to 50 older notifications in descending issue-time order. */
+                /** @description Exclusive cursor: the last row's exact RFC 3339 occurred_at string, a comma, and its UUID id, URL-encoded as one value. Returns up to 50 older rows ordered by occurred_at DESC, id DESC; the boundary row need not still be visible. */
                 after?: string;
                 /** @description Notification visibility: active (default), dismissed, or all. */
                 filter?: string;
@@ -1398,6 +1730,8 @@ export interface operations {
             query?: {
                 /** @description Exclusive organization ID cursor; at most 50 rows */
                 after?: string;
+                /** @description List archived organizations only; defaults to active organizations only */
+                archived?: boolean;
             };
             header?: never;
             path?: never;
@@ -1474,50 +1808,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Organization summary */
+            /** @description Organization and current member capabilities */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OrganizationSummaryResponse"];
+                    "application/json": components["schemas"]["OrganizationDetailResponse"];
                 };
             };
             /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    delete_organization: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
-            path: {
-                organization: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Organization and its contents deleted by a current administrator */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Stable JSON error envelope, including authentication, authorization and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1556,6 +1856,49 @@ export interface operations {
                 content?: never;
             };
             /** @description Stable JSON error envelope, including validation, authentication, authorization and availability failures */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    archive_organization: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exact configured public origin */
+                Origin: string;
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
+                "x-csrf-token": string;
+            };
+            path: {
+                organization: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization archived by a current administrator */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Organization is already archived */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Stable JSON error envelope, including authentication, authorization and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1671,45 +2014,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
-            };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    accept: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
-            path: {
-                organization: string;
-                invitation: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AcceptInvitationRequest"];
-            };
-        };
-        responses: {
-            /** @description Invitation accepted */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
             default: {
@@ -1892,6 +2196,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Cannot remove yourself; use the leave operation. The last active admin cannot be removed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
             default: {
                 headers: {
@@ -1947,7 +2260,9 @@ export interface operations {
             query?: {
                 /** @description Exclusive project ID cursor; at most 50 rows */
                 after?: string;
-                /** @description Case-insensitive literal name prefix (1–120 characters). Searches the asynchronous index; omit to list current projects. */
+                /** @description List or search archived projects only; defaults to active projects only */
+                archived?: boolean;
+                /** @description Match any part of a project name, ignoring case (1–120 literal characters). Searches the asynchronous index; omit to list current projects. */
                 q?: string;
             };
             header?: never;
@@ -2050,71 +2365,6 @@ export interface operations {
             };
         };
     };
-    delete_project: {
-        parameters: {
-            query: {
-                /** @description Project version reviewed before deletion */
-                version: number;
-            };
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
-            path: {
-                organization: string;
-                project: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Project permanently deleted */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Missing or invalid version query parameter */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Current organization admin required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Project version conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Stable JSON error envelope */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
     rename_project: {
         parameters: {
             query?: never;
@@ -2205,6 +2455,49 @@ export interface operations {
                 };
             };
             /** @description Stable JSON error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    restore_organization: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exact configured public origin */
+                Origin: string;
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
+                "x-csrf-token": string;
+            };
+            path: {
+                organization: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization restored by a current administrator */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Organization is already active */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Stable JSON error envelope, including authentication, authorization and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;

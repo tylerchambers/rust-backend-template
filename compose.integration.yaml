@@ -6,6 +6,7 @@ x-runtime: &runtime
 
 x-capture: &capture
   DATABASE_URL: postgres://template_app:local-app-test@postgres/template
+  LOGIN_CODE_KEY: "0101010101010101010101010101010101010101010101010101010101010101"
   PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
   ENVIRONMENT: development
   MAIL_MODE: capture

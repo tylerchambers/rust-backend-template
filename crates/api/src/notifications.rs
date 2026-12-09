@@ -3,12 +3,13 @@ use crate::{
     error::{ApiError, ErrorBody},
     state::State,
 };
-use application::notifications::NotificationView;
+use application::notifications::{NotificationCursor, NotificationView};
 use axum::{
     Json,
     extract::{Path, Query, State as Extract},
     http::{HeaderMap, StatusCode},
 };
+use domain::notifications::InvitationOutcome;
 use domain::{NotificationAudience, NotificationFilter, NotificationPayload, NotificationState};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,7 @@ use uuid::Uuid;
 #[serde(rename_all = "snake_case")]
 pub enum NotificationAudienceResponse {
     Organization,
+    Mailbox,
     User,
 }
 
@@ -41,10 +43,22 @@ impl From<NotificationState> for NotificationStateResponse {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InvitationOutcomeResponse {
+    Accepted,
+    Declined,
+}
+
+#[derive(Serialize, ToSchema)]
 #[serde(untagged)]
 pub enum NotificationPayloadResponse {
     ProjectCreated {
         project_name: String,
+    },
+    InvitationReceived {
+        inviter_name: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        outcome: Option<InvitationOutcomeResponse>,
     },
     InvitationAccepted {
         invitee_email: String,
@@ -58,6 +72,16 @@ impl From<NotificationPayload> for NotificationPayloadResponse {
             NotificationPayload::ProjectCreated { project_name } => {
                 Self::ProjectCreated { project_name }
             }
+            NotificationPayload::InvitationReceived {
+                inviter_name,
+                outcome,
+            } => Self::InvitationReceived {
+                inviter_name,
+                outcome: outcome.map(|outcome| match outcome {
+                    InvitationOutcome::Accepted => InvitationOutcomeResponse::Accepted,
+                    InvitationOutcome::Declined => InvitationOutcomeResponse::Declined,
+                }),
+            },
             NotificationPayload::InvitationAccepted {
                 invitee_email,
                 is_admin,
@@ -91,6 +115,7 @@ impl From<NotificationView> for NotificationResponse {
             NotificationAudience::Organization => {
                 (NotificationAudienceResponse::Organization, None)
             }
+            NotificationAudience::Mailbox => (NotificationAudienceResponse::Mailbox, None),
             NotificationAudience::User(user_id) => (
                 NotificationAudienceResponse::User,
                 Some(user_id.into_uuid()),
@@ -138,15 +163,25 @@ impl From<NotificationFilterQuery> for NotificationFilter {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NotificationPage {
-    after: Option<Uuid>,
+    after: Option<String>,
     filter: Option<NotificationFilterQuery>,
+}
+
+fn notification_cursor(value: &str) -> Result<NotificationCursor, domain::Error> {
+    let (time, id) = value.rsplit_once(',').ok_or(domain::Error::Invalid)?;
+    Ok(NotificationCursor {
+        occurred_at: time.parse().map_err(|_| domain::Error::Invalid)?,
+        id: Uuid::parse_str(id)
+            .map_err(|_| domain::Error::Invalid)?
+            .into(),
+    })
 }
 
 #[utoipa::path(
     get,
     path="/v1/me/notifications",
     params(
-        ("after"=Option<Uuid>,Query,description="Last notification ID from the previous page. Returns up to 50 older notifications in descending issue-time order."),
+        ("after"=Option<String>,Query,description="Exclusive cursor: the last row's exact RFC 3339 occurred_at string, a comma, and its UUID id, URL-encoded as one value. Returns up to 50 older rows ordered by occurred_at DESC, id DESC; the boundary row need not still be visible."),
         ("filter"=Option<String>,Query,description="Notification visibility: active (default), dismissed, or all."),
     ),
     security(("session"=[])),
@@ -162,10 +197,11 @@ pub(crate) async fn list_notifications(
 ) -> Result<Json<Vec<NotificationResponse>>, ApiError> {
     let actor = actor(&state, &headers).await?;
     let filter = page.filter.map_or(NotificationFilter::Active, Into::into);
+    let after = page.after.as_deref().map(notification_cursor).transpose()?;
     Ok(Json(
         state
             .notifications
-            .list(&actor, page.after.map(Into::into), filter)
+            .list(&actor, after, filter)
             .await?
             .into_iter()
             .map(Into::into)

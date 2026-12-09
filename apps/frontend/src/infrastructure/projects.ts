@@ -50,15 +50,18 @@ export function projectDetailKey(organizationId: string, projectId: string) {
 export function projectList(
 	client: BackendClient,
 	organizationId: string,
-	prefix = "",
+	query = "",
+	archived = false,
 ) {
 	const pageSchema = z
-		.array(scopedProject(organizationId))
+		.array(scopedProject(organizationId).refine((p) => p.archived === archived))
 		.max(workspacePageSize);
 	return infiniteQueryOptions({
-		queryKey: prefix
-			? ([...projectSearchPrefix(organizationId), prefix] as const)
-			: projectListKey(organizationId),
+		queryKey: query
+			? ([...projectSearchPrefix(organizationId), archived, query] as const)
+			: archived
+				? ([...projectListKey(organizationId), "archived"] as const)
+				: projectListKey(organizationId),
 		initialPageParam: "",
 		gcTime: 0,
 		queryFn: async ({ pageParam, signal }) =>
@@ -69,7 +72,8 @@ export function projectList(
 							path: { organization: organizationId },
 							query: {
 								...(pageParam && { after: pageParam }),
-								...(prefix && { q: prefix }),
+								...(query && { q: query }),
+								...(archived && { archived }),
 							},
 						},
 						signal,
@@ -194,23 +198,4 @@ export async function setProjectArchived(
 	return scopedProject(project.organizationId, project.id).parse(
 		workspaceBody(result),
 	);
-}
-
-export async function deleteProject(
-	client: BackendClient,
-	project: Project,
-	header = writeHeaders(),
-): Promise<void> {
-	const result = await client.DELETE(
-		"/v1/organizations/{organization}/projects/{project}",
-		{
-			params: {
-				path: { organization: project.organizationId, project: project.id },
-				query: { version: project.version },
-				header,
-			},
-			redirect: "error",
-		},
-	);
-	workspaceBody(result);
 }

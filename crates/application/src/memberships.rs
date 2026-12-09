@@ -110,7 +110,7 @@ impl Memberships {
     /// not retire the user's global sessions.
     ///
     /// # Errors
-    /// Rejects insufficient authority or last-admin removal; propagates transaction errors.
+    /// Rejects insufficient authority, self-removal or last-admin removal.
     pub async fn remove(
         &self,
         actor: &Actor,
@@ -124,6 +124,9 @@ impl Memberships {
             .precheck_admin(actor, org)
             .await?;
         let tx = authorize_admin_mutation(prechecked, actor, org, &[user]).await?;
+        if actor.user_id == user {
+            return Err(Error::Conflict);
+        }
         Self::depart(tx, actor, user, "membership.removed").await
     }
 

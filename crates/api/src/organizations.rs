@@ -1,7 +1,6 @@
 use crate::{
     authentication::actor,
     error::{ApiError, ErrorBody},
-    pagination::UuidCursor,
     state::State,
 };
 use axum::{
@@ -23,6 +22,14 @@ pub struct OrganizationSummaryResponse {
     id: Uuid,
     name: String,
     is_admin: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct OrganizationDetailResponse {
+    id: Uuid,
+    name: String,
+    is_admin: bool,
+    can_leave: bool,
 }
 
 #[utoipa::path(
@@ -52,11 +59,20 @@ pub(crate) async fn create_org(
     ))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OrganizationPage {
+    after: Option<Uuid>,
+    #[serde(default)]
+    archived: bool,
+}
+
 #[utoipa::path(
     get,
     path="/v1/organizations",
     params(
         ("after"=Option<Uuid>,Query,description="Exclusive organization ID cursor; at most 50 rows"),
+        ("archived"=Option<bool>,Query,description="List archived organizations only; defaults to active organizations only"),
     ),
     security(("session"=[])),
     responses(
@@ -66,14 +82,14 @@ pub(crate) async fn create_org(
 )]
 pub(crate) async fn list_organizations(
     Extract(state): Extract<State>,
-    Query(page): Query<UuidCursor>,
+    Query(page): Query<OrganizationPage>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<OrganizationSummaryResponse>>, ApiError> {
     let actor = actor(&state, &headers).await?;
     Ok(Json(
         state
             .organizations
-            .list(&actor, page.after.map(Into::into))
+            .list(&actor, page.after.map(Into::into), page.archived)
             .await?
             .into_iter()
             .map(|row| OrganizationSummaryResponse {
@@ -94,20 +110,21 @@ pub(crate) async fn list_organizations(
     security(("session"=[])),
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
-        (status=200,description="Organization summary",body=OrganizationSummaryResponse),
+        (status=200,description="Organization and current member capabilities",body=OrganizationDetailResponse),
     )
 )]
 pub(crate) async fn get_organization(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
     headers: HeaderMap,
-) -> Result<Json<OrganizationSummaryResponse>, ApiError> {
+) -> Result<Json<OrganizationDetailResponse>, ApiError> {
     let actor = actor(&state, &headers).await?;
     let summary = state.organizations.get(&actor, org.into()).await?;
-    Ok(Json(OrganizationSummaryResponse {
+    Ok(Json(OrganizationDetailResponse {
         id: summary.id.into_uuid(),
         name: summary.name,
         is_admin: summary.is_admin,
+        can_leave: summary.can_leave,
     }))
 }
 
@@ -152,7 +169,7 @@ pub(crate) async fn rename_organization(
 }
 
 #[utoipa::path(
-    delete, path="/v1/organizations/{organization}",
+    post, path="/v1/organizations/{organization}/archive",
     params(
         ("organization"=Uuid,Path),
         ("Origin"=String,Header,description="Exact configured public origin"),
@@ -160,16 +177,47 @@ pub(crate) async fn rename_organization(
     ),
     security(("session"=[])),
     responses(
-        (status=204,description="Organization and its contents deleted by a current administrator"),
+        (status=204,description="Organization archived by a current administrator"),
+        (status=409,description="Organization is already archived",body=ErrorBody),
         (status="default",description="Stable JSON error envelope, including authentication, authorization and availability failures",body=ErrorBody),
     )
 )]
-pub(crate) async fn delete_organization(
+pub(crate) async fn archive_organization(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
     let actor = actor(&state, &headers).await?;
-    state.organizations.delete(&actor, org.into()).await?;
+    state
+        .organizations
+        .set_archived(&actor, org.into(), true)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post, path="/v1/organizations/{organization}/restore",
+    params(
+        ("organization"=Uuid,Path),
+        ("Origin"=String,Header,description="Exact configured public origin"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
+    ),
+    security(("session"=[])),
+    responses(
+        (status=204,description="Organization restored by a current administrator"),
+        (status=409,description="Organization is already active",body=ErrorBody),
+        (status="default",description="Stable JSON error envelope, including authentication, authorization and availability failures",body=ErrorBody),
+    )
+)]
+pub(crate) async fn restore_organization(
+    Extract(state): Extract<State>,
+    Path(org): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let actor = actor(&state, &headers).await?;
+    state
+        .organizations
+        .set_archived(&actor, org.into(), false)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }

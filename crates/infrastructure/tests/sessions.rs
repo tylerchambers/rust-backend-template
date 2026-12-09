@@ -6,15 +6,24 @@
 
 use application::Secrets;
 use application::authentication::IdentityRepository;
+use application::authentication::LoginProof;
 use infrastructure::postgres::Database;
 use infrastructure::system::SystemSecrets;
 use uuid::Uuid;
 
 async fn session(db: &Database, email: &str) -> (application::Actor, String) {
-    let link = SystemSecrets.token();
     let token = SystemSecrets.token();
-    db.issue_login(email, &link).await.unwrap();
-    (db.consume_login(&link, &token).await.unwrap(), token)
+    let link = db.issue_login(email, &SystemSecrets).await.unwrap().0.token;
+    (
+        db.consume_login(
+            LoginProof::Token(&link),
+            &token,
+            application::authentication::SignInDetails::UNKNOWN,
+        )
+        .await
+        .unwrap(),
+        token,
+    )
 }
 
 async fn revocation_record(db: &Database, id: domain::SessionId) -> (jiff_sqlx::Timestamp, i64) {
@@ -56,22 +65,38 @@ async fn confirmation_replays_share_a_mailbox_budget() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool).unwrap();
-    let link = SystemSecrets.token();
-    db.issue_login(&format!("{}@example.test", Uuid::now_v7()), &link)
+    let db = Database::new(pool, &[17; 32]).unwrap();
+    let link = db
+        .issue_login(&format!("{}@example.test", Uuid::now_v7()), &SystemSecrets)
         .await
-        .unwrap();
-    db.consume_login(&link, &SystemSecrets.token())
-        .await
-        .unwrap();
+        .unwrap()
+        .0
+        .token;
+    db.consume_login(
+        LoginProof::Token(&link),
+        &SystemSecrets.token(),
+        application::authentication::SignInDetails::UNKNOWN,
+    )
+    .await
+    .unwrap();
     for _ in 0..4 {
         assert!(matches!(
-            db.consume_login(&link, &SystemSecrets.token()).await,
+            db.consume_login(
+                LoginProof::Token(&link),
+                &SystemSecrets.token(),
+                application::authentication::SignInDetails::UNKNOWN
+            )
+            .await,
             Err(domain::Error::Unauthenticated)
         ));
     }
     assert!(matches!(
-        db.consume_login(&link, &SystemSecrets.token()).await,
+        db.consume_login(
+            LoginProof::Token(&link),
+            &SystemSecrets.token(),
+            application::authentication::SignInDetails::UNKNOWN
+        )
+        .await,
         Err(domain::Error::RateLimited)
     ));
 }
@@ -82,14 +107,23 @@ async fn logout_waiting_on_rotation_retires_replacement() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool.clone()).unwrap();
-    let login = SystemSecrets.token();
+    let db = Database::new(pool.clone(), &[17; 32]).unwrap();
     let old = SystemSecrets.token();
     let new = SystemSecrets.token();
-    db.issue_login(&format!("{}@example.test", Uuid::now_v7()), &login)
+    let login = db
+        .issue_login(&format!("{}@example.test", Uuid::now_v7()), &SystemSecrets)
+        .await
+        .unwrap()
+        .0
+        .token;
+    let actor = db
+        .consume_login(
+            LoginProof::Token(&login),
+            &old,
+            application::authentication::SignInDetails::UNKNOWN,
+        )
         .await
         .unwrap();
-    let actor = db.consume_login(&login, &old).await.unwrap();
     let mut rotation = pool.begin().await.unwrap();
     let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut *rotation)
@@ -129,15 +163,24 @@ async fn rotation_retires_old_token_and_account_revocation_retires_all() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool).unwrap();
+    let db = Database::new(pool, &[17; 32]).unwrap();
     let secrets = SystemSecrets;
-    let login = secrets.token();
     let old = secrets.token();
     let new = secrets.token();
-    db.issue_login(&format!("{}@example.test", Uuid::now_v7()), &login)
+    let login = db
+        .issue_login(&format!("{}@example.test", Uuid::now_v7()), &secrets)
+        .await
+        .unwrap()
+        .0
+        .token;
+    let actor = db
+        .consume_login(
+            LoginProof::Token(&login),
+            &old,
+            application::authentication::SignInDetails::UNKNOWN,
+        )
         .await
         .unwrap();
-    let actor = db.consume_login(&login, &old).await.unwrap();
     let listed = db.list_sessions(&old, None).await.unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, actor.session_id);
@@ -165,7 +208,7 @@ async fn targeted_revocation_is_owner_scoped_and_preserves_other_sessions() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool).unwrap();
+    let db = Database::new(pool, &[17; 32]).unwrap();
     let email = format!("{}@example.test", Uuid::now_v7());
     let mut identities = Vec::new();
     for address in [
@@ -255,7 +298,7 @@ async fn revoke_all_includes_preceding_login_without_rewriting_prior_revocations
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool.clone()).unwrap();
+    let db = Database::new(pool.clone(), &[17; 32]).unwrap();
     let email = format!("{}@example.test", Uuid::now_v7());
     let (caller, token) = session(&db, &email).await;
     let (retired, old) = session(&db, &email).await;
@@ -267,8 +310,12 @@ async fn revoke_all_includes_preceding_login_without_rewriting_prior_revocations
         Err(domain::Error::Unauthenticated)
     );
 
-    let link = SystemSecrets.token();
-    db.issue_login(&email, &link).await.unwrap();
+    let link = db
+        .issue_login(&email, &SystemSecrets)
+        .await
+        .unwrap()
+        .0
+        .token;
     let mut barrier = pool.begin().await.unwrap();
     let blocker = sqlx::query_scalar("SELECT pg_backend_pid() FROM users WHERE id=$1 FOR UPDATE")
         .bind(caller.user_id.into_uuid())
@@ -276,8 +323,15 @@ async fn revoke_all_includes_preceding_login_without_rewriting_prior_revocations
         .await
         .unwrap();
     let login_db = db.clone();
-    let login =
-        tokio::spawn(async move { login_db.consume_login(&link, &SystemSecrets.token()).await });
+    let login = tokio::spawn(async move {
+        login_db
+            .consume_login(
+                LoginProof::Token(&link),
+                &SystemSecrets.token(),
+                application::authentication::SignInDetails::UNKNOWN,
+            )
+            .await
+    });
     let login_pid = waiting_session(&pool, blocker, 0).await;
     let revoke_db = db.clone();
     let revoke = tokio::spawn(async move { revoke_db.revoke_all(&token).await });
@@ -297,7 +351,7 @@ async fn revoke_all_rechecks_token_and_identity_after_lock_waits() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool.clone()).unwrap();
+    let db = Database::new(pool.clone(), &[17; 32]).unwrap();
     let email = format!("{}@example.test", Uuid::now_v7());
     let (caller, old) = session(&db, &email).await;
     let (_, sibling) = session(&db, &email).await;
@@ -349,7 +403,7 @@ async fn rotate_blocks_on_concurrent_disable_and_rejects_disabled_account() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool.clone()).unwrap();
+    let db = Database::new(pool.clone(), &[17; 32]).unwrap();
     let email = format!("{}@example.test", Uuid::now_v7());
     let (caller, old) = session(&db, &email).await;
     let replacement = SystemSecrets.token();

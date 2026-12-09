@@ -153,19 +153,13 @@ impl Caller {
         org: Uuid,
         correlation: Uuid,
     ) -> Result<(), Error> {
-        let sole_admin: bool = sqlx::query_scalar(
-            "SELECT EXISTS(
-            SELECT 1 FROM memberships WHERE organization_id=$1 AND user_id=$2 AND is_admin
-        ) AND NOT EXISTS(
-            SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id
-            WHERE m.organization_id=$1 AND m.user_id<>$2 AND m.is_admin AND NOT u.disabled
-        )",
-        )
-        .bind(org)
-        .bind(self.user_id)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(storage)?;
+        let sole_admin: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT FROM public.account_deletion_blocker($1,$2))")
+                .bind(org)
+                .bind(self.user_id)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?;
         if sole_admin {
             return Err(Error::Conflict);
         }
@@ -191,7 +185,7 @@ impl Caller {
         correlation: Uuid,
     ) -> Result<(), Error> {
         sqlx::query(concat!(
-            "WITH retired AS (UPDATE invitations SET revoked_at=clock_timestamp(), token_hash=NULL ",
+            "WITH retired AS (UPDATE invitations SET revoked_at=clock_timestamp() ",
             "WHERE organization_id=$1 AND email=$3 AND ",
             pending_invitation_predicate!(),
             " RETURNING id) ",
@@ -219,6 +213,19 @@ async fn select_tenant(tx: &mut Tx<'_>, org: Uuid) -> Result<(), Error> {
 }
 
 impl Database {
+    async fn has_pending_email_change<'e>(
+        executor: impl sqlx::PgExecutor<'e>,
+        user_id: Uuid,
+    ) -> Result<bool, Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM email_change_proofs WHERE user_id=$1 AND expires_at>clock_timestamp())",
+        )
+        .bind(user_id)
+        .fetch_one(executor)
+        .await
+        .map_err(storage)
+    }
+
     pub(super) async fn check_email_change_request(
         &self,
         session: &str,
@@ -226,6 +233,9 @@ impl Database {
     ) -> Result<domain::UserId, Error> {
         let caller = Caller::resolve(&self.pool, &token_hash(session)).await?;
         caller.check_email_change(email)?;
+        if Self::has_pending_email_change(&self.pool, caller.user_id).await? {
+            return Err(Error::Conflict);
+        }
         Ok(caller.user_id.into())
     }
 
@@ -245,7 +255,7 @@ impl Database {
         let admitted = charge_budget(&mut *tx, &format!("change-email:{}", caller.user_id), 5)
             .await?
             && charge_budget(&mut *tx, email, 5).await?;
-        if admitted {
+        let conflict = if admitted {
             // Take the session lock before its proof row, matching retirement and
             // session cleanup. Check session lifetime/freshness after all waits.
             sqlx::query("SELECT id FROM sessions WHERE id=$1 FOR NO KEY UPDATE")
@@ -253,14 +263,29 @@ impl Database {
                 .execute(&mut *tx)
                 .await
                 .map_err(storage)?;
-            sqlx::query("INSERT INTO email_change_proofs(user_id,session_id,new_email,token_hash)
-                VALUES($1,$2,$3,$4) ON CONFLICT(user_id) DO UPDATE SET session_id=EXCLUDED.session_id,
-                new_email=EXCLUDED.new_email, token_hash=EXCLUDED.token_hash, expires_at=EXCLUDED.expires_at")
-                .bind(caller.user_id).bind(caller.session_id).bind(email).bind(token_hash(proof))
-                .execute(&mut *tx).await.map_err(storage)?;
-        }
+            sqlx::query(
+                "INSERT INTO email_change_proofs(user_id,session_id,new_email,token_hash)
+                 VALUES($1,$2,$3,$4) ON CONFLICT(user_id) DO UPDATE SET session_id=EXCLUDED.session_id,
+                 new_email=EXCLUDED.new_email, token_hash=EXCLUDED.token_hash, expires_at=EXCLUDED.expires_at
+                 WHERE email_change_proofs.expires_at<=clock_timestamp()",
+            )
+            .bind(caller.user_id)
+            .bind(caller.session_id)
+            .bind(email)
+            .bind(token_hash(proof))
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?
+            .rows_affected() == 0
+        } else {
+            Self::has_pending_email_change(&mut *tx, caller.user_id).await?
+        };
         touch_live_session(&mut tx, caller.user_id, caller.session_id, &hash).await?;
         caller.require_recent_sign_in(&mut tx).await?;
+        if conflict {
+            // The original request and its budgets stand; do not charge a duplicate.
+            return Err(Error::Conflict);
+        }
         tx.commit().await.map_err(storage)?;
         if admitted {
             Ok(())
@@ -336,6 +361,80 @@ impl Database {
         if changed == 0 {
             return Err(Error::Invalid);
         }
+        tx.commit().await.map_err(storage)
+    }
+
+    pub(super) async fn account_deletion_blockers(
+        &self,
+        actor: &application::Actor,
+    ) -> Result<Vec<application::authentication::DeletionBlocker>, Error> {
+        let mut tx = riverqueue::database::begin_postgres(&self.pool)
+            .await
+            .map_err(storage)?;
+        super::authority::lock_actor(&mut tx, actor).await?;
+        super::authority::live_email(&mut tx, actor)
+            .await?
+            .ok_or(Error::Unauthenticated)?;
+        sqlx::query("SELECT set_config('app.discovery_user_id',$1,true)")
+            .bind(actor.user_id.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        let rows = sqlx::query_as::<_, (Uuid, String, bool, bool)>(
+            "SELECT b.id,b.name,b.archived,b.only_member FROM memberships own
+             CROSS JOIN LATERAL public.account_deletion_blocker(own.organization_id,own.user_id) b
+             WHERE own.user_id=$1 AND own.is_admin ORDER BY b.name,b.id",
+        )
+        .bind(actor.user_id.into_uuid())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(id, name, archived, only_member)| application::authentication::DeletionBlocker {
+                    id: id.into(),
+                    name,
+                    archived,
+                    only_member,
+                },
+            )
+            .collect())
+    }
+
+    pub(super) async fn erase_blocking_organization(
+        &self,
+        session: &str,
+        organization: domain::OrganizationId,
+        reviewed_archived: bool,
+        correlation: Uuid,
+    ) -> Result<(), Error> {
+        let mut tx = riverqueue::database::begin_postgres(&self.pool)
+            .await
+            .map_err(storage)?;
+        sqlx::query("SELECT public.delete_account_exit_organization($1,$2,$3,$4)")
+            .bind(organization.into_uuid())
+            .bind(session)
+            .bind(reviewed_archived)
+            .bind(correlation)
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| {
+                if let Some(code) = error
+                    .as_database_error()
+                    .and_then(sqlx::error::DatabaseError::code)
+                {
+                    match code.as_ref() {
+                        "AE401" => return Error::Unauthenticated,
+                        "AE403" => return Error::RecentSignInRequired,
+                        "AE404" => return Error::NotFound,
+                        "AE409" => return Error::Conflict,
+                        _ => {}
+                    }
+                }
+                storage(error)
+            })?;
         tx.commit().await.map_err(storage)
     }
 

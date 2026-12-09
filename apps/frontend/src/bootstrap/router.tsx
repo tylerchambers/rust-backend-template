@@ -17,12 +17,14 @@ import {
 	CardHeader,
 	CardTitle,
 } from "../components/ui/card";
+import { AccountDeletion } from "../presentation/AccountDeletion";
 import { AccountSettings } from "../presentation/AccountSettings";
 import { CreateOrganization } from "../presentation/CreateOrganization";
 import { NotificationCenter } from "../presentation/notifications/NotificationCenter";
 import { Organizations } from "../presentation/Organizations";
 import { OrganizationWorkspace } from "../presentation/OrganizationWorkspace";
 import { ProjectPage } from "../presentation/projects/ProjectPage";
+import { RecipientInvitations } from "../presentation/RecipientInvitations";
 import { SessionGate } from "../presentation/SessionGate";
 import { Sessions } from "../presentation/Sessions";
 import { PageHeader } from "../presentation/shared/PageHeader";
@@ -75,12 +77,19 @@ const accountSettings = createRoute({
 		<div className="space-y-6">
 			<PageHeader
 				title="Account settings"
-				description="Manage your email, invitations and browser sessions."
+				description="Manage your email and browser sessions."
 			/>
 			<AccountSettings />
 			<Sessions />
+			<AccountDeletion />
 		</div>
 	),
+});
+
+const invites = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/invites",
+	component: RecipientInvitations,
 });
 
 const notifications = createRoute({
@@ -125,8 +134,6 @@ const organization = createRoute({
 const organizationSettings = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/organizations/$organizationId/settings",
-	validateSearch: (search): { tab?: "audit" } =>
-		search.tab === "audit" ? { tab: "audit" } : {},
 	component: function OrganizationSettingsRoute() {
 		const { organizationId } = organizationSettings.useParams();
 		return (
@@ -180,6 +187,7 @@ const newInvitation = createRoute({
 const routeTree = rootRoute.addChildren([
 	home,
 	accountSettings,
+	invites,
 	notifications,
 	newOrganization,
 	organization,

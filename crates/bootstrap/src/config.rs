@@ -3,6 +3,7 @@ use std::env::VarError;
 
 pub struct Config {
     pub(crate) database: String,
+    login_code_key: [u8; 32],
     pub(crate) origin: String,
     pub(crate) mail: MailConfig,
 }
@@ -75,6 +76,12 @@ impl Config {
         &self.origin
     }
 
+    /// Shared API/worker key; never persist it with the login verifiers.
+    #[must_use]
+    pub fn login_code_key(&self) -> &[u8; 32] {
+        &self.login_code_key
+    }
+
     /// Parse the loopback capture SMTP port, defaulting to 1025.
     ///
     /// # Errors
@@ -123,8 +130,11 @@ impl Config {
             std::env::var("ENVIRONMENT").as_deref() == Ok("development"),
         )?;
         let database = std::env::var("DATABASE_URL")?;
+        let mut login_code_key = [0u8; 32];
+        hex::decode_to_slice(std::env::var("LOGIN_CODE_KEY")?, &mut login_code_key)?;
         Ok(Self {
             database,
+            login_code_key,
             origin,
             mail: MailConfig::load(&mail)?,
         })

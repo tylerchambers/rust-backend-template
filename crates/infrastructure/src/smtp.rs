@@ -95,17 +95,30 @@ impl SmtpMailer {
 impl application::invitations::InvitationMailer for SmtpMailer {
     async fn send_invitation(
         &self,
-        email: &str,
-        org: domain::OrganizationId,
-        id: domain::InvitationId,
-        token: &str,
+        delivery: &application::invitations::InvitationDelivery,
     ) -> Result<(), Error> {
+        use application::authentication::LoginAudience;
+        let org = &delivery.organization_name;
+        let (subject, instructions) = match delivery.audience {
+            LoginAudience::New => (
+                format!("Welcome to Project desk — join {org}"),
+                "Welcome to Project desk! Confirm your email to create your account.",
+            ),
+            LoginAudience::Returning => (
+                format!("You’re invited to join {org}"),
+                "Sign in to review your invitation.",
+            ),
+        };
         self.send_message(
-            email,
-            "Organization invitation",
+            &delivery.email,
+            &subject,
             format!(
-                "Sign in as this email address, then confirm the invitation.\n{}/accept-invitation#{}:{}:{}",
-                self.origin, org, id, token
+                "{inviter} invited you to join {org}.\n\n{instructions}\n{origin}/sign-in?next=invites#{token}\n\nOr enter this code on the sign-in page: {code}\n\nUse {email} to sign in. The link and code expire in 10 minutes. Signing in does not join the organization. Open {origin}/invites to accept or decline.",
+                inviter = delivery.inviter_name,
+                origin = self.origin,
+                token = delivery.challenge.token,
+                email = delivery.email,
+                code = delivery.challenge.code,
             ),
         )
         .await
@@ -113,8 +126,32 @@ impl application::invitations::InvitationMailer for SmtpMailer {
 }
 #[async_trait]
 impl LoginMailer for SmtpMailer {
-    async fn send_login(&self, email: &str, token: &str) -> Result<(), Error> {
-        self.send_message(email, "Confirm sign in", format!("Open Project desk and choose Confirm sign in. This link expires in 10 minutes.\n{}/sign-in#{}\nIgnore this email if you did not request it.", self.origin, token)).await
+    async fn send_login(
+        &self,
+        email: &str,
+        challenge: &application::authentication::LoginChallenge,
+        audience: application::authentication::LoginAudience,
+    ) -> Result<(), Error> {
+        use application::authentication::LoginAudience;
+        let (subject, introduction) = match audience {
+            LoginAudience::New => (
+                "Welcome to Project desk",
+                "Welcome! Confirm your email to create your Project desk account.",
+            ),
+            LoginAudience::Returning => (
+                "Sign in to Project desk",
+                "Use this link to sign in to your Project desk account.",
+            ),
+        };
+        self.send_message(
+            email,
+            subject,
+            format!(
+                "{introduction}\n{}/sign-in#{}\n\nOr enter this code on the sign-in page: {}\n\nUse either option within 10 minutes. If you didn't request this email, you can ignore it.",
+                self.origin, challenge.token, challenge.code
+            ),
+        )
+        .await
     }
     async fn send_email_change(&self, email: &str, proof: &str) -> Result<(), Error> {
         self.send_message(

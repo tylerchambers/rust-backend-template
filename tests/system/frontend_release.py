@@ -58,7 +58,7 @@ def main() -> None:
         (["frontend-v0.0.1"], original_html),
     ]:
         subprocess.run([sys.executable, "scripts/activate-frontend.py", root, *args], check=True)
-        for entry in ["/", "/sign-in", "/accept-invitation"]:
+        for entry in ["/", "/sign-in", "/notifications"]:
             assert_served(entry, html, "no-cache")
         for path, data in assets.items():
             assert_served(path, data, "immutable")

@@ -82,6 +82,7 @@ pub struct State {
     pub(crate) secrets: Arc<dyn Secrets>,
     pub(crate) origin: String,
     pub(crate) trusted_proxies: Arc<[TrustedProxy]>,
+    pub(crate) session_countries: Option<Arc<maxminddb::Reader<Vec<u8>>>>,
     pub(crate) invitations: Arc<Invitations>,
     pub(crate) memberships: Arc<Memberships>,
     pub(crate) administration: Arc<Administration>,
@@ -96,6 +97,18 @@ impl State {
     pub fn with_trusted_proxies(mut self, proxies: Vec<TrustedProxy>) -> Self {
         self.trusted_proxies = proxies.into();
         self
+    }
+
+    /// Load the operator's local country database once, without contacting any network service.
+    ///
+    /// # Errors
+    /// Returns an error if the configured file cannot be opened as a `MaxMind` database.
+    pub fn with_session_country_db(
+        mut self,
+        path: &std::path::Path,
+    ) -> Result<Self, maxminddb::MaxMindDbError> {
+        self.session_countries = Some(Arc::new(maxminddb::Reader::open_readfile(path)?));
+        Ok(self)
     }
 
     #[expect(
@@ -122,6 +135,7 @@ impl State {
             secrets,
             origin,
             trusted_proxies: Arc::from([]),
+            session_countries: None,
             memberships,
             invitations,
             administration,

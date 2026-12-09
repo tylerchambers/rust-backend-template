@@ -8,6 +8,7 @@ use application::Organizations;
 use application::Projects;
 use application::Secrets;
 use application::authentication::IdentityRepository;
+use application::authentication::LoginProof;
 use infrastructure::postgres::Database;
 use infrastructure::system::SystemIds;
 use infrastructure::system::SystemSecrets;
@@ -24,15 +25,25 @@ async fn postgres_obeys_shared_project_contract() {
     let runtime = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
         .await
         .unwrap();
-    let db = Arc::new(Database::new(runtime).unwrap());
+    let db = Arc::new(Database::new(runtime, &[17; 32]).unwrap());
     let mut actors = Vec::new();
     for _ in 0..3 {
-        let link = SystemSecrets.token();
         let session = SystemSecrets.token();
-        db.issue_login(&format!("{}@example.test", Uuid::now_v7()), &link)
+        let link = db
+            .issue_login(&format!("{}@example.test", Uuid::now_v7()), &SystemSecrets)
             .await
-            .unwrap();
-        actors.push(db.consume_login(&link, &session).await.unwrap());
+            .unwrap()
+            .0
+            .token;
+        actors.push(
+            db.consume_login(
+                LoginProof::Token(&link),
+                &session,
+                application::authentication::SignInDetails::UNKNOWN,
+            )
+            .await
+            .unwrap(),
+        );
     }
     let org = Organizations::new(db.clone(), Arc::new(SystemIds))
         .create(&actors[0], "Contract".into())

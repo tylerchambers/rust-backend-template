@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
 import {
 	type Account,
@@ -41,17 +41,4 @@ export function useIdentity() {
 		return result.isError ? undefined : result.data;
 	}, [refetch]);
 	return { identity, recheck };
-}
-
-export function useSignInLink(checking: boolean) {
-	const authentication = useAuthentication();
-	const request = useMutation({
-		mutationFn: (email: string) => authentication.requestLink(email),
-		gcTime: 0,
-	});
-	function requestLink(email: string): void {
-		const trimmed = email.trim();
-		if (!checking && !request.isPending && trimmed) request.mutate(trimmed);
-	}
-	return { request, requestLink };
 }

@@ -8,6 +8,12 @@ pub struct OrganizationSummary {
     pub name: String,
     pub is_admin: bool,
 }
+pub struct OrganizationDetail {
+    pub id: OrganizationId,
+    pub name: String,
+    pub is_admin: bool,
+    pub can_leave: bool,
+}
 pub struct MemberSummary {
     pub user_id: UserId,
     pub is_admin: bool,
@@ -26,7 +32,7 @@ pub struct MemberSummary {
 /// ```compile_fail,E0599
 /// use application::organizations::DiscoveryTransaction;
 /// async fn list_before_validation(tx: &mut dyn DiscoveryTransaction) {
-///     tx.list_organizations(None).await.unwrap();
+///     tx.list_organizations(None, false).await.unwrap();
 /// }
 /// ```
 #[async_trait]
@@ -52,6 +58,7 @@ pub trait AuthorizedDiscoveryTransaction: Send {
     async fn list_organizations(
         &mut self,
         after: Option<OrganizationId>,
+        archived: bool,
     ) -> Result<Vec<OrganizationSummary>, Error>;
     async fn commit(self: Box<Self>) -> Result<(), Error>;
 }
@@ -63,7 +70,11 @@ pub trait OrganizationRepository: Send {
         self: Box<Self>,
         actor: &Actor,
     ) -> Result<Box<dyn OrganizationChange>, Error>;
-    async fn load_organization(&mut self) -> Result<String, Error>;
+    async fn load_organization(
+        &mut self,
+        user: UserId,
+        is_admin: bool,
+    ) -> Result<OrganizationDetail, Error>;
     async fn list_members(&mut self, after: Option<UserId>) -> Result<Vec<MemberSummary>, Error>;
     async fn validate_actor(&mut self, actor: &Actor) -> Result<(), Error>;
     async fn insert_organization(&mut self, id: OrganizationId, name: &str) -> Result<(), Error>;
@@ -77,7 +88,11 @@ pub trait OrganizationRepository: Send {
 #[async_trait]
 pub trait OrganizationChange: TenantTransaction {
     async fn rename(&mut self, name: &str) -> Result<(), Error>;
-    async fn delete(&mut self) -> Result<(), Error>;
+    async fn set_archived(
+        &mut self,
+        archived: bool,
+        correlation_id: uuid::Uuid,
+    ) -> Result<(), Error>;
 }
 
 /// Tenant-scoped organization creation and member reads share one transaction boundary.
@@ -85,7 +100,7 @@ pub trait OrganizationChange: TenantTransaction {
 /// ```compile_fail,E0599
 /// use application::organizations::OrganizationTransaction;
 /// async fn discover(tx: &mut dyn OrganizationTransaction) {
-///     tx.list_organizations(None).await.unwrap();
+///     tx.list_organizations(None, false).await.unwrap();
 /// }
 /// ```
 pub trait OrganizationTransaction:
@@ -123,6 +138,7 @@ impl Organizations {
         &self,
         actor: &Actor,
         after: Option<OrganizationId>,
+        archived: bool,
     ) -> Result<Vec<OrganizationSummary>, Error> {
         let mut tx = self
             .uow
@@ -130,7 +146,7 @@ impl Organizations {
             .await?
             .authorize_discovery(actor)
             .await?;
-        let rows = tx.list_organizations(after).await?;
+        let rows = tx.list_organizations(after, archived).await?;
         tx.commit().await?;
         Ok(rows)
     }
@@ -142,16 +158,12 @@ impl Organizations {
         &self,
         actor: &Actor,
         org: OrganizationId,
-    ) -> Result<OrganizationSummary, Error> {
+    ) -> Result<OrganizationDetail, Error> {
         let mut tx = self.uow.begin_organization(org).await?;
         let is_admin = tx.admin_status(actor, org).await?;
-        let name = tx.load_organization().await?;
+        let detail = tx.load_organization(actor.user_id, is_admin).await?;
         tx.commit().await?;
-        Ok(OrganizationSummary {
-            id: org,
-            name,
-            is_admin,
-        })
+        Ok(detail)
     }
     /// List one member page after checking current tenant membership.
     ///
@@ -195,20 +207,29 @@ impl Organizations {
         tx.commit().await
     }
 
-    /// Delete the organization and its contents while retaining its audit history.
+    /// Archive or restore an organization without changing its contents.
     ///
     /// # Errors
-    /// Rejects callers without current admin authority and propagates transaction errors.
-    pub async fn delete(&self, actor: &Actor, org: OrganizationId) -> Result<(), Error> {
+    /// Requires current admin authority. A repeated transition returns a conflict.
+    pub async fn set_archived(
+        &self,
+        actor: &Actor,
+        org: OrganizationId,
+        archived: bool,
+    ) -> Result<(), Error> {
         let mut tx = self
             .uow
             .begin_organization(org)
             .await?
             .authorize_change(actor)
             .await?;
-        tx.audit(actor, "organization.deleted", org.into_uuid())
-            .await?;
-        tx.delete().await?;
+        tx.set_archived(archived, actor.correlation_id).await?;
+        let action = if archived {
+            "organization.archived"
+        } else {
+            "organization.restored"
+        };
+        tx.audit(actor, action, org.into_uuid()).await?;
         tx.commit().await
     }
 

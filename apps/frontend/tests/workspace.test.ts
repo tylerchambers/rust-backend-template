@@ -127,6 +127,7 @@ test("organization and project queries disable caching, reject redirects, and is
 					id: organizationId,
 					name: "Org",
 					is_admin: true,
+					can_leave: false,
 				});
 			}
 			if (request.url.endsWith("/projects")) {
@@ -158,6 +159,7 @@ test("organization and project queries disable caching, reject redirects, and is
 		id: organizationId,
 		name: "Org",
 		isAdmin: true,
+		canLeave: false,
 	});
 	await cache.fetchInfiniteQuery(listOptions);
 	await cache.fetchQuery(detailOptions);
@@ -171,6 +173,7 @@ test("organization and project queries disable caching, reject redirects, and is
 		id: projectId,
 		name: "Wrong org",
 		is_admin: true,
+		can_leave: true,
 	}));
 	await expect(
 		new QueryClient().fetchQuery(

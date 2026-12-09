@@ -21,6 +21,8 @@ function wireSession(id: string, isCurrent = false) {
 	return {
 		id,
 		is_current: isCurrent,
+		device_label: isCurrent ? "Safari on iPad" : "Unknown device",
+		country_code: isCurrent ? "JP" : null,
 		created_at: "2026-11-29T10:00:00Z",
 		last_seen_at: "2026-11-29T14:00:00Z",
 		expires_at: "2026-12-06T10:00:00Z",
@@ -61,6 +63,8 @@ test("session pages advance by the final ID only after a full page and do not li
 	expect(result.pages[0]?.[0]).toEqual({
 		id: fullPage[0]?.id ?? "",
 		isCurrent: true,
+		deviceLabel: "Safari on iPad",
+		countryCode: "JP",
 		createdAt: "2026-11-29T10:00:00Z",
 		lastSeenAt: "2026-11-29T14:00:00Z",
 		expiresAt: "2026-12-06T10:00:00Z",
@@ -109,15 +113,18 @@ test("session changes send authenticated CSRF-protected POSTs to their exact tar
 		expect(request.redirect).toBe("error");
 		return new Response(null, { status: 204 });
 	});
-	await changeSession(client, { kind: "rotate" }, headers);
 	await changeSession(
 		client,
-		{ kind: "revoke", id: first, isCurrent: false },
+		{
+			kind: "revoke",
+			id: first,
+			isCurrent: false,
+			deviceLabel: "Safari on iPad",
+		},
 		headers,
 	);
 	await changeSession(client, { kind: "revokeAll" }, headers);
 	expect(paths).toEqual([
-		"/v1/auth/sessions/rotate",
 		`/v1/auth/sessions/${first}/revoke`,
 		"/v1/auth/sessions/revoke-all",
 	]);
@@ -134,7 +141,12 @@ test("revocation requires a confirmed 204 and keeps the response body out of err
 		const client = serve(() => new Response("private detail", { status }));
 		const failure = await changeSession(
 			client,
-			{ kind: "revoke", id: first, isCurrent: false },
+			{
+				kind: "revoke",
+				id: first,
+				isCurrent: false,
+				deviceLabel: "Safari on iPad",
+			},
 			headers,
 		).then(
 			() => undefined,

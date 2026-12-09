@@ -305,7 +305,11 @@ async fn real_admin_changes_retire_sessions_but_no_ops_and_removal_do_not() {
         .change_role(&admin, org, member.user_id, true)
         .await
         .unwrap();
-    service.remove(&admin, org, admin.user_id).await.unwrap();
+    assert_eq!(
+        service.remove(&admin, org, admin.user_id).await,
+        Err(Error::Conflict)
+    );
+    service.leave(&admin, org).await.unwrap();
     let state = memory.0.lock().unwrap();
     assert_eq!(state.members, BTreeMap::from([(member.user_id, true)]));
     assert_eq!(state.retired, [member.user_id; 3]);
@@ -316,7 +320,7 @@ async fn real_admin_changes_retire_sessions_but_no_ops_and_removal_do_not() {
             ("membership.role_changed".into(), member.user_id.into_uuid()),
             ("membership.role_changed".into(), member.user_id.into_uuid()),
             ("membership.role_changed".into(), member.user_id.into_uuid()),
-            ("membership.removed".into(), admin.user_id.into_uuid()),
+            ("membership.left".into(), admin.user_id.into_uuid()),
         ]
     );
 }

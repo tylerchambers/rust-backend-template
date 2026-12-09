@@ -7,6 +7,13 @@ const OPERATIONS: &[(&str, &str, &str)] = &[
     ("post", "/v1/auth/logout", "logout"),
     ("get", "/v1/me", "get_me"),
     ("delete", "/v1/me", "delete_account"),
+    ("get", "/v1/me/deletion-blockers", "deletion_blockers"),
+    (
+        "delete",
+        "/v1/me/deletion-blockers/{organization}",
+        "delete_blocking_organization",
+    ),
+    ("get", "/v1/me/email", "email_change_state"),
     ("post", "/v1/me/email/request", "request_email_change"),
     ("post", "/v1/me/email/confirm", "confirm_email_change"),
     ("get", "/v1/me/invitations", "list_received_invitations"),
@@ -36,9 +43,14 @@ const OPERATIONS: &[(&str, &str, &str)] = &[
         "rename_organization",
     ),
     (
-        "delete",
-        "/v1/organizations/{organization}",
-        "delete_organization",
+        "post",
+        "/v1/organizations/{organization}/archive",
+        "archive_organization",
+    ),
+    (
+        "post",
+        "/v1/organizations/{organization}/restore",
+        "restore_organization",
     ),
     (
         "post",
@@ -80,11 +92,7 @@ const OPERATIONS: &[(&str, &str, &str)] = &[
         "/v1/organizations/{organization}/invitations",
         "invite",
     ),
-    (
-        "post",
-        "/v1/organizations/{organization}/invitations/{invitation}/accept",
-        "accept",
-    ),
+    ("post", "/v1/me/invitations/{invitation}/accept", "accept"),
     (
         "post",
         "/v1/organizations/{organization}/invitations/{invitation}/revoke",
@@ -131,11 +139,6 @@ const OPERATIONS: &[(&str, &str, &str)] = &[
         "/v1/organizations/{organization}/projects/{project}/status",
         "set_project_status",
     ),
-    (
-        "delete",
-        "/v1/organizations/{organization}/projects/{project}",
-        "delete_project",
-    ),
 ];
 
 #[test]
@@ -160,17 +163,12 @@ fn resource_operations_keep_their_routes_and_operation_ids() {
 fn semantically_distinct_commands_have_resource_owned_schemas() {
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
     for (path, schema) in [
-        ("/v1/auth/confirm", "LoginConfirmationRequest"),
         ("/v1/me/email/request", "RequestEmailChangeRequest"),
         ("/v1/me/email/confirm", "ConfirmEmailChangeRequest"),
         ("/v1/organizations", "CreateOrganizationRequest"),
         (
             "/v1/organizations/{organization}/projects",
             "CreateProjectRequest",
-        ),
-        (
-            "/v1/organizations/{organization}/invitations/{invitation}/accept",
-            "AcceptInvitationRequest",
         ),
         (
             "/v1/organizations/{organization}/invitations",
@@ -191,11 +189,25 @@ fn semantically_distinct_commands_have_resource_owned_schemas() {
             "{schema}"
         );
     }
+    assert_eq!(
+        contract["paths"]["/v1/auth/confirm"]["post"]["requestBody"]["content"]["application/json"]
+            ["schema"]["$ref"],
+        "#/components/schemas/LoginConfirmationRequest"
+    );
+    let confirmation = &contract["components"]["schemas"]["LoginConfirmationRequest"];
+    let variants = confirmation["oneOf"].as_array().unwrap();
+    assert_eq!(variants.len(), 2);
+    for variant in variants {
+        assert_eq!(variant["additionalProperties"], false);
+    }
     for path in [
+        "/v1/me/invitations/{invitation}/accept",
         "/v1/organizations/{organization}/invitations/{invitation}/revoke",
         "/v1/organizations/{organization}/members/{user}/remove",
         "/v1/me/invitations/{invitation}/decline",
         "/v1/organizations/{organization}/leave",
+        "/v1/organizations/{organization}/archive",
+        "/v1/organizations/{organization}/restore",
     ] {
         assert!(
             contract["paths"][path]["post"].get("requestBody").is_none(),
@@ -225,24 +237,6 @@ fn semantically_distinct_commands_have_resource_owned_schemas() {
             ["content"]["application/json"]["schema"]["$ref"],
         "#/components/schemas/InvitationResponse"
     );
-}
-
-#[test]
-fn project_deletion_requires_the_reviewed_version_in_the_query_without_a_body() {
-    let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
-    let delete =
-        &contract["paths"]["/v1/organizations/{organization}/projects/{project}"]["delete"];
-    assert!(delete.get("requestBody").is_none());
-    let version = delete["parameters"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|param| param["name"] == "version")
-        .unwrap();
-    assert_eq!(version["in"], "query");
-    assert_eq!(version["required"], true);
-    assert_eq!(version["schema"]["type"], "integer");
-    assert_eq!(version["schema"]["format"], "int64");
 }
 
 #[test]

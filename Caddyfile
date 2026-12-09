@@ -10,7 +10,7 @@
 	@backend path /v1/* /health /ready /openapi.json
 	@entry {
 		method GET HEAD
-		path / /sign-in /accept-invitation /notifications /account/settings /organizations /organizations/*
+		path / /sign-in /invites /notifications /account/settings /organizations /organizations/*
 	}
 	@asset {
 		method GET HEAD

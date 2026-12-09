@@ -84,6 +84,7 @@ cargo test --locked --workspace --exclude domain --exclude application
 
 smoke=$("${compose[@]}" run -d --no-deps -e PUBLIC_ORIGIN=https://smoke.example.test \
     -e ENVIRONMENT=production -e MAIL_MODE=smtp -e SMTP_HOST=mailpit \
+    -e LOGIN_CODE_KEY="$(openssl rand -hex 32)" \
     -e SMTP_USERNAME=capture -e SMTP_PASSWORD=capture -e SMTP_FROM=login@example.test api)
 wait_http "$smoke" "$PRIVATE_API_ORIGIN/ready"
 docker stop "$smoke" >/dev/null

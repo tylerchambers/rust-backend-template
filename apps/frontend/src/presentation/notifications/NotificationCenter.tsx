@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import type { JSX } from "react";
+import { useAccountSession } from "../../application/accountSession";
 import { useBackend } from "../../application/backend";
 import {
 	Tabs,
@@ -19,25 +20,26 @@ import { NotificationItem } from "./NotificationItem";
 const route = getRouteApi("/notifications");
 
 const emptyMessages: Record<NotificationFilter, string> = {
-	active: "No active notifications.",
+	active: "No recent organization activity.",
 	dismissed: "No dismissed notifications.",
-	all: "No notifications yet.",
+	all: "No organization activity yet.",
 };
 
 export function NotificationCenter(): JSX.Element {
 	const client = useBackend();
+	const { account } = useAccountSession();
 	const { filter } = route.useSearch();
 	const navigate = route.useNavigate();
 	const selectedFilter = filter ?? "active";
 	const notifications = useInfiniteQuery(
-		notificationList(client, selectedFilter),
+		notificationList(client, account.email, selectedFilter),
 	);
 
 	return (
 		<div className="space-y-6">
 			<PageHeader
 				title="Notifications"
-				description="Notifications from all of your organizations, newest first."
+				description="Review your invitations and organization activity."
 			/>
 			<Tabs
 				value={selectedFilter}
@@ -55,7 +57,7 @@ export function NotificationCenter(): JSX.Element {
 					<TabsTrigger value="dismissed">Dismissed</TabsTrigger>
 					<TabsTrigger value="all">Active + dismissed</TabsTrigger>
 				</TabsList>
-				<TabsContent value={selectedFilter}>
+				<TabsContent value={selectedFilter} className="space-y-6">
 					<section
 						aria-label="Notifications"
 						aria-busy={notifications.isFetching}

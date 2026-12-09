@@ -20,6 +20,11 @@ use uuid::Uuid;
 pub struct SessionSummaryResponse {
     id: Uuid,
     is_current: bool,
+    /// Browser and platform family inferred from the sign-in request, never the raw user agent.
+    device_label: String,
+    /// Approximate country at sign-in from a local IP database, if available.
+    #[schema(required, min_length = 2, max_length = 2)]
+    country_code: Option<String>,
     created_at: Timestamp,
     last_seen_at: Timestamp,
     expires_at: Timestamp,
@@ -56,6 +61,8 @@ pub(crate) async fn sessions(
             .map(|row| SessionSummaryResponse {
                 id: row.id.into_uuid(),
                 is_current: row.is_current,
+                device_label: row.device_label,
+                country_code: row.country_code,
                 created_at: row.created_at,
                 last_seen_at: row.last_seen_at,
                 expires_at: row.expires_at,

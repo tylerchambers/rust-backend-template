@@ -30,7 +30,6 @@ export async function checkTenantAccess({
 	org,
 	invitee,
 	invitationId,
-	invitationToken,
 	projectId,
 }) {
 	const admin = await tenantClient(adminContext, origin);
@@ -39,11 +38,14 @@ export async function checkTenantAccess({
 	const projects = `${base}/projects`;
 	const account = await member.get("/v1/me");
 	assert.equal(account.email, invitee);
-	await member.post(
-		`${base}/invitations/${invitationId}/accept`,
-		{ token: invitationToken },
-		403,
-	);
+	for (const action of ["accept", "decline"]) {
+		const replay = await member.post(
+			`/v1/me/invitations/${invitationId}/${action}`,
+			undefined,
+			404,
+		);
+		assert.deepEqual(replay, { code: "not_found" });
+	}
 	const adminAccount = await admin.get("/v1/me");
 	const adminPath = `${base}/members/${adminAccount.user_id}`;
 	await admin.post(`${adminPath}/role`, { is_admin: false }, 409);
@@ -109,11 +111,13 @@ export async function checkTenantAccess({
 		id: org,
 		name: "Browser tenant",
 		is_admin: false,
+		can_leave: true,
 	});
 	assert.deepEqual(await admin.get(base), {
 		id: org,
 		name: "Browser tenant",
 		is_admin: true,
+		can_leave: false,
 	});
 	assert.deepEqual(await member.get(`${foreignPath}/${foreign.id}`, 403), {
 		code: "forbidden",
@@ -156,9 +160,28 @@ export async function checkTenantAccess({
 
 	const team = await adminContext.newPage();
 	await team.goto(`/organizations/${org}/settings`);
-	await team
-		.getByText("The organization must keep at least one admin.")
-		.waitFor();
+	const members = team.getByRole("table", { name: "Members", exact: true });
+	const adminRow = members
+		.getByRole("row")
+		.filter({ hasText: adminAccount.email });
+	await adminRow.getByRole("cell", { name: "Admin", exact: true }).waitFor();
+	assert.equal(await adminRow.getByRole("button").count(), 0);
+	assert.equal(
+		await team
+			.getByText("The organization must keep at least one admin.")
+			.count(),
+		0,
+	);
+	assert.equal(
+		await team.getByRole("button", { name: "Leave organization" }).count(),
+		0,
+	);
+	assert.equal(
+		await team
+			.getByRole("button", { name: "Why can't I leave this organization?" })
+			.count(),
+		0,
+	);
 	await team.getByRole("button", { name: `Make ${invitee} an admin` }).click();
 	await team
 		.getByRole("dialog", { name: "Change role" })
@@ -170,6 +193,14 @@ export async function checkTenantAccess({
 		.filter({ hasText: invitee })
 		.getByRole("cell", { name: "Admin", exact: true })
 		.waitFor();
+	await adminRow
+		.getByRole("button", { name: `Make ${adminAccount.email} a member` })
+		.waitFor();
+	assert.equal(
+		await adminRow.getByRole("button", { name: /Remove member/ }).count(),
+		0,
+	);
+	await team.getByRole("button", { name: "Leave organization" }).waitFor();
 	await team.close();
 	const directory = await admin.get(`${base}/member-directory`);
 	assert.deepEqual(

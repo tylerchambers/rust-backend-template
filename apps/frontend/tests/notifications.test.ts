@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { createBackendClient } from "rust-backend-template-sdk";
 import { z } from "zod";
+import { respondToInvitation } from "../src/application/teamManagement";
 import {
 	activeNotificationCount,
 	dismissNotification,
@@ -12,6 +13,7 @@ const org = "019d2fa2-99f8-7d09-87ba-12df307e99ed";
 const id = "b340a05b-bcaf-4bcb-bfe2-e2300ccf32af";
 const recipient = "5ba7b810-9dad-11d1-80b4-00c04fd430c8";
 const origin = "https://notifications.test";
+const mailbox = "recipient@example.test";
 const header = { Origin: origin, "x-csrf-token": "csrf-value" };
 const projectCreated = {
 	id,
@@ -36,6 +38,13 @@ const invitationAccepted = {
 	payload: { invitee_email: "person@example.test", is_admin: true },
 	state: "read",
 };
+const invitationReceived = {
+	...projectCreated,
+	organization_name: "Example",
+	kind: "invitation.received",
+	audience: "mailbox",
+	payload: { inviter_name: "sender@example.test" },
+};
 
 function serve(handler: (request: Request) => Response | Promise<Response>) {
 	const client = createBackendClient(origin, () => header["x-csrf-token"]);
@@ -43,12 +52,12 @@ function serve(handler: (request: Request) => Response | Promise<Response>) {
 	return client;
 }
 
-test("notification rows transform transport names and both payload kinds", async () => {
+test("notification rows transform transport names and event payloads", async () => {
 	const client = serve(() =>
-		Response.json([projectCreated, invitationAccepted]),
+		Response.json([projectCreated, invitationAccepted, invitationReceived]),
 	);
 	const result = await new QueryClient().fetchInfiniteQuery(
-		notificationList(client),
+		notificationList(client, mailbox),
 	);
 	expect(result.pages).toEqual([
 		[
@@ -81,13 +90,63 @@ test("notification rows transform transport names and both payload kinds", async
 				state: "read",
 				occurredAt: projectCreated.occurred_at,
 			},
+			{
+				id,
+				organizationId: org,
+				organizationName: "Example",
+				kind: "invitation.received",
+				audience: "mailbox",
+				recipientUserId: null,
+				actorId: id,
+				subjectId: id,
+				payload: { inviterName: "sender@example.test" },
+				state: "unread",
+				occurredAt: projectCreated.occurred_at,
+			},
 		],
 	]);
 });
 
-test("notification filters stay in the URL and paging uses only the last row ID", async () => {
+test("dismissed invitations distinguish a hidden pending offer from a recorded decision", async () => {
+	const pending = { ...invitationReceived, state: "dismissed" };
+	const decided = {
+		...pending,
+		audience: "user",
+		recipient_user_id: recipient,
+	};
+	const rows = [
+		pending,
+		...["accepted", "declined"].map((outcome) => ({
+			...decided,
+			payload: { ...decided.payload, outcome },
+		})),
+	];
+	const { pages } = await new QueryClient().fetchInfiniteQuery(
+		notificationList(
+			serve(() => Response.json(rows)),
+			mailbox,
+			"dismissed",
+		),
+	);
+	expect(
+		pages[0]?.map((row) => [
+			row.audience,
+			row.recipientUserId,
+			row.kind === "invitation.received" && row.audience === "user"
+				? row.payload.outcome
+				: null,
+		]),
+	).toEqual([
+		["mailbox", null, null],
+		["user", recipient, "accepted"],
+		["user", recipient, "declined"],
+	]);
+});
+
+test("paging preserves the boundary timestamp's full precision and ID", async () => {
 	const page = Array.from({ length: 50 }, (_, index) => ({
 		...projectCreated,
+		occurred_at: "2026-12-09T10:11:12.123456Z",
 		id: `b340a05b-bcaf-4bcb-bfe2-${String(index).padStart(12, "0")}`,
 	}));
 	const requests: [string | null, string | null][] = [];
@@ -106,16 +165,18 @@ test("notification filters stay in the URL and paging uses only the last row ID"
 		return Response.json([]);
 	});
 	await new QueryClient().fetchInfiniteQuery({
-		...notificationList(client),
+		...notificationList(client, mailbox),
 		pages: 3,
 	});
 	await new QueryClient().fetchInfiniteQuery(
-		notificationList(client, "dismissed"),
+		notificationList(client, mailbox, "dismissed"),
 	);
-	await new QueryClient().fetchInfiniteQuery(notificationList(client, "all"));
+	await new QueryClient().fetchInfiniteQuery(
+		notificationList(client, mailbox, "all"),
+	);
 	expect(requests).toEqual([
 		["active", null],
-		["active", page.at(-1)?.id ?? null],
+		["active", `2026-12-09T10:11:12.123456Z,${page.at(-1)?.id}`],
 		["dismissed", null],
 		["all", null],
 	]);
@@ -128,7 +189,9 @@ test("notification pages reject filter-inconsistent, cross-kind, and malformed r
 	] as const) {
 		const client = serve(() => Response.json([{ ...projectCreated, state }]));
 		await expect(
-			new QueryClient().fetchInfiniteQuery(notificationList(client, filter)),
+			new QueryClient().fetchInfiniteQuery(
+				notificationList(client, mailbox, filter),
+			),
 		).rejects.toThrow(z.ZodError);
 	}
 
@@ -139,7 +202,7 @@ test("notification pages reject filter-inconsistent, cross-kind, and malformed r
 		]),
 	);
 	const result = await new QueryClient().fetchInfiniteQuery(
-		notificationList(all, "all"),
+		notificationList(all, mailbox, "all"),
 	);
 	expect(result.pages[0]?.map((row) => row.state)).toEqual([
 		"unread",
@@ -162,7 +225,7 @@ test("notification pages reject filter-inconsistent, cross-kind, and malformed r
 			Response.json([{ ...projectCreated, ...invalid }]),
 		);
 		await expect(
-			new QueryClient().fetchInfiniteQuery(notificationList(client)),
+			new QueryClient().fetchInfiniteQuery(notificationList(client, mailbox)),
 		).rejects.toThrow(z.ZodError);
 	}
 });
@@ -177,13 +240,13 @@ test("active count returns a nonnegative safe integer and rejects invalid counts
 		return Response.json({ count: 7 });
 	});
 	await expect(
-		new QueryClient().fetchQuery(activeNotificationCount(client)),
+		new QueryClient().fetchQuery(activeNotificationCount(client, mailbox)),
 	).resolves.toBe(7);
 
 	for (const count of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, "7"]) {
 		const invalid = serve(() => Response.json({ count }));
 		await expect(
-			new QueryClient().fetchQuery(activeNotificationCount(invalid)),
+			new QueryClient().fetchQuery(activeNotificationCount(invalid, mailbox)),
 		).rejects.toThrow(z.ZodError);
 	}
 });
@@ -203,4 +266,38 @@ test("dismissal is a protected bodyless POST returning void", async () => {
 	await expect(
 		dismissNotification(client, id, header),
 	).resolves.toBeUndefined();
+});
+
+test("declining refreshes an open notification list without exposing it to another mailbox", async () => {
+	let pending = true;
+	const client = serve((request) => {
+		if (new URL(request.url).pathname === `/v1/me/invitations/${id}/decline`) {
+			pending = false;
+			return new Response(null, { status: 204 });
+		}
+		return Response.json(pending ? [invitationReceived] : []);
+	});
+	const cache = new QueryClient();
+	const inbox = {
+		...notificationList(client, mailbox),
+		staleTime: Infinity,
+		gcTime: Infinity,
+	};
+	expect((await cache.fetchInfiniteQuery(inbox)).pages[0]?.[0]?.kind).toBe(
+		"invitation.received",
+	);
+	const empty = serve(() => Response.json([]));
+	const other = await cache.fetchInfiniteQuery({
+		...notificationList(empty, "other@example.test"),
+		staleTime: Infinity,
+	});
+	expect(other.pages).toEqual([[]]);
+	await respondToInvitation(
+		client,
+		cache,
+		"decline",
+		{ id, organizationId: org },
+		header,
+	);
+	expect((await cache.fetchInfiniteQuery(inbox)).pages).toEqual([[]]);
 });

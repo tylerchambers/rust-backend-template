@@ -13,16 +13,23 @@ const sessionSchema = z
 	.object({
 		id: z.uuid(),
 		is_current: z.boolean(),
+		device_label: z.string().min(1).max(64),
+		country_code: z
+			.string()
+			.regex(/^[A-Z]{2}$/)
+			.nullable(),
 		created_at: z.iso.datetime({ offset: true }),
 		last_seen_at: z.iso.datetime({ offset: true }),
 		expires_at: z.iso.datetime({ offset: true }),
 	})
-	.transform(({ is_current, created_at, last_seen_at, expires_at, id }) => ({
-		id,
-		isCurrent: is_current,
-		createdAt: created_at,
-		lastSeenAt: last_seen_at,
-		expiresAt: expires_at,
+	.transform((row) => ({
+		id: row.id,
+		isCurrent: row.is_current,
+		deviceLabel: row.device_label,
+		countryCode: row.country_code,
+		createdAt: row.created_at,
+		lastSeenAt: row.last_seen_at,
+		expiresAt: row.expires_at,
 	}));
 export type SessionSummary = z.output<typeof sessionSchema>;
 const sessionPage = z.array(sessionSchema).max(workspacePageSize);
@@ -73,8 +80,7 @@ export function sessionList(client: BackendClient) {
 }
 
 export type SessionChange =
-	| { kind: "rotate" }
-	| { kind: "revoke"; id: string; isCurrent: boolean }
+	| { kind: "revoke"; id: string; isCurrent: boolean; deviceLabel: string }
 	| { kind: "revokeAll" };
 
 export async function changeSession(
@@ -88,12 +94,6 @@ export async function changeSession(
 		redirect: "error",
 	} as const;
 	switch (change.kind) {
-		case "rotate":
-			requireStatus(
-				(await client.POST("/v1/auth/sessions/rotate", options)).response,
-				204,
-			);
-			break;
 		case "revokeAll":
 			requireStatus(
 				(await client.POST("/v1/auth/sessions/revoke-all", options)).response,

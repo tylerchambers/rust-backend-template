@@ -1,4 +1,4 @@
-import { LogOut, RefreshCw } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { type JSX, useRef, useState } from "react";
 import { useSessionManagement } from "../application/sessionManagement";
 import { Badge } from "../components/ui/badge";
@@ -8,29 +8,28 @@ import {
 	type SessionChange,
 } from "../infrastructure/sessions";
 import { workspaceError } from "../infrastructure/workspaceResponse";
-import { cn } from "../lib/utils";
 import { ConfirmAction } from "./ConfirmAction";
 import { QueryErrorAlert, StatusNotice } from "./shared/Feedback";
 import { PagedQuery } from "./shared/PagedQuery";
 import { SectionHeader } from "./shared/PageHeader";
 
+const countries = new Intl.DisplayNames(undefined, { type: "region" });
+
 function details(change: SessionChange): string {
 	switch (change.kind) {
-		case "rotate":
-			return "The old credential for this browser will stop working.";
 		case "revokeAll":
-			return "This signs out every browser, including this one. You'll need a new sign-in link.";
+			return "This signs out every browser, including this one.";
 		case "revoke":
 			return change.isCurrent
-				? `Revoke your current session (${change.id})? This browser will be signed out.`
-				: `Revoke session ${change.id}? That browser will be signed out.`;
+				? "This browser will be signed out."
+				: `Sign out ${change.deviceLabel}?`;
 	}
 }
 
 export function Sessions(): JSX.Element {
 	const { sessions, update } = useSessionManagement();
 	const [selected, setSelected] = useState<SessionChange | null>(null);
-	const rotateRef = useRef<HTMLButtonElement | null>(null);
+	const signOutRef = useRef<HTMLButtonElement | null>(null);
 	const locked = selected !== null || update.isPending;
 
 	function beginChange(change: SessionChange): void {
@@ -48,46 +47,29 @@ export function Sessions(): JSX.Element {
 				id="sessions-title"
 				title="Sessions"
 				actions={
-					<>
-						<Button
-							ref={rotateRef}
-							variant="outline"
-							size="sm"
-							disabled={locked}
-							onClick={() => beginChange({ kind: "rotate" })}
-						>
-							<RefreshCw aria-hidden="true" />
-							Rotate current session
-						</Button>
-						<Button
-							variant="destructiveGhost"
-							size="sm"
-							disabled={locked}
-							onClick={() => beginChange({ kind: "revokeAll" })}
-						>
-							<LogOut aria-hidden="true" />
-							Sign out everywhere
-						</Button>
-					</>
+					<Button
+						ref={signOutRef}
+						variant="destructiveGhost"
+						size="sm"
+						disabled={locked}
+						onClick={() => beginChange({ kind: "revokeAll" })}
+					>
+						<LogOut aria-hidden="true" />
+						Sign out everywhere
+					</Button>
 				}
 			/>
 			{selected && (
 				<ConfirmAction
-					destructive={selected.kind !== "rotate"}
-					label={
-						selected.kind === "rotate"
-							? "Confirm rotation"
-							: "Confirm revocation"
-					}
+					destructive
+					label="Confirm revocation"
 					description={details(selected)}
 					submit={async () => {
-						// Failures surface through update.isError below, as they did
-						// before the confirmation became a dialog.
 						await update.mutateAsync(selected).catch(() => undefined);
 					}}
 					onCancel={() => setSelected(null)}
 					onSuccess={() => setSelected(null)}
-					fallbackFocusRef={rotateRef}
+					fallbackFocusRef={signOutRef}
 				/>
 			)}
 			{update.isError && (
@@ -99,11 +81,9 @@ export function Sessions(): JSX.Element {
 			{update.isSuccess && (
 				<StatusNotice
 					message={
-						update.variables.kind === "rotate"
-							? "Current session rotated."
-							: update.variables.kind === "revoke"
-								? "Session revoked."
-								: "All sessions revoked."
+						update.variables.kind === "revoke"
+							? "Session revoked."
+							: "All sessions revoked."
 					}
 				/>
 			)}
@@ -132,20 +112,18 @@ export function Sessions(): JSX.Element {
 										<div className="flex flex-wrap items-center justify-between gap-3">
 											<div className="min-w-0 space-y-1">
 												<div className="flex flex-wrap items-center gap-2">
-													<span
-														className={cn(
-															"font-mono text-xs sm:text-sm text-foreground",
-															session.isCurrent
-																? "font-semibold"
-																: "font-normal",
-														)}
-													>
-														{session.id}
+													<span className="text-sm font-medium text-foreground">
+														{session.deviceLabel}
 													</span>
 													{session.isCurrent && (
 														<Badge variant="success">Current session</Badge>
 													)}
 												</div>
+												<p className="text-xs text-muted-foreground">
+													{session.countryCode
+														? `Logged in from ${countries.of(session.countryCode)} (approximate)`
+														: "Location unavailable"}
+												</p>
 												<p className="text-xs text-muted-foreground tabular-nums">
 													Last active{" "}
 													<time dateTime={session.lastSeenAt}>
@@ -160,13 +138,18 @@ export function Sessions(): JSX.Element {
 											<Button
 												variant="destructiveGhost"
 												size="sm"
-												aria-label={`Revoke session ${session.id}`}
+												aria-label={
+													session.isCurrent
+														? "Revoke current session"
+														: `Revoke session: ${session.deviceLabel}`
+												}
 												disabled={locked}
 												onClick={() =>
 													beginChange({
 														kind: "revoke",
 														id: session.id,
 														isCurrent: session.isCurrent,
+														deviceLabel: session.deviceLabel,
 													})
 												}
 											>

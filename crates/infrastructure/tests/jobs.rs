@@ -28,7 +28,7 @@ async fn river_worker_updates_projection_and_runs_scheduled_cleanup() {
         .execute(&pool)
         .await
         .unwrap();
-    let db = Database::new(pool.clone()).unwrap();
+    let db = Database::new(pool.clone(), &[17; 32]).unwrap();
     let client = infrastructure::river::client::worker_client(
         db,
         std::sync::Arc::new(
@@ -165,7 +165,7 @@ async fn crash_worker_process() {
         .await
         .unwrap();
     let client = infrastructure::river::client::worker_client(
-        Database::new(pool).unwrap(),
+        Database::new(pool, &[17; 32]).unwrap(),
         std::sync::Arc::new(
             infrastructure::smtp::SmtpMailer::local_capture(
                 "127.0.0.1",
@@ -258,10 +258,7 @@ struct FailingMail;
 impl application::invitations::InvitationMailer for FailingMail {
     async fn send_invitation(
         &self,
-        _: &str,
-        _: domain::OrganizationId,
-        _: domain::InvitationId,
-        _: &str,
+        _: &application::invitations::InvitationDelivery,
     ) -> Result<(), domain::Error> {
         Err(domain::Error::Unavailable)
     }
@@ -272,10 +269,10 @@ async fn retries_reach_terminal_state(
     invited_by: Uuid,
 ) {
     let invitation_id = Uuid::now_v7();
-    sqlx::query("INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,token_hash,expires_at) VALUES($1,$2,$3,'poison@example.test',false,$4,clock_timestamp()+interval '1 hour')")
-        .bind(invitation_id).bind(organization_id).bind(invited_by).bind(vec![0_u8;32]).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,expires_at) VALUES($1,$2,$3,$4,false,clock_timestamp()+interval '1 hour')")
+        .bind(invitation_id).bind(organization_id).bind(invited_by).bind(format!("{invitation_id}@example.test")).execute(pool).await.unwrap();
     let client = infrastructure::river::client::worker_client(
-        Database::new(pool.clone()).unwrap(),
+        Database::new(pool.clone(), &[17; 32]).unwrap(),
         std::sync::Arc::new(FailingMail),
         std::sync::Arc::new(infrastructure::system::SystemSecrets),
     )

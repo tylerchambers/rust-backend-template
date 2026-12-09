@@ -19,12 +19,12 @@ mod row_tests {
         clippy::unwrap_used,
         reason = "Test setup and assertions must fail immediately"
     )]
-    async fn delayed_index_refresh_cannot_resurrect_a_project_during_or_after_deletion() {
+    async fn delayed_index_refresh_cannot_resurrect_a_project_after_organization_purge() {
         let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
             .await
             .unwrap();
         migrate::migrate(&pool).await.unwrap();
-        let db = super::Database::new(pool.clone()).unwrap();
+        let db = super::Database::new(pool.clone(), &[17; 32]).unwrap();
         let org = uuid::Uuid::now_v7();
         let id = uuid::Uuid::now_v7();
         sqlx::query("INSERT INTO organizations(id,name) VALUES($1,'Index worker')")
@@ -58,8 +58,8 @@ mod row_tests {
             .fetch_one(&mut *deletion)
             .await
             .unwrap();
-        sqlx::query("DELETE FROM projects WHERE id=$1")
-            .bind(id)
+        sqlx::query("DELETE FROM organizations WHERE id=$1")
+            .bind(org)
             .execute(&mut *deletion)
             .await
             .unwrap();
@@ -194,39 +194,23 @@ impl ProjectRepository for TenantWork {
             .rows_affected();
         if n == 1 { Ok(()) } else { Err(Error::Conflict) }
     }
-    async fn delete_project(&mut self, id: ProjectId, expected: i64) -> Result<(), Error> {
-        let deleted =
-            sqlx::query("DELETE FROM projects WHERE organization_id=$1 AND id=$2 AND version=$3")
-                .bind(self.organization)
-                .bind(id.into_uuid())
-                .bind(expected)
-                .execute(&mut *self.tx)
-                .await
-                .map_err(storage)?;
-        if deleted.rows_affected() == 1 {
-            Ok(())
-        } else {
-            Err(Error::Conflict)
-        }
-    }
     async fn search_projects(
         &mut self,
-        prefix: &str,
+        term: &str,
         after: Option<ProjectId>,
+        archived: bool,
     ) -> Result<Vec<Project>, Error> {
         Ok(sqlx::query_as::<_, ProjectRow>(
-            // The exclusive bound is the prefix followed by 120 maximum Unicode
-            // scalars. A name has at most 120 input scalars and lower() never
-            // produces U+10FFFF from another scalar. Even a run of U+10FFFF in
-            // a matching suffix therefore sorts below the bound.
-            r"SELECT project_id AS id, organization_id, name, version, archived
-            FROM project_index WHERE organization_id=$1 AND search_name >= lower($2)
-            AND search_name < lower($2) || repeat(chr(1114111), 120)
-            AND ($3::uuid IS NULL OR project_id>$3) ORDER BY project_id LIMIT 50",
+            r"SELECT i.project_id AS id, i.organization_id, i.name, i.version, i.archived
+            FROM project_index i JOIN projects p ON (p.organization_id,p.id)=(i.organization_id,i.project_id)
+            WHERE i.organization_id=$1 AND i.archived=$4 AND p.archived=i.archived
+            AND strpos(i.search_name, lower($2)) > 0
+            AND ($3::uuid IS NULL OR i.project_id>$3) ORDER BY i.project_id LIMIT 50",
         )
         .bind(self.organization)
-        .bind(prefix)
+        .bind(term)
         .bind(after.map(ProjectId::into_uuid))
+        .bind(archived)
         .fetch_all(&mut *self.tx)
         .await
         .map_err(storage)?
@@ -234,12 +218,16 @@ impl ProjectRepository for TenantWork {
         .map(Into::into)
         .collect())
     }
-    async fn list_projects(&mut self, after: Option<ProjectId>) -> Result<Vec<Project>, Error> {
+    async fn list_projects(
+        &mut self,
+        after: Option<ProjectId>,
+        archived: bool,
+    ) -> Result<Vec<Project>, Error> {
         Ok(sqlx::query_as::<_, ProjectRow>(
             r"
             SELECT id,organization_id,name,version,archived
             FROM projects
-            WHERE organization_id=$1
+            WHERE organization_id=$1 AND archived=$3
             AND ($2::uuid IS NULL OR id>$2)
             ORDER BY id
             LIMIT 50
@@ -247,6 +235,7 @@ impl ProjectRepository for TenantWork {
         )
         .bind(self.organization)
         .bind(after.map(ProjectId::into_uuid))
+        .bind(archived)
         .fetch_all(&mut *self.tx)
         .await
         .map_err(storage)?
@@ -263,8 +252,7 @@ impl Database {
         project: Uuid,
     ) -> Result<(), Error> {
         let mut tx = self.begin_tenant(organization).await.map_err(storage)?;
-        // Tenant deletion takes the organization exclusively before validating
-        // authority; join that ordering before taking any project/index locks.
+        // Match the organization lifecycle lock order before locking project/index rows.
         sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR KEY SHARE")
             .bind(organization)
             .execute(&mut *tx)

@@ -11,10 +11,27 @@ const leaveOrganizationCopy: StatusCopy = {
 };
 
 const createdOrganization = z.object({ id: z.uuid() });
-const organizationSchema = createdOrganization
-	.extend({ name: workspaceName, is_admin: z.boolean() })
-	.transform(({ id, name, is_admin }) => ({ id, name, isAdmin: is_admin }));
-const organizationsPage = z.array(organizationSchema).max(workspacePageSize);
+const organizationSummary = createdOrganization.extend({
+	name: workspaceName,
+	is_admin: z.boolean(),
+});
+const organizationsPage = z
+	.array(
+		organizationSummary.transform(({ id, name, is_admin }) => ({
+			id,
+			name,
+			isAdmin: is_admin,
+		})),
+	)
+	.max(workspacePageSize);
+const organizationSchema = organizationSummary
+	.extend({ can_leave: z.boolean() })
+	.transform(({ id, name, is_admin, can_leave }) => ({
+		id,
+		name,
+		isAdmin: is_admin,
+		canLeave: can_leave,
+	}));
 export type Organization = z.output<typeof organizationSchema>;
 
 export const organizationListKey = ["workspace", "organizations"] as const;
@@ -47,16 +64,21 @@ export function organizationDetail(
 	});
 }
 
-export function organizationList(client: BackendClient) {
+export function organizationList(client: BackendClient, archived = false) {
 	return infiniteQueryOptions({
-		queryKey: organizationListKey,
+		queryKey: [...organizationListKey, archived] as const,
 		initialPageParam: "",
 		gcTime: 0,
 		queryFn: async ({ pageParam, signal }) =>
 			organizationsPage.parse(
 				workspaceBody(
 					await client.GET("/v1/organizations", {
-						params: { query: pageParam ? { after: pageParam } : {} },
+						params: {
+							query: {
+								...(archived && { archived }),
+								...(pageParam && { after: pageParam }),
+							},
+						},
 						signal,
 						cache: "no-store",
 						redirect: "error",
@@ -94,13 +116,14 @@ export async function renameOrganization(
 	);
 }
 
-export async function deleteOrganization(
+export async function changeOrganizationArchive(
 	client: BackendClient,
 	organizationId: string,
+	action: "archive" | "restore",
 	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
 	workspaceBody(
-		await client.DELETE("/v1/organizations/{organization}", {
+		await client.POST(`/v1/organizations/{organization}/${action}`, {
 			params: { path: { organization: organizationId }, header },
 			redirect: "error",
 		}),

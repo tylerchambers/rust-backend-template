@@ -27,14 +27,18 @@ export async function mailText(email, subject) {
 	throw new Error(`Missing captured email: ${subject}`);
 }
 
-export async function emailedSignInUrl(email) {
-	const text = await mailText(email, "Confirm sign in");
+export async function signInEmail(email, subject, search = "") {
+	const text = await mailText(email, subject);
 	const link = /^https?:\/\/\S+/m.exec(text)?.[0];
 	assert.ok(link, "The sign-in email must include a link");
 	const url = new URL(link);
 	assert.equal(url.origin, origin);
 	assert.equal(url.pathname, "/sign-in");
-	assert.equal(url.search, "");
+	assert.equal(url.search, search);
 	assert.ok(/^#[a-f0-9]{64}$/.test(url.hash));
-	return url;
+	const code = /^Or enter this code on the sign-in page: ([0-9]{6})\r?$/m.exec(
+		text,
+	)?.[1];
+	assert.ok(code, "The email must include a six-digit sign-in code");
+	return { url, code, text };
 }

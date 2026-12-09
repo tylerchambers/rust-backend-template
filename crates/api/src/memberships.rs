@@ -32,6 +32,7 @@ pub struct MemberSummaryResponse {
     responses(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=204,description="Member removed from organization"),
+        (status=409,description="Cannot remove yourself; use the leave operation. The last active admin cannot be removed.",body=ErrorBody),
     )
 )]
 pub(crate) async fn remove_member(

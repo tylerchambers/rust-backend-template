@@ -47,17 +47,15 @@ function ProjectDetails({
 				organizationId={organizationId}
 				organizationName={org?.name}
 			/>
-			<ProjectContent project={project} isAdmin={org?.isAdmin === true} />
+			<ProjectContent project={project} />
 		</div>
 	);
 }
 
 function ProjectContent({
 	project,
-	isAdmin,
 }: {
 	project: UseQueryResult<Project>;
-	isAdmin: boolean;
 }): JSX.Element {
 	const [editing, setEditing] = useState(false);
 	const renameButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -125,9 +123,7 @@ function ProjectContent({
 					Version {project.data.version}
 				</span>
 			</div>
-			{!editing && (
-				<ProjectLifecycle project={project.data} isAdmin={isAdmin} />
-			)}
+			{!editing && <ProjectLifecycle project={project.data} />}
 		</div>
 	);
 }

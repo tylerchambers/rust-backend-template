@@ -1,12 +1,23 @@
 use super::{Database, authentication::token_hash};
 use application::Actor;
-use application::authentication::{CurrentAccount, SessionSummary};
+use application::authentication::{CurrentAccount, SessionSummary, SignInDetails};
 use domain::{Error, SessionId};
 use jiff_sqlx::Timestamp;
 use uuid::Uuid;
 fn storage(error: sqlx::Error) -> Error {
     super::errors::unavailable(error, "auth")
 }
+
+#[derive(sqlx::FromRow)]
+struct SessionRow {
+    id: Uuid,
+    created_at: Timestamp,
+    last_seen_at: Timestamp,
+    expires_at: Timestamp,
+    device_label: String,
+    country_code: Option<String>,
+}
+
 /// Single authoritative SQL predicate for a live session: not revoked, not
 /// expired, and active within the idle window. Pass each table alias prefixed
 /// with its dot; the owner's alias additionally requires an enabled user.
@@ -128,9 +139,9 @@ impl Database {
             .map_err(storage)?;
         let (user_id, caller_id) = lock_live_caller_user(&mut tx, &hash).await?;
         touch_live_session(&mut tx, user_id, caller_id, &hash).await?;
-        let rows = sqlx::query_as::<_, (Uuid, Timestamp, Timestamp, Timestamp)>(concat!(
+        let rows = sqlx::query_as::<_, SessionRow>(concat!(
             r"
-            SELECT id, created_at, last_seen_at, expires_at
+            SELECT id, created_at, last_seen_at, expires_at, device_label, country_code
             FROM sessions
             WHERE user_id=$1
             AND ",
@@ -149,15 +160,15 @@ impl Database {
         tx.commit().await.map_err(storage)?;
         Ok(rows
             .into_iter()
-            .map(
-                |(id, created_at, last_seen_at, expires_at)| SessionSummary {
-                    id: SessionId::from(id),
-                    is_current: id == caller_id,
-                    created_at: created_at.to_jiff(),
-                    last_seen_at: last_seen_at.to_jiff(),
-                    expires_at: expires_at.to_jiff(),
-                },
-            )
+            .map(|row| SessionSummary {
+                id: SessionId::from(row.id),
+                is_current: row.id == caller_id,
+                device_label: row.device_label,
+                country_code: row.country_code,
+                created_at: row.created_at.to_jiff(),
+                last_seen_at: row.last_seen_at.to_jiff(),
+                expires_at: row.expires_at.to_jiff(),
+            })
             .collect())
     }
     pub(super) async fn session_rotate(&self, old: &str, new: &str) -> Result<Actor, Error> {
@@ -379,14 +390,19 @@ pub(super) async fn insert_session(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: Uuid,
     token: &str,
+    details: SignInDetails<'_>,
 ) -> Result<Uuid, Error> {
     let session_id = Uuid::now_v7();
-    sqlx::query("INSERT INTO sessions(id,user_id,token_hash) VALUES($1,$2,$3)")
-        .bind(session_id)
-        .bind(user_id)
-        .bind(token_hash(token))
-        .execute(&mut **tx)
-        .await
-        .map_err(storage)?;
+    sqlx::query(
+        "INSERT INTO sessions(id,user_id,token_hash,device_label,country_code) VALUES($1,$2,$3,$4,$5)",
+    )
+    .bind(session_id)
+    .bind(user_id)
+    .bind(token_hash(token))
+    .bind(details.device_label)
+    .bind(details.country_code)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
     Ok(session_id)
 }

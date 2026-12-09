@@ -10,11 +10,43 @@ pub struct CurrentAccount {
     pub email: String,
 }
 
+/// An organization that would lose its last active administrator on account deletion.
+#[derive(Debug, PartialEq, Eq)]
+pub struct DeletionBlocker {
+    pub id: domain::OrganizationId,
+    pub name: String,
+    pub archived: bool,
+    pub only_member: bool,
+}
+
+/// Unexpired address change. Only the session that requested it can confirm.
+pub struct PendingEmailChange {
+    pub email: String,
+    pub expires_at: Timestamp,
+    pub requested_in_this_session: bool,
+}
+
+/// Descriptive hints captured at sign-in. Never used to authenticate or authorize.
+#[derive(Clone, Copy)]
+pub struct SignInDetails<'a> {
+    pub device_label: &'a str,
+    pub country_code: Option<&'a str>,
+}
+
+impl SignInDetails<'_> {
+    pub const UNKNOWN: Self = Self {
+        device_label: "Unknown device",
+        country_code: None,
+    };
+}
+
 /// Live session metadata scoped to the authenticated account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionSummary {
     pub id: SessionId,
     pub is_current: bool,
+    pub device_label: String,
+    pub country_code: Option<String>,
     pub created_at: Timestamp,
     pub last_seen_at: Timestamp,
     pub expires_at: Timestamp,
@@ -33,9 +65,50 @@ pub trait SecurityLimiter: Send + Sync {
     async fn admit(&self, key: &str) -> Result<(), Error>;
 }
 
+/// Alternative proofs for one login. Never serialize or log these credentials.
+pub struct LoginChallenge {
+    pub token: String,
+    pub code: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LoginAudience {
+    New,
+    Returning,
+}
+
+pub enum LoginProof<'a> {
+    Token(&'a str),
+    Code {
+        email: domain::EmailAddress,
+        code: &'a str,
+    },
+}
+
+impl<'a> LoginProof<'a> {
+    /// Parse the mailbox and preserve the exact six digits, including leading zeroes.
+    ///
+    /// # Errors
+    /// Rejects invalid email addresses or codes other than six ASCII digits.
+    pub fn code(email: &str, code: &'a str) -> Result<Self, Error> {
+        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(Error::Invalid);
+        }
+        Ok(Self::Code {
+            email: domain::EmailAddress::parse(email)?,
+            code,
+        })
+    }
+}
+
 #[async_trait]
 pub trait LoginMailer: Send + Sync {
-    async fn send_login(&self, email: &str, token: &str) -> Result<(), Error>;
+    async fn send_login(
+        &self,
+        email: &str,
+        challenge: &LoginChallenge,
+        audience: LoginAudience,
+    ) -> Result<(), Error>;
     async fn send_email_change(&self, email: &str, proof: &str) -> Result<(), Error>;
 }
 /// Atomic identity operations. The adapter owns database-time validity, budgets,
@@ -50,10 +123,23 @@ pub trait IdentityRepository: Send + Sync {
     async fn admit_source(&self, source: &str) -> Result<(), Error>;
     /// Bound authenticated mutating requests per source independently of auth traffic.
     async fn admit_write_source(&self, source: &str) -> Result<(), Error>;
-    async fn issue_login(&self, email: &str, token: &str) -> Result<(), Error>;
-    async fn consume_login(&self, token: &str, session: &str) -> Result<Actor, Error>;
+    async fn issue_login(
+        &self,
+        email: &str,
+        secrets: &dyn Secrets,
+    ) -> Result<(LoginChallenge, LoginAudience), Error>;
+    async fn consume_login(
+        &self,
+        proof: LoginProof<'_>,
+        session: &str,
+        details: SignInDetails<'_>,
+    ) -> Result<Actor, Error>;
     async fn authenticate(&self, token: &str) -> Result<Actor, Error>;
     async fn current_account(&self, token: &str) -> Result<CurrentAccount, Error>;
+    async fn pending_email_change(
+        &self,
+        actor: &Actor,
+    ) -> Result<Option<PendingEmailChange>, Error>;
     /// Validate session freshness and a different target before debiting the caller's Redis budget.
     async fn email_change_requester(&self, session: &str, email: &str) -> Result<UserId, Error>;
     async fn issue_email_change(
@@ -66,6 +152,14 @@ pub trait IdentityRepository: Send + Sync {
         &self,
         session: &str,
         proof: &str,
+        correlation: uuid::Uuid,
+    ) -> Result<(), Error>;
+    async fn deletion_blockers(&self, actor: &Actor) -> Result<Vec<DeletionBlocker>, Error>;
+    async fn delete_blocking_organization(
+        &self,
+        session: &str,
+        organization: domain::OrganizationId,
+        reviewed_archived: bool,
         correlation: uuid::Uuid,
     ) -> Result<(), Error>;
     async fn delete_account(&self, session: &str, correlation_id: uuid::Uuid) -> Result<(), Error>;
@@ -121,7 +215,7 @@ impl Authentication {
     pub async fn admit_write_source(&self, source: &str) -> Result<(), Error> {
         self.identities.admit_write_source(source).await
     }
-    /// Issue a login link for a normalized email address.
+    /// Send the appropriate welcome or returning-user email without revealing which was sent.
     ///
     /// # Errors
     /// Rejects invalid email or exhausted budgets; propagates storage and delivery errors.
@@ -131,17 +225,26 @@ impl Authentication {
         if let Some(limiter) = &self.limiter {
             limiter.admit(email).await?;
         }
-        let token = self.secrets.token();
-        self.identities.issue_login(email, &token).await?;
-        self.mail.send_login(email, &token).await
+        let (challenge, audience) = self
+            .identities
+            .issue_login(email, self.secrets.as_ref())
+            .await?;
+        self.mail.send_login(email, &challenge, audience).await
     }
     /// Consume a login proof and create a session.
     ///
     /// # Errors
     /// Propagates expired, invalid or replayed proof and repository errors.
-    pub async fn confirm(&self, token: &str) -> Result<IssuedSession, Error> {
+    pub async fn confirm(
+        &self,
+        proof: LoginProof<'_>,
+        details: SignInDetails<'_>,
+    ) -> Result<IssuedSession, Error> {
         let session = self.secrets.token();
-        let actor = self.identities.consume_login(token, &session).await?;
+        let actor = self
+            .identities
+            .consume_login(proof, &session, details)
+            .await?;
         Ok(IssuedSession {
             token: session,
             user_id: actor.user_id,
@@ -162,10 +265,20 @@ impl Authentication {
     pub async fn current_account(&self, token: &str) -> Result<CurrentAccount, Error> {
         self.identities.current_account(token).await
     }
+    /// Get the account's unexpired email change, if any.
+    ///
+    /// # Errors
+    /// Propagates repository errors.
+    pub async fn pending_email_change(
+        &self,
+        actor: &Actor,
+    ) -> Result<Option<PendingEmailChange>, Error> {
+        self.identities.pending_email_change(actor).await
+    }
     /// Send a single-use confirmation code to the proposed sign-in address.
     ///
     /// # Errors
-    /// Rejects invalid addresses, inactive sessions and exhausted budgets; mail may fail.
+    /// Rejects invalid addresses, inactive sessions, an unexpired request or exhausted budgets; mail may fail.
     pub async fn request_email_change(&self, session: &str, email: &str) -> Result<(), Error> {
         let email = domain::EmailAddress::parse(email)?;
         if let Some(limiter) = &self.limiter {
@@ -194,6 +307,30 @@ impl Authentication {
     ) -> Result<(), Error> {
         self.identities
             .confirm_email_change(session, proof, correlation)
+            .await
+    }
+
+    /// List the caller's last-admin organizations, including archived organizations.
+    ///
+    /// # Errors
+    /// Rejects inactive sessions and propagates repository errors.
+    pub async fn deletion_blockers(&self, actor: &Actor) -> Result<Vec<DeletionBlocker>, Error> {
+        self.identities.deletion_blockers(actor).await
+    }
+
+    /// Delete a blocking organization only when the caller is its only member.
+    ///
+    /// # Errors
+    /// Rejects stale sessions, lost authority, additional members and archive state changes.
+    pub async fn delete_blocking_organization(
+        &self,
+        session: &str,
+        organization: domain::OrganizationId,
+        reviewed_archived: bool,
+        correlation: uuid::Uuid,
+    ) -> Result<(), Error> {
+        self.identities
+            .delete_blocking_organization(session, organization, reviewed_archived, correlation)
             .await
     }
 

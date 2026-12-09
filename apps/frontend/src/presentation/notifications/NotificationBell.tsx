@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Bell } from "lucide-react";
 import { type JSX, useState } from "react";
+import { useAccountSession } from "../../application/accountSession";
 import { useBackend } from "../../application/backend";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -20,18 +21,15 @@ import { NotificationItem } from "./NotificationItem";
 
 export function NotificationBell(): JSX.Element {
 	const client = useBackend();
+	const { account } = useAccountSession();
 	const [open, setOpen] = useState(false);
-	const count = useQuery({
-		...activeNotificationCount(client),
-		gcTime: 0,
-		refetchInterval: 30_000,
-	});
+	const count = useQuery(activeNotificationCount(client, account.email));
 	const notifications = useInfiniteQuery({
-		...notificationList(client, "active"),
+		...notificationList(client, account.email, "active"),
 		enabled: open,
 	});
 	const latest = notifications.data?.pages[0]?.slice(0, 5);
-	const activeCount = count.data ?? 0;
+	const activeCount = count.isSuccess ? count.data : undefined;
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -40,18 +38,28 @@ export function NotificationBell(): JSX.Element {
 					variant="ghost"
 					size="icon"
 					className="relative"
-					aria-label={`Notifications, ${activeCount} active`}
+					aria-label={
+						activeCount === undefined
+							? "Notifications"
+							: `Notifications, ${activeCount} active`
+					}
 				>
 					<Bell aria-hidden="true" />
-					<Badge
-						variant="secondary"
-						className="absolute -right-2 -top-2 min-w-5 rounded-full px-1 py-0 text-[10px] leading-4 tabular-nums"
-					>
-						{activeCount}
-					</Badge>
+					{activeCount !== undefined && (
+						<Badge
+							variant="secondary"
+							className="absolute -right-1 -top-1 min-w-5 rounded-full px-1 py-0 text-[10px] leading-4 tabular-nums"
+						>
+							{activeCount > 99 ? "99+" : activeCount}
+						</Badge>
+					)}
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent align="end" className="w-96 p-0">
+			<PopoverContent
+				align="end"
+				collisionPadding={8}
+				className="max-h-[var(--radix-popover-content-available-height)] w-96 overflow-y-auto p-0"
+			>
 				<div className="border-b px-4 py-3">
 					<h2 className="text-sm font-semibold">Notifications</h2>
 				</div>
@@ -79,7 +87,7 @@ export function NotificationBell(): JSX.Element {
 						!notifications.isError &&
 						(latest.length === 0 ? (
 							<p className="p-6 text-center text-sm text-muted-foreground">
-								No active notifications.
+								No recent organization activity.
 							</p>
 						) : (
 							<ol
@@ -88,7 +96,11 @@ export function NotificationBell(): JSX.Element {
 							>
 								{latest.map((notification) => (
 									<li key={notification.id}>
-										<NotificationItem notification={notification} compact />
+										<NotificationItem
+											notification={notification}
+											compact
+											onNavigate={() => setOpen(false)}
+										/>
 									</li>
 								))}
 							</ol>

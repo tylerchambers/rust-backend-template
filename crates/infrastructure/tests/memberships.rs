@@ -7,27 +7,33 @@
 use application::Actor;
 use application::Organizations;
 use application::Secrets;
-use application::authentication::IdentityRepository;
+use application::authentication::LoginProof;
+use application::authentication::{IdentityRepository, SignInDetails};
 use application::memberships::Memberships;
 use domain::Error;
 use infrastructure::postgres::Database;
 use infrastructure::system::{SystemIds, SystemSecrets};
 use std::sync::Arc;
 use uuid::Uuid;
+
+async fn sign_in(db: &Database, email: &str) -> (Actor, String) {
+    let session = SystemSecrets.token();
+    let link = db.issue_login(email, &SystemSecrets).await.unwrap().0.token;
+    let actor = db
+        .consume_login(LoginProof::Token(&link), &session, SignInDetails::UNKNOWN)
+        .await
+        .unwrap();
+    (actor, session)
+}
+
 #[tokio::test]
 async fn membership_changes_require_a_live_admin_and_only_real_changes_retire_sessions() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool.clone()).unwrap());
-    let secret = SystemSecrets;
-    let link = secret.token();
-    let session = secret.token();
-    db.issue_login(&format!("{}@example.test", Uuid::now_v7()), &link)
-        .await
-        .unwrap();
-    let actor = db.consume_login(&link, &session).await.unwrap();
+    let db = Arc::new(Database::new(pool.clone(), &[17; 32]).unwrap());
+    let (actor, session) = sign_in(&db, &format!("{}@example.test", Uuid::now_v7())).await;
     let organizations = Organizations::new(db.clone(), Arc::new(SystemIds));
     let org = organizations
         .create(&actor, "Memberships".into())
@@ -47,15 +53,7 @@ async fn membership_changes_require_a_live_admin_and_only_real_changes_retire_se
         .execute(&pool)
         .await
         .unwrap();
-    let target_login = secret.token();
-    let target_session = secret.token();
-    db.issue_login(&format!("{target}@example.test"), &target_login)
-        .await
-        .unwrap();
-    let member = db
-        .consume_login(&target_login, &target_session)
-        .await
-        .unwrap();
+    let (member, target_session) = sign_in(&db, &format!("{target}@example.test")).await;
     let other_org = organizations
         .create(&member, "Other tenant".into())
         .await
@@ -124,7 +122,8 @@ async fn assert_disabled_admin_and_pending_invitation_revocation(
     actor: &Actor,
     member: &Actor,
 ) {
-    let secret = SystemSecrets;
+    let organizations = Organizations::new(db.clone(), Arc::new(SystemIds));
+    assert!(organizations.get(actor, org).await.unwrap().can_leave);
     // A disabled admin does not satisfy the last-active-admin invariant,
     // while an active admin can still remove the disabled admin.
     sqlx::query("UPDATE users SET disabled=true WHERE id=$1")
@@ -132,6 +131,7 @@ async fn assert_disabled_admin_and_pending_invitation_revocation(
         .execute(pool)
         .await
         .unwrap();
+    assert!(!organizations.get(actor, org).await.unwrap().can_leave);
     assert_eq!(
         service.change_role(actor, org, actor.user_id, false).await,
         Err(Error::Conflict)
@@ -145,12 +145,7 @@ async fn assert_disabled_admin_and_pending_invitation_revocation(
     // Removing a member must revoke their pending invitations in the same
     // transaction so a pending admin invite cannot resurrect or escalate them.
     let rejoin_email = format!("{}@example.test", Uuid::now_v7());
-    let rejoin_link = secret.token();
-    db.issue_login(&rejoin_email, &rejoin_link).await.unwrap();
-    let rejoin_member = db
-        .consume_login(&rejoin_link, &secret.token())
-        .await
-        .unwrap();
+    let (rejoin_member, _) = sign_in(db, &rejoin_email).await;
     sqlx::query("INSERT INTO memberships(organization_id,user_id,is_admin) VALUES($1,$2,false)")
         .bind(org.into_uuid())
         .bind(rejoin_member.user_id.into_uuid())
@@ -166,22 +161,13 @@ async fn assert_disabled_admin_and_pending_invitation_revocation(
         .invite(actor, org, &rejoin_email, true)
         .await
         .unwrap();
-    let invite_token = secret.token();
-    assert!(
-        db.prepare_invitation_delivery(org.into_uuid(), pending.into_uuid(), &invite_token)
-            .await
-            .unwrap()
-            .is_some()
-    );
     service
         .remove(actor, org, rejoin_member.user_id)
         .await
         .unwrap();
     assert_eq!(
-        invitations
-            .accept(&rejoin_member, org, pending, &invite_token)
-            .await,
-        Err(Error::Forbidden)
+        invitations.accept(&rejoin_member, pending).await,
+        Err(Error::NotFound)
     );
     let still_member: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM memberships WHERE organization_id=$1 AND user_id=$2)",

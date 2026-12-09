@@ -29,6 +29,7 @@ fn runtime_role_and_listener_failures_are_distinct() {
         let output = Command::new(env!("CARGO_BIN_EXE_server"))
             .env_clear()
             .env("DATABASE_URL", database)
+            .env("LOGIN_CODE_KEY", "11".repeat(32))
             .env("PUBLIC_ORIGIN", "http://localhost:58039")
             .env("ENVIRONMENT", "development")
             .env("MAIL_MODE", "capture")
@@ -62,6 +63,7 @@ fn startup_failures_are_classified_without_echoing_configuration() {
         let mut command = Command::new(env!("CARGO_BIN_EXE_server"));
         command
             .env_clear()
+            .env("LOGIN_CODE_KEY", "11".repeat(32))
             .env("MAIL_MODE", "capture")
             .env("ENVIRONMENT", "development");
         if let Some(value) = database {
@@ -87,6 +89,7 @@ fn blank_redis_url_is_rejected_during_configuration() {
             "postgres://secret-marker:secret-marker@127.0.0.1:1/missing",
         )
         .env("PUBLIC_ORIGIN", "http://localhost:58039")
+        .env("LOGIN_CODE_KEY", "11".repeat(32))
         .env("ENVIRONMENT", "development")
         .env("MAIL_MODE", "capture")
         .env("REDIS_URL", "")

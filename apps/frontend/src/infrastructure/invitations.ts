@@ -1,19 +1,11 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { BackendClient } from "rust-backend-template-sdk";
 import { z } from "zod";
-import {
-	type InvitationDraft,
-	type InvitationLink,
-	invitationStatus,
-} from "../domain/team";
+import { type InvitationDraft, invitationStatus } from "../domain/team";
 import { workspaceName } from "../domain/workspace";
 import { type WriteHeaders, writeHeaders } from "./browser";
 import { nextIdCursor, workspacePageSize } from "./workspacePage";
-import {
-	type StatusCopy,
-	WorkspaceHttpError,
-	workspaceBody,
-} from "./workspaceResponse";
+import { workspaceBody } from "./workspaceResponse";
 
 const invitationId = z.object({ id: z.uuid() });
 const invitationsPage = z
@@ -66,6 +58,7 @@ const receivedPage = z
 			.extend({
 				organization_id: z.uuid(),
 				organization_name: workspaceName,
+				inviter_name: z.string().min(1),
 				is_admin: z.boolean(),
 				expires_at: z.iso.datetime({ offset: true }),
 			})
@@ -73,6 +66,7 @@ const receivedPage = z
 				id: row.id,
 				organizationId: row.organization_id,
 				organizationName: row.organization_name,
+				inviterName: row.inviter_name,
 				isAdmin: row.is_admin,
 				expiresAt: row.expires_at,
 			})),
@@ -84,11 +78,12 @@ export const receivedInvitationsKey = [
 	"received-invitations",
 ] as const;
 
-export function receivedInvitations(client: BackendClient) {
+export function receivedInvitations(client: BackendClient, mailbox: string) {
 	return infiniteQueryOptions({
-		queryKey: receivedInvitationsKey,
+		queryKey: [...receivedInvitationsKey, mailbox],
 		initialPageParam: "",
 		gcTime: 0,
+		refetchOnWindowFocus: true,
 		queryFn: async ({ pageParam, signal }) =>
 			receivedPage.parse(
 				workspaceBody(
@@ -101,6 +96,17 @@ export function receivedInvitations(client: BackendClient) {
 				),
 			),
 		getNextPageParam: (page) => nextIdCursor(page),
+		refetchInterval: ({ state }) => {
+			const now = Date.now();
+			let delay = 30_000;
+			for (const page of state.data?.pages ?? []) {
+				for (const offer of page) {
+					const remaining = Date.parse(offer.expiresAt) - now;
+					if (remaining > 0) delay = Math.min(delay, remaining);
+				}
+			}
+			return Math.max(1_000, delay);
+		},
 	});
 }
 
@@ -154,33 +160,15 @@ export async function revokeInvitation(
 	);
 }
 
-const acceptInvitationCopy: StatusCopy = {
-	401: "Sign in with the invited email address, then accept this invitation.",
-	403: "This invitation is no longer available or belongs to a different email address.",
-	429: "Too many requests. Wait a little before trying again.",
-	fallback: "The invitation could not be accepted. Please try again.",
-};
-
 export async function acceptInvitation(
 	client: BackendClient,
-	link: InvitationLink,
+	id: string,
 	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
-	const { response } = await client.POST(
-		"/v1/organizations/{organization}/invitations/{invitation}/accept",
-		{
-			params: {
-				path: {
-					organization: link.organizationId,
-					invitation: link.invitationId,
-				},
-				header,
-			},
-			body: { token: link.token },
-			parseAs: "text",
+	workspaceBody(
+		await client.POST("/v1/me/invitations/{invitation}/accept", {
+			params: { path: { invitation: id }, header },
 			redirect: "error",
-		},
+		}),
 	);
-	if (response.status !== 204)
-		throw new WorkspaceHttpError(response.status, acceptInvitationCopy);
 }

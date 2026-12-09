@@ -6,18 +6,30 @@
 
 use application::Secrets;
 use application::authentication::IdentityRepository;
+use application::authentication::LoginProof;
 #[tokio::test]
 async fn identity_lifecycle_is_audited_without_credentials() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = infrastructure::postgres::Database::new(pool.clone()).unwrap();
+    let db = infrastructure::postgres::Database::new(pool.clone(), &[17; 32]).unwrap();
     let email = format!("audit-{}@example.test", uuid::Uuid::now_v7());
-    let login = infrastructure::system::SystemSecrets.token();
     let session = infrastructure::system::SystemSecrets.token();
-    db.issue_login(&email, &login).await.unwrap();
-    let actor = db.consume_login(&login, &session).await.unwrap();
+    let login = db
+        .issue_login(&email, &infrastructure::system::SystemSecrets)
+        .await
+        .unwrap()
+        .0
+        .token;
+    let actor = db
+        .consume_login(
+            LoginProof::Token(&login),
+            &session,
+            application::authentication::SignInDetails::UNKNOWN,
+        )
+        .await
+        .unwrap();
     db.revoke(&session).await.unwrap();
     let events: Vec<String> = sqlx::query_scalar(
         "SELECT action FROM identity_audit WHERE user_id=$1 ORDER BY created_at",

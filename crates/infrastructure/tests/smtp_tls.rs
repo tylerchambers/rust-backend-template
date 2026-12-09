@@ -4,7 +4,7 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
-use application::authentication::LoginMailer;
+use application::authentication::{LoginAudience, LoginChallenge, LoginMailer};
 use infrastructure::smtp::SmtpMailer;
 #[tokio::test]
 async fn production_smtp_requires_verified_starttls_and_delivers_to_capture() {
@@ -20,12 +20,13 @@ async fn production_smtp_requires_verified_starttls_and_delivers_to_capture() {
         Some(&ca),
     )
     .unwrap();
-    mail.send_login(
-        "tls@example.test",
-        "tls-test-only-not-an-actual-login-token",
-    )
-    .await
-    .unwrap();
+    let challenge = LoginChallenge {
+        token: "tls-test-only-not-an-actual-login-token".into(),
+        code: "000042".into(),
+    };
+    mail.send_login("tls@example.test", &challenge, LoginAudience::Returning)
+        .await
+        .unwrap();
     let untrusted = SmtpMailer::production_endpoint(
         "localhost",
         port,
@@ -38,7 +39,7 @@ async fn production_smtp_requires_verified_starttls_and_delivers_to_capture() {
     .unwrap();
     assert!(
         untrusted
-            .send_login("tls@example.test", "not-a-token")
+            .send_login("tls@example.test", &challenge, LoginAudience::New)
             .await
             .is_err()
     );

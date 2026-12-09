@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { z } from "zod";
 import { createBackendClient } from "../src/index";
 
-async function mailboxToken(email: string, subject: string): Promise<string> {
+async function mailboxChallenge(email: string, subject: string) {
 	const mail = process.env.MAILPIT_URL ?? "http://127.0.0.1:58029";
 	const listing = z
 		.object({
@@ -23,9 +23,13 @@ async function mailboxToken(email: string, subject: string): Promise<string> {
 	const content = z
 		.object({ Text: z.string() })
 		.parse(await (await fetch(`${mail}/api/v1/message/${message.ID}`)).json());
-	const token = /#([a-f0-9]{64})\s*$/m.exec(content.Text)?.[1];
-	if (!token) throw new Error(`Missing token: ${subject}`);
-	return token;
+	const token = /\/sign-in#([a-f0-9]{64})\s*$/m.exec(content.Text)?.[1];
+	const code = /^Or enter this code on the sign-in page: ([0-9]{6})\r?$/m.exec(
+		content.Text,
+	)?.[1];
+	if (!token || !code)
+		throw new Error(`Missing sign-in link or code: ${subject}`);
+	return { token, code };
 }
 
 test("generated client reads its account, project, and tenant administration data", async () => {
@@ -63,21 +67,22 @@ test("generated client reads its account, project, and tenant administration dat
 		"x-csrf-token": cookies.get("__Host-csrf") ?? "",
 	};
 	const email = `${crypto.randomUUID()}@example.test`;
-	const signIn = async () => {
+	const signIn = async (method: "link" | "code", subject: string) => {
 		const requested = await client.POST("/v1/auth/request", {
 			params: { header: headers },
 			body: { email },
 		});
 		expect(requested.response.status).toBe(202);
+		const { token, code } = await mailboxChallenge(email, subject);
 		const login = await client.POST("/v1/auth/confirm", {
 			params: { header: headers },
-			body: { token: await mailboxToken(email, "Confirm sign in") },
+			body: method === "link" ? { token } : { email, code },
 		});
 		expect(login.response.status).toBe(200);
 		if (!login.data) throw new Error("Login returned no account");
 		return { user_id: login.data.user_id, email };
 	};
-	const account = await signIn();
+	const account = await signIn("link", "Welcome to Project desk");
 	const me = await client.GET("/v1/me");
 	expect(me.data).toEqual(account);
 	expect(me.response.headers.get("cache-control")).toBe("no-store");
@@ -97,6 +102,7 @@ test("generated client reads its account, project, and tenant administration dat
 		id: organization.data.id,
 		name: "SDK tenant",
 		is_admin: true,
+		can_leave: false,
 	});
 	const project = await client.POST(
 		"/v1/organizations/{organization}/projects",
@@ -163,7 +169,7 @@ test("generated client reads its account, project, and tenant administration dat
 		(await client.POST("/v1/auth/logout", { params: { header: headers } }))
 			.response.status,
 	).toBe(204);
-	expect(await signIn()).toEqual(account);
+	expect(await signIn("code", "Sign in to Project desk")).toEqual(account);
 	const sessions = await client.GET("/v1/auth/sessions");
 	expect(sessions.data).toHaveLength(1);
 	const session = sessions.data?.[0];

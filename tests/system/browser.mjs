@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
-import { emailedSignInUrl, mailText, origin } from "./mail.mjs";
+import { origin, signInEmail } from "./mail.mjs";
 import { checkTenantAccess } from "./tenant.mjs";
 
 // The SDK owns the pinned browser-test dependency; this is an application journey.
@@ -46,22 +46,23 @@ try {
 	const requested = page.waitForResponse((response) =>
 		response.url().endsWith("/v1/auth/request"),
 	);
-	await page.getByRole("button", { name: "Send sign-in link" }).click();
+	await page.getByRole("button", { name: "Send sign-in email" }).click();
 	assert.equal((await requested).status(), 202);
 	await page.getByRole("heading", { name: "Check your inbox" }).waitFor();
-	const login = await emailedSignInUrl(email);
-	await page.goto(login.href);
-	await page.waitForURL(`${origin}/sign-in`);
-	assert.equal((await page.request.get("/v1/auth/sessions")).status(), 401);
+	const {
+		url: login,
+		code: loginCode,
+		text: welcome,
+	} = await signInEmail(email, "Welcome to Project desk");
+	assert.match(welcome, /create your (?:Project desk )?account/i);
+	// A plain email preview fetch has no fragment or JavaScript and must not spend the link.
+	assert.equal((await page.request.get(login.href)).status(), 200);
+	assert.equal((await page.request.get("/v1/me")).status(), 401);
 	const scannerTab = await context.newPage();
-	// An older email still opens the confirmation view and rotates the shared CSRF cookie.
-	await scannerTab.goto(`/v1/auth/confirmation${login.hash}`);
-	await scannerTab.waitForURL(`${origin}/sign-in`);
-	const scannerConfirm = scannerTab.getByRole("button", {
-		name: "Confirm sign in",
-		exact: true,
-	});
-	await scannerConfirm.waitFor();
+	await scannerTab.goto("/sign-in");
+	await scannerTab
+		.getByText("Open the full sign-in link from your email.")
+		.waitFor();
 	await scannerTab.setViewportSize({ width: 320, height: 720 });
 	await assertFitsViewport(scannerTab);
 	await scannerTab.keyboard.press("Tab");
@@ -71,25 +72,21 @@ try {
 			.getByRole("main")
 			.evaluate((el) => el === document.activeElement),
 	);
-	assert.ok(await scannerConfirm.isEnabled());
-	await openReplacement(scannerTab, "0".repeat(64));
 	const rejected = scannerTab.waitForResponse(`${origin}/v1/auth/confirm`);
-	await scannerConfirm.click();
+	await openReplacement(scannerTab, "0".repeat(64));
 	assert.equal((await rejected).status(), 401);
 	await scannerTab
 		.getByRole("alert")
 		.getByText(/invalid or has expired/i)
 		.waitFor();
-	await scannerTab.getByRole("link", { name: "Back to Project desk" }).click();
+	await scannerTab.getByRole("link", { name: "Sign in another way" }).click();
 	await scannerTab.getByLabel("Email address").waitFor();
 	await scannerTab.close();
 	assert.equal((await page.request.get("/v1/auth/sessions")).status(), 401);
 	const confirmationResponse = page.waitForResponse((response) =>
 		response.url().endsWith("/v1/auth/confirm"),
 	);
-	await page
-		.getByRole("button", { name: "Confirm sign in", exact: true })
-		.click();
+	await page.goto(login.href);
 	const response = await confirmationResponse;
 	assert.equal(response.status(), 200);
 	await page.getByText(email, { exact: true }).waitFor();
@@ -125,6 +122,10 @@ try {
 		);
 	const table = page.getByRole("table", { name: "Active organizations" });
 	await table.getByText("No organizations yet.").waitFor();
+	assert.equal(
+		await page.getByRole("button", { name: "View archived" }).count(),
+		0,
+	);
 	await page.getByRole("link", { name: "New organization" }).click();
 	await page.waitForURL(`${origin}/organizations/new`);
 	await page.getByLabel("Organization name").fill("Browser tenant");
@@ -142,12 +143,18 @@ try {
 			.getByRole("navigation", { name: "Breadcrumb" })
 			.locator(`a[href$="/organizations/${org}"]`);
 	await page.waitForURL(`${origin}/`);
-	await table.getByRole("row", { name: /Browser tenant Admin/i }).waitFor();
+	await table
+		.getByRole("row", { name: "Browser tenant", exact: true })
+		.waitFor();
 	await table
 		.getByRole("link", { name: "Browser tenant", exact: true })
 		.click();
 	const projectsTable = page.getByRole("table", { name: "Projects" });
 	await projectsTable.getByText("No projects yet.").waitFor();
+	assert.equal(
+		await page.getByRole("main").getByText("Admin", { exact: true }).count(),
+		0,
+	);
 	await page.getByRole("link", { name: "New project" }).click();
 	await page.waitForURL(`${origin}/organizations/${org}/projects/new`);
 	await page.getByRole("link", { name: "Cancel" }).click();
@@ -269,6 +276,10 @@ try {
 		401,
 	);
 	assert.equal(
+		(await post("/v1/auth/confirm", { email, code: loginCode })).status,
+		401,
+	);
+	assert.equal(
 		(await post("/v1/auth/request", { email, redirect: "https://evil.test" }))
 			.status,
 		422,
@@ -287,53 +298,32 @@ try {
 	await adminOrganization.waitFor();
 	await workspaceTab.getByRole("link", { name: "New organization" }).click();
 	await workspaceTab.getByLabel("Organization name").fill("Admin's draft");
-	const invitationText = await mailText(invitee, "Organization invitation");
-	const invitationLink = /https?:\/\/[^\s]+\/accept-invitation#[^\s]+/.exec(
-		invitationText,
-	)?.[0];
-	assert.ok(invitationLink);
-	const inviteUrl = new URL(invitationLink);
-	assert.equal(inviteUrl.origin, origin);
-	assert.equal(inviteUrl.pathname, "/accept-invitation");
-	const invitationToken = inviteUrl.hash.split(":").at(-1);
-	assert.equal(
-		(
-			await post(`${invitePath}/${invitationId}/accept`, {
-				token: invitationToken,
-			})
-		).status,
-		403,
+	const invited = await signInEmail(
+		invitee,
+		"Welcome to Project desk — join Browser tenant",
+		"?next=invites",
 	);
-	let acceptRequests = 0;
-	page.on("request", (request) => {
-		if (request.method() === "POST" && request.url().endsWith("/accept"))
-			acceptRequests++;
-	});
-	await page.goto(`${inviteUrl.origin}${inviteUrl.pathname}#first:first:first`);
-	await page.waitForFunction(() => location.hash === "");
-	await page
-		.getByText("Open the full invitation link from your email.")
-		.waitFor();
-	await openReplacement(page, inviteUrl.hash);
-	await page
-		.getByRole("button", { name: "Accept invitation", exact: true })
-		.waitFor();
-	await otherTab.goto("/v1/auth/confirmation");
-	assert.equal(
-		(await post("/v1/auth/request", { email: invitee })).status,
-		202,
+	assert.ok(
+		invited.text.includes(email),
+		"The invitation identifies the inviter",
 	);
-	const inviteeLogin = await emailedSignInUrl(invitee);
-	await otherTab.goto(inviteeLogin.href);
-	await otherTab.waitForURL(`${origin}/sign-in`);
-	const beforeSwitch = await otherTab.request.get("/v1/me");
+	assert.match(invited.text, /create your (?:Project desk )?account/i);
+	const recipientPath = `/v1/me/invitations/${invitationId}`;
+	for (const action of ["accept", "decline"]) {
+		const denied = await post(`${recipientPath}/${action}`);
+		assert.equal(denied.status, 404);
+		assert.deepEqual(JSON.parse(denied.text), { code: "not_found" });
+	}
+	assert.deepEqual(
+		await (await page.request.get("/v1/me/invitations")).json(),
+		[],
+	);
+	const beforeSwitch = await page.request.get("/v1/me");
 	assert.equal(beforeSwitch.status(), 200);
 	assert.equal((await beforeSwitch.json()).email, email);
-	await otherTab
-		.getByRole("button", { name: "Confirm sign in", exact: true })
-		.click();
-	await otherTab.getByText(invitee, { exact: true }).waitFor();
-	assert.equal(new URL(otherTab.url()).pathname, "/");
+	await page.goto(invited.url.href);
+	await page.getByText(invitee, { exact: true }).waitFor();
+	await page.waitForURL(`${origin}/invites`);
 	// A still-open workspace must discard the previous account's data and forms.
 	await workspaceTab.getByText(invitee, { exact: true }).waitFor();
 	assert.equal(
@@ -342,28 +332,62 @@ try {
 	);
 	await workspaceTab.getByRole("link", { name: "Cancel" }).click();
 	await workspaceTab
-		.getByRole("table", { name: "Active organizations" })
+		.getByText("No organizations yet.", { exact: true })
 		.waitFor();
 	assert.equal(await adminOrganization.count(), 0);
 	await workspaceTab.close();
-	assert.equal(acceptRequests, 0);
-	const accepted = page.waitForResponse((response) =>
-		response.url().endsWith(`/invitations/${invitationId}/accept`),
+	const organizationPath = `/v1/organizations/${org}`;
+	assert.equal((await page.request.get(organizationPath)).status(), 403);
+	const notices = async () =>
+		(await page.request.get("/v1/me/notifications")).json();
+	assert.ok(
+		(await notices()).some(
+			(row) =>
+				row.kind === "invitation.received" && row.subject_id === invitationId,
+		),
 	);
-	await page
-		.getByRole("button", { name: "Accept invitation", exact: true })
-		.click();
-	assert.equal((await accepted).status(), 204);
-	await page.getByText("Invitation accepted.", { exact: true }).waitFor();
+	const offers = page.getByRole("region", { name: "Pending invitations" });
+	const invitationRow = offers
+		.getByRole("table", { name: "Invites" })
+		.getByRole("row", { name: /Browser tenant/ });
+	await invitationRow.getByRole("cell", { name: email, exact: true }).waitFor();
+	const accept = invitationRow.getByRole("button", {
+		name: "Accept invitation from Browser tenant",
+	});
+	assert.equal(await accept.textContent(), "Accept");
 	assert.equal(
-		await page
-			.getByRole("button", { name: "Accept invitation", exact: true })
-			.count(),
-		0,
+		await invitationRow
+			.getByRole("button", { name: "Decline invitation from Browser tenant" })
+			.textContent(),
+		"Decline",
 	);
-	assert.equal(acceptRequests, 1);
-	await page
-		.getByRole("link", { name: "Open organization", exact: true })
+	await accept.click();
+	const join = page.getByRole("dialog", { name: "Accept invitation" });
+	await join.getByRole("button", { name: "Cancel" }).click();
+	assert.equal((await page.request.get(organizationPath)).status(), 403);
+	await accept.click();
+	const accepted = page.waitForResponse(`${origin}${recipientPath}/accept`);
+	await join.getByRole("button", { name: "Accept invitation" }).click();
+	const joined = await accepted;
+	assert.equal(joined.status(), 204);
+	assert.equal(joined.request().postData(), null);
+	await offers.getByText("No pending invitations.").waitFor();
+	assert.ok(
+		!(await notices()).some(
+			(row) =>
+				row.kind === "invitation.received" && row.subject_id === invitationId,
+		),
+	);
+	const dismissed = await (
+		await page.request.get("/v1/me/notifications?filter=dismissed")
+	).json();
+	const history = dismissed.filter((row) => row.subject_id === invitationId);
+	assert.deepEqual(
+		history.map((row) => [row.kind, row.state, row.payload.outcome]),
+		[["invitation.received", "dismissed", "accepted"]],
+	);
+	await offers
+		.getByRole("link", { name: "Browser tenant", exact: true })
 		.click();
 	await page.waitForURL(`${origin}/organizations/${org}`);
 	const memberships = await (
@@ -391,7 +415,8 @@ try {
 	await page.getByRole("link", settingsLink).click();
 	const me = await (await page.request.get("/v1/me")).json();
 	const roster = page.getByRole("region", { name: "Organization members" });
-	await roster.getByText(me.user_id).waitFor();
+	await roster.getByText("You", { exact: true }).waitFor();
+	assert.equal(await roster.getByText(me.user_id).count(), 0);
 	assert.equal(await roster.getByText(email, { exact: true }).count(), 0);
 	assert.equal(await inviteMember.count(), 0);
 	assert.equal(
@@ -415,7 +440,6 @@ try {
 		org,
 		invitee,
 		invitationId,
-		invitationToken,
 		projectId,
 	});
 	const adminPage = await adminContext.newPage();
@@ -426,22 +450,14 @@ try {
 	await projectLinks.first().waitFor();
 	await assertFitsViewport(adminPage);
 	await adminPage.getByRole("link", settingsLink).click();
-	await adminPage.getByRole("tab", { name: "Audit events" }).click();
-	await adminPage.reload();
-	const eventList = adminPage.getByRole("list", { name: "Events" });
-	await eventList
-		.getByRole("listitem")
-		.first()
-		.getByText("membership.role_changed", { exact: true })
+	await adminPage
+		.getByRole("heading", { name: "Members", exact: true })
 		.waitFor();
-	await adminPage.getByRole("button", { name: "Load more events" }).click();
-	await eventList
-		.getByRole("listitem")
-		.last()
-		.getByText("organization.created", { exact: true })
-		.waitFor();
-	await assertFitsViewport(adminPage);
-	await adminPage.getByRole("tab", { name: "Members" }).click();
+	assert.equal(
+		await adminPage.getByText("Audit events", { exact: true }).count(),
+		0,
+	);
+	assert.equal(await adminPage.getByText(me.user_id).count(), 0);
 	await adminPage
 		.getByRole("table", { name: "Invitations" })
 		.getByRole("row")
@@ -475,15 +491,17 @@ try {
 		await sessions.getByRole("button", { name: "Load more sessions" }).count(),
 		0,
 	);
-	await sessions.getByRole("button", { name: /^Revoke session / }).waitFor();
 	await sessions
-		.getByRole("button", { name: "Rotate current session" })
-		.click();
-	await adminPage
-		.getByRole("dialog", { name: "Confirm rotation" })
-		.getByRole("button", { name: "Confirm rotation", exact: true })
-		.click();
-	await sessions.getByText("Current session rotated.").waitFor();
+		.getByRole("button", { name: "Revoke current session" })
+		.waitFor();
+	await sessions.getByText(/Chrome/).waitFor();
+	await sessions.getByText("Location unavailable").waitFor();
+	assert.equal(
+		await sessions
+			.getByRole("button", { name: "Rotate current session" })
+			.count(),
+		0,
+	);
 	await assertFitsViewport(adminPage);
 	await adminPage.goBack();
 	await organizationCrumb(adminPage).click();
@@ -491,12 +509,12 @@ try {
 	await profile.click();
 	await menu.getByRole("menuitem", { name: "Log out" }).click();
 	await adminPage.getByLabel("Email address").waitFor();
-	assert.equal(new URL(adminPage.url()).hash, "#/");
+	await adminPage.waitForURL(`${origin}/`);
 	assert.equal(await profile.count(), 0);
 	assert.equal(await adminPage.getByText("Renamed project").count(), 0);
 	assert.deepEqual(cspViolations, [], "Unexpected CSP violations");
 	console.log(
-		"PASS: admin and member project editing, session rotation, roster permissions, audit history and emailed invitation acceptance",
+		"PASS: link sign-in, cross-tab account switch, notification join, tenant access, project editing and session details",
 	);
 } finally {
 	await browser.close();

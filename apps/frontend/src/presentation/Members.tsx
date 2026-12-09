@@ -15,7 +15,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "../components/ui/table";
-import { hasMultipleAdmins, type Member } from "../domain/team";
+import type { Member } from "../domain/team";
 import { roleLabel } from "../domain/workspace";
 import { memberList } from "../infrastructure/members";
 import { isWorkspaceUnavailableToUser } from "../infrastructure/workspaceResponse";
@@ -25,7 +25,7 @@ import { PagedQuery } from "./shared/PagedQuery";
 import { SectionHeader } from "./shared/PageHeader";
 import { RoleBadge } from "./shared/StatusBadge";
 
-type Props = { organizationId: string; isAdmin: boolean };
+type Props = { organizationId: string; isAdmin: boolean; canLeave: boolean };
 
 function MemberActions({
 	organizationId,
@@ -39,7 +39,7 @@ function MemberActions({
 	const { account } = useAccountSession();
 	const changeMember = useChangeMember(organizationId, member.userId);
 	const [draft, setDraft] = useState<MemberChange | null>(null);
-	const label = member.email ?? member.userId;
+	const label = member.email ?? "this member";
 	const nextIsAdmin = !member.isAdmin;
 	const isSelf = member.userId === account.id;
 	const activeDraft =
@@ -63,14 +63,16 @@ function MemberActions({
 				>
 					{nextIsAdmin ? "Make admin" : "Make member"}
 				</Button>
-				<Button
-					variant="destructiveGhost"
-					size="sm"
-					aria-label={`Remove member ${label}`}
-					onClick={() => setDraft({ action: "remove_member" })}
-				>
-					Remove member
-				</Button>
+				{!isSelf && (
+					<Button
+						variant="destructiveGhost"
+						size="sm"
+						aria-label={`Remove member ${label}`}
+						onClick={() => setDraft({ action: "remove_member" })}
+					>
+						Remove member
+					</Button>
+				)}
 			</div>
 			{activeDraft && (
 				<ConfirmAction
@@ -83,7 +85,7 @@ function MemberActions({
 					description={
 						activeDraft.action === "change_role"
 							? `Change ${label} from ${roleLabel(member.isAdmin)} to ${roleLabel(activeDraft.isAdmin)}? This signs ${isSelf ? "you" : "them"} out of all sessions.`
-							: `Remove ${label} from this organization? ${isSelf ? "You" : "They"} will lose access to its projects.`
+							: `Remove ${label} from this organization? They will lose access to its projects.`
 					}
 					submit={() => changeMember(activeDraft)}
 					onSuccess={() => {
@@ -101,8 +103,13 @@ function MemberActions({
 	);
 }
 
-function OrganizationMembers({ organizationId, isAdmin }: Props): JSX.Element {
+function OrganizationMembers({
+	organizationId,
+	isAdmin,
+	canLeave,
+}: Props): JSX.Element {
 	const client = useBackend();
+	const { account } = useAccountSession();
 	const members = useInfiniteQuery(memberList(client, organizationId, isAdmin));
 	const [notice, setNotice] = useState("");
 
@@ -124,7 +131,6 @@ function OrganizationMembers({ organizationId, isAdmin }: Props): JSX.Element {
 				loadMoreLabel="Load more members"
 			>
 				{(rows) => {
-					const multipleAdmins = hasMultipleAdmins(rows);
 					return (
 						<Table aria-label="Members">
 							<TableHeader>
@@ -148,26 +154,15 @@ function OrganizationMembers({ organizationId, isAdmin }: Props): JSX.Element {
 									</TableRow>
 								)}
 								{rows.map((member) => {
-									const protectedAdmin = member.isAdmin && !multipleAdmins;
+									const protectedAdmin =
+										member.userId === account.id && !canLeave;
 									return (
 										<TableRow key={member.userId}>
-											<TableCell>
-												<div className="space-y-0.5">
-													<p
-														className={
-															member.email
-																? "font-medium text-foreground"
-																: "font-mono text-xs font-medium text-foreground"
-														}
-													>
-														{member.email ?? member.userId}
-													</p>
-													{member.email && (
-														<p className="font-mono text-xs text-muted-foreground">
-															{member.userId}
-														</p>
-													)}
-												</div>
+											<TableCell className="font-medium">
+												{member.email ??
+													(member.userId === account.id
+														? "You"
+														: "Organization member")}
 											</TableCell>
 											<TableCell>
 												<RoleBadge isAdmin={member.isAdmin} />
@@ -180,13 +175,6 @@ function OrganizationMembers({ organizationId, isAdmin }: Props): JSX.Element {
 															member={member}
 															onSuccess={setNotice}
 														/>
-													)}
-													{protectedAdmin && (
-														<p className="text-xs text-muted-foreground">
-															{members.hasNextPage
-																? "Load more members to check for another admin."
-																: "The organization must keep at least one admin."}
-														</p>
 													)}
 												</TableCell>
 											)}
@@ -202,12 +190,17 @@ function OrganizationMembers({ organizationId, isAdmin }: Props): JSX.Element {
 	);
 }
 
-export function Members({ organizationId, isAdmin }: Props): JSX.Element {
+export function Members({
+	organizationId,
+	isAdmin,
+	canLeave,
+}: Props): JSX.Element {
 	return (
 		<OrganizationMembers
 			key={`${organizationId}:${isAdmin}`}
 			organizationId={organizationId}
 			isAdmin={isAdmin}
+			canLeave={canLeave}
 		/>
 	);
 }

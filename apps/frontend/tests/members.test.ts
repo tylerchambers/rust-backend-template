@@ -3,8 +3,6 @@ import { QueryClient } from "@tanstack/react-query";
 import { createBackendClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { applyMemberChange } from "../src/application/teamManagement";
-import { canLeaveOrganization, hasMultipleAdmins } from "../src/domain/team";
-import { auditEventsKey } from "../src/infrastructure/audit";
 import { invitationListKey } from "../src/infrastructure/invitations";
 import {
 	changeMemberRole,
@@ -12,11 +10,6 @@ import {
 	memberListKey,
 	removeMember,
 } from "../src/infrastructure/members";
-import { organizationListKey } from "../src/infrastructure/organizations";
-import {
-	projectDetailKey,
-	projectListKey,
-} from "../src/infrastructure/projects";
 import { isWorkspaceUnavailableToUser } from "../src/infrastructure/workspaceResponse";
 
 const organizationId = "b340a05b-bcaf-4bcb-bfe2-e2300ccf32af";
@@ -32,28 +25,6 @@ function serve(response: (url: URL) => Response) {
 	client.use({ onRequest: ({ request }) => response(new URL(request.url)) });
 	return client;
 }
-
-test("admin edits require two distinct admins in the loaded roster", () => {
-	const admin = { userId, isAdmin: true };
-	const firstPage = [admin, { userId: "other", isAdmin: false }];
-	expect(hasMultipleAdmins(firstPage)).toBe(false);
-	expect(hasMultipleAdmins([...firstPage, admin])).toBe(false);
-	expect(
-		hasMultipleAdmins([...firstPage, { userId: "next", isAdmin: true }]),
-	).toBe(true);
-});
-
-test("leaving requires another admin only when the caller is an admin", () => {
-	const soleAdmin = [{ userId, isAdmin: true }];
-	expect(canLeaveOrganization(true, soleAdmin)).toBe(false);
-	expect(
-		canLeaveOrganization(true, [
-			...soleAdmin,
-			{ userId: "other", isAdmin: true },
-		]),
-	).toBe(true);
-	expect(canLeaveOrganization(false, [{ userId, isAdmin: false }])).toBe(true);
-});
 
 test("changing to a nonmanager role never reuses directory emails or requests the directory", async () => {
 	const paths: string[] = [];
@@ -190,25 +161,17 @@ test("self-demotion rechecks identity without firing doomed workspace refetches"
 	).toBe(false);
 });
 
-test("member removal invalidates pending invitations, and self-removal purges cached organization data", async () => {
+test("removing another member refreshes pending invitations", async () => {
 	const origin = "https://members.test";
 	const header = { Origin: origin, "x-csrf-token": "a".repeat(64) };
-	const projectId = "a1edf503-a64e-4f79-abdd-3769ca5ea4b2";
 	const otherUserId = "019d2fa2-99f8-7d09-87ba-12df307e99ee";
 	const client = createBackendClient(origin, () => header["x-csrf-token"]);
 	client.use({ onRequest: () => new Response(null, { status: 204 }) });
 	const cache = new QueryClient();
-	const keys = [
-		[...memberListKey(organizationId), "directory"],
-		invitationListKey(organizationId),
-		auditEventsKey(organizationId),
-		projectListKey(organizationId),
-		projectDetailKey(organizationId, projectId),
-		organizationListKey,
-	] as const;
-	for (const key of keys) {
-		cache.setQueryData(key, { pages: [], pageParams: [""] });
-	}
+	cache.setQueryData(invitationListKey(organizationId), {
+		pages: [],
+		pageParams: [""],
+	});
 	await applyMemberChange(
 		{
 			client,
@@ -225,27 +188,4 @@ test("member removal invalidates pending invitations, and self-removal purges ca
 	expect(
 		cache.getQueryState(invitationListKey(organizationId))?.isInvalidated,
 	).toBe(true);
-
-	await applyMemberChange(
-		{
-			client,
-			cache,
-			accountId: userId,
-			organizationId,
-			userId,
-			header,
-			recheck: async () => null,
-			sessionNotifier: { notify: () => {}, subscribe: () => () => {} },
-		},
-		{ action: "remove_member" },
-	);
-	expect(
-		cache.getQueryData([...memberListKey(organizationId), "directory"]),
-	).toBeUndefined();
-	expect(cache.getQueryData(invitationListKey(organizationId))).toBeUndefined();
-	expect(cache.getQueryData(projectListKey(organizationId))).toBeUndefined();
-	expect(
-		cache.getQueryData(projectDetailKey(organizationId, projectId)),
-	).toBeUndefined();
-	expect(cache.getQueryState(organizationListKey)?.isInvalidated).toBe(true);
 });

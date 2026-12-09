@@ -1,14 +1,22 @@
-import { useMutation } from "@tanstack/react-query";
-import { AuthenticationError } from "../infrastructure/authentication";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	AuthenticationError,
+	type DeletionBlocker,
+} from "../infrastructure/authentication";
+import { organizationDetailKey } from "../infrastructure/organizations";
 import { sessionChangeKey } from "../infrastructure/sessions";
 import { useAccountSession } from "./accountSession";
-import { useAuthentication, useSessionNotifier } from "./backend";
+import { useAuthentication, useBackend, useSessionNotifier } from "./backend";
+import {
+	applyOrganizationChange,
+	refreshAfterMembershipLoss,
+} from "./organizationLifecycle";
 
-export function useAccountSettings() {
-	const authentication = useAuthentication();
+const emailChangeKey = ["workspace", "email-change"] as const;
+
+function useAccountGuard() {
 	const notifier = useSessionNotifier();
 	const { account, recheck } = useAccountSession();
-
 	async function checkAccount(): Promise<void> {
 		const current = await recheck();
 		if (!current || current.id !== account.id) {
@@ -22,11 +30,32 @@ export function useAccountSettings() {
 		notifier.notify();
 		await recheck();
 	}
+	return { account, checkAccount, recheckAfterSignOut };
+}
+
+export function useAccountSettings() {
+	const authentication = useAuthentication();
+	const { account, checkAccount, recheckAfterSignOut } = useAccountGuard();
+	const client = useQueryClient();
+	const changeState = useQuery({
+		queryKey: emailChangeKey,
+		queryFn: ({ signal }) => authentication.pendingEmailChange(signal),
+		gcTime: 0,
+		refetchInterval: ({ state }) =>
+			state.data && !state.error
+				? Math.max(1000, Date.parse(state.data.expiresAt) - Date.now())
+				: false,
+	});
+	const refreshChange = () =>
+		client.invalidateQueries({ queryKey: emailChangeKey, exact: true });
+
 	const request = useMutation({
 		mutationFn: async (email: string) => {
 			await checkAccount();
 			await authentication.requestEmailChange(email);
 		},
+		// A conflicting tab or a lost response may have already created a proof.
+		onSettled: refreshChange,
 		gcTime: 0,
 	});
 	const confirm = useMutation({
@@ -35,13 +64,54 @@ export function useAccountSettings() {
 		onSettled: recheckAfterSignOut,
 		gcTime: 0,
 	});
+	return { account, changeState, request, confirm };
+}
+
+export function useAccountDeletion() {
+	const authentication = useAuthentication();
+	const backend = useBackend();
+	const cache = useQueryClient();
+	const { account, checkAccount, recheckAfterSignOut } = useAccountGuard();
+	const blockers = useQuery({
+		queryKey: ["workspace", "account-deletion-blockers"],
+		queryFn: ({ signal }) => authentication.deletionBlockers(signal),
+		gcTime: 0,
+		refetchOnMount: "always",
+	});
+	async function deleteOrganization(blocker: DeletionBlocker): Promise<void> {
+		await checkAccount();
+		try {
+			await authentication.deleteBlockingOrganization(blocker);
+			cache.removeQueries({ queryKey: organizationDetailKey(blocker.id) });
+			await refreshAfterMembershipLoss(cache, blocker.id);
+		} finally {
+			await blockers.refetch();
+		}
+	}
+	async function restoreOrganization(id: string): Promise<void> {
+		await checkAccount();
+		try {
+			await applyOrganizationChange(backend, cache, id, { kind: "restore" });
+		} finally {
+			await blockers.refetch();
+		}
+	}
 	async function deleteAccount(): Promise<void> {
 		await checkAccount();
 		try {
 			await authentication.deleteAccount();
+		} catch (error) {
+			await blockers.refetch();
+			throw error;
 		} finally {
 			await recheckAfterSignOut();
 		}
 	}
-	return { account, request, confirm, deleteAccount };
+	return {
+		account,
+		blockers,
+		deleteOrganization,
+		restoreOrganization,
+		deleteAccount,
+	};
 }

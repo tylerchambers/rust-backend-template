@@ -1,6 +1,6 @@
 use crate::{
     Actor,
-    authentication::SecurityLimiter,
+    authentication::{LoginAudience, LoginChallenge, SecurityLimiter},
     authority::{PrecheckedAuthority, UsersLockedAdminAuthority, authorize_admin_mutation},
     transaction::TenantTransaction,
 };
@@ -9,15 +9,18 @@ use domain::{EmailAddress, Error, InvitationId, OrganizationId};
 use std::sync::Arc;
 use uuid::Uuid;
 
+/// Transient SMTP payload; never persisted, logged, or returned to the inviter.
+pub struct InvitationDelivery {
+    pub email: String,
+    pub organization_name: String,
+    pub inviter_name: String,
+    pub audience: LoginAudience,
+    pub challenge: LoginChallenge,
+}
+
 #[async_trait]
 pub trait InvitationMailer: Send + Sync {
-    async fn send_invitation(
-        &self,
-        email: &str,
-        organization: OrganizationId,
-        invitation: InvitationId,
-        token: &str,
-    ) -> Result<(), Error>;
+    async fn send_invitation(&self, delivery: &InvitationDelivery) -> Result<(), Error>;
 }
 
 /// Issuance authority bound to the locked, normalized recipient. Publication
@@ -33,31 +36,15 @@ pub trait AuthorizedInvitationIssue: Send {
         correlation_id: Uuid,
     ) -> Result<Box<dyn TenantTransaction>, Error>;
 }
-
-/// Locked invitation acceptance handle after non-locking pre-check,
-/// organization serialization, and actor identity locking.
-#[async_trait]
-pub trait UsersLockedInvitationAcceptance: Send {
-    /// Validate the live actor and matching mailbox, then conditionally consume
-    /// an active invitation and insert membership only when absent. Acceptance
-    /// must preserve an existing member's role and share this transaction's audit.
-    async fn accept_invitation(
-        self: Box<Self>,
-        actor: &Actor,
-        id: InvitationId,
-        token: &str,
-    ) -> Result<(Box<dyn TenantTransaction>, AcceptedInvitation), Error>;
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AcceptedInvitation {
+    pub organization: OrganizationId,
     pub invited_by: domain::UserId,
     pub invitee_email: String,
     pub is_admin: bool,
 }
 
-/// Unchecked invitation transaction entry state. Callers must pass either an
-/// admin pre-check or a pending-invitation pre-check before acquiring locks.
+/// Unchecked invitation administration transaction.
 ///
 /// ```compile_fail,E0599
 /// use application::invitations::InvitationTransaction;
@@ -87,13 +74,6 @@ pub trait InvitationTransaction: Send {
         >,
         Error,
     >;
-    /// Non-locking invitation pre-check before acquiring organization or identity locks.
-    async fn precheck_invitation(
-        self: Box<Self>,
-        actor: &Actor,
-        id: InvitationId,
-        token: &str,
-    ) -> Result<Box<dyn PrecheckedAuthority<dyn UsersLockedInvitationAcceptance>>, Error>;
 }
 
 /// Revocation authority after locks and post-wait admin verification. This
@@ -113,7 +93,7 @@ pub trait InvitationTransaction: Send {
 ///     actor: &application::Actor,
 ///     id: domain::InvitationId,
 /// ) {
-///     tx.accept_invitation(actor, id, "tok").await.unwrap();
+///     tx.accept_invitation(actor, id).await.unwrap();
 /// }
 /// ```
 #[async_trait]
@@ -127,6 +107,7 @@ pub struct ReceivedInvitation {
     pub id: InvitationId,
     pub organization_id: OrganizationId,
     pub organization_name: String,
+    pub inviter_name: String,
     pub is_admin: bool,
     pub expires_at: jiff::Timestamp,
 }
@@ -143,6 +124,11 @@ pub trait InvitationUnitOfWork: Send + Sync {
         actor: &Actor,
         after: Option<InvitationId>,
     ) -> Result<Vec<ReceivedInvitation>, Error>;
+    async fn accept_invitation(
+        &self,
+        actor: &Actor,
+        id: InvitationId,
+    ) -> Result<(Box<dyn TenantTransaction>, AcceptedInvitation), Error>;
     /// Discover a matching offer without locks, serialize tenant writers, then
     /// revalidate the locked account, session and offer before the transition.
     /// Return its tenant transaction for atomic audit and commit.
@@ -218,28 +204,11 @@ impl Invitations {
     ///
     /// # Errors
     /// Rejects invalid, expired or mismatched invitations; propagates session and transaction errors.
-    pub async fn accept(
-        &self,
-        actor: &Actor,
-        org: OrganizationId,
-        id: InvitationId,
-        token: &str,
-    ) -> Result<(), Error> {
-        let (mut tx, accepted) = self
-            .uow
-            .begin_invitations(org)
-            .await?
-            .precheck_invitation(actor, id, token)
-            .await?
-            .lock_organization()
-            .await?
-            .lock_users(&[actor.user_id])
-            .await?
-            .accept_invitation(actor, id, token)
-            .await?;
+    pub async fn accept(&self, actor: &Actor, id: InvitationId) -> Result<(), Error> {
+        let (mut tx, accepted) = self.uow.accept_invitation(actor, id).await?;
         let notification = domain::Notification::new(
             self.ids.notification(),
-            org,
+            accepted.organization,
             domain::NotificationAudience::User(accepted.invited_by),
             actor.user_id,
             id.into_uuid(),
@@ -266,7 +235,7 @@ impl Invitations {
         self.uow.received_invitations(actor, after).await
     }
 
-    /// Decline without consuming a delivery token or changing any membership.
+    /// Decline without changing any membership.
     ///
     /// # Errors
     /// Rejects invalid sessions; a missing, inactive or mismatched offer is not found.

@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 infrastructure.workspace = true
 domain.workspace = true
+hex.workspace = true
 url = "2"
 tokio.workspace = true
 sqlx.workspace = true

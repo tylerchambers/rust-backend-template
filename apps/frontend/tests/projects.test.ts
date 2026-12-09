@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { createBackendClient } from "rust-backend-template-sdk";
 import {
-	deleteProject,
 	projectList,
 	setProjectArchived,
 } from "../src/infrastructure/projects";
@@ -11,7 +10,7 @@ const org = "019d2fa2-99f8-7d09-87ba-12df307e99ed";
 const id = "b340a05b-bcaf-4bcb-bfe2-e2300ccf32af";
 const origin = "https://projects.test";
 
-test("each indexed prefix has its own cursor and does not replace the live list", async () => {
+test("each archive filter and search term starts its own cursor", async () => {
 	const page = Array.from({ length: 50 }, (_, index) => ({
 		id: `b340a05b-bcaf-4bcb-bfe2-${String(index).padStart(12, "0")}`,
 		organization_id: org,
@@ -20,14 +19,15 @@ test("each indexed prefix has its own cursor and does not replace the live list"
 		version: 4,
 	}));
 	const client = createBackendClient(origin, () => "");
-	const requests: [string | null, string | null][] = [];
+	const requests: [string | null, string | null, string | null][] = [];
 	client.use({
 		onRequest: ({ request }) => {
 			const params = new URL(request.url).searchParams;
 			const q = params.get("q");
 			const after = params.get("after");
-			requests.push([q, after]);
-			return Response.json(q === "Build%_" && !after ? page : []);
+			const archived = params.get("archived");
+			requests.push([q, after, archived]);
+			return Response.json(q === "Build%_" && !after && !archived ? page : []);
 		},
 	});
 	const cache = new QueryClient({
@@ -39,16 +39,20 @@ test("each indexed prefix has its own cursor and does not replace the live list"
 		pages: 2,
 	});
 	await cache.fetchInfiniteQuery(projectList(client, org, "New"));
+	await cache.fetchInfiniteQuery(projectList(client, org, "Build%_", true));
+	await cache.fetchInfiniteQuery(projectList(client, org, "", true));
 	expect(requests).toEqual([
-		[null, null],
-		["Build%_", null],
-		["Build%_", "b340a05b-bcaf-4bcb-bfe2-000000000049"],
-		["New", null],
+		[null, null, null],
+		["Build%_", null, null],
+		["Build%_", "b340a05b-bcaf-4bcb-bfe2-000000000049", null],
+		["New", null, null],
+		["Build%_", null, "true"],
+		[null, null, "true"],
 	]);
 	expect(found.pages.map((rows) => rows.length)).toEqual([50, 0]);
 });
 
-test("status and deletion send the reviewed version and protected write headers", async () => {
+test("restoring sends the reviewed version and protected write headers", async () => {
 	const header = { Origin: origin, "x-csrf-token": "current" };
 	const client = createBackendClient(origin, () => header["x-csrf-token"]);
 	const writes: { method: string; path: string; body: unknown }[] = [];
@@ -70,20 +74,17 @@ test("status and deletion send the reviewed version and protected write headers"
 				path: url.pathname + url.search,
 				body: request.body === null ? null : await request.json(),
 			});
-			return request.method === "PATCH"
-				? Response.json({
-						organization_id: org,
-						id,
-						name: "Review",
-						archived: false,
-						version: 8,
-					})
-				: new Response(null, { status: 204 });
+			return Response.json({
+				organization_id: org,
+				id,
+				name: "Review",
+				archived: false,
+				version: 8,
+			});
 		},
 	});
 	const active = await setProjectArchived(client, reviewed, false, header);
 	expect(active).toEqual({ ...reviewed, archived: false, version: 8 });
-	await deleteProject(client, active, header);
 	const path = `/v1/organizations/${org}/projects/${id}`;
 	expect(writes).toEqual([
 		{
@@ -91,6 +92,5 @@ test("status and deletion send the reviewed version and protected write headers"
 			path: `${path}/status`,
 			body: { archived: false, version: 7 },
 		},
-		{ method: "DELETE", path: `${path}?version=8`, body: null },
 	]);
 });

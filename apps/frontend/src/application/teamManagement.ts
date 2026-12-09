@@ -1,10 +1,14 @@
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	type QueryKey,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type { BackendClient } from "rust-backend-template-sdk";
 import type { InvitationDraft } from "../domain/team";
-import { auditEventsKey } from "../infrastructure/audit";
 import type { Account } from "../infrastructure/authentication";
 import type { SessionNotifier, WriteHeaders } from "../infrastructure/browser";
 import {
+	acceptInvitation,
 	createInvitation,
 	declineInvitation,
 	invitationListKey,
@@ -16,13 +20,13 @@ import {
 	memberListKey,
 	removeMember,
 } from "../infrastructure/members";
+import { notificationPrefix } from "../infrastructure/notifications";
 import {
 	organizationDetailKey,
 	organizationListKey,
 } from "../infrastructure/organizations";
 import { useAccountSession } from "./accountSession";
 import { useBackend, useSessionNotifier } from "./backend";
-import { refreshAfterMembershipLoss } from "./organizationLifecycle";
 
 export type MemberChange =
 	| { action: "change_role"; isAdmin: boolean }
@@ -70,7 +74,6 @@ export async function applyMemberChange(
 		}
 		await Promise.all([
 			cache.invalidateQueries({ queryKey: memberListKey(organizationId) }),
-			cache.invalidateQueries({ queryKey: auditEventsKey(organizationId) }),
 			cache.invalidateQueries({ queryKey: organizationListKey }),
 			cache.invalidateQueries({
 				queryKey: organizationDetailKey(organizationId),
@@ -79,19 +82,9 @@ export async function applyMemberChange(
 		return;
 	}
 	await removeMember(client, organizationId, userId, header);
-	if (targetsSelf) {
-		await Promise.all([
-			refreshAfterMembershipLoss(cache, organizationId),
-			cache.invalidateQueries({
-				queryKey: organizationDetailKey(organizationId),
-			}),
-		]);
-		return;
-	}
 	await Promise.all([
 		cache.invalidateQueries({ queryKey: memberListKey(organizationId) }),
 		cache.invalidateQueries({ queryKey: invitationListKey(organizationId) }),
-		cache.invalidateQueries({ queryKey: auditEventsKey(organizationId) }),
 		cache.invalidateQueries({ queryKey: organizationListKey }),
 		cache.invalidateQueries({
 			queryKey: organizationDetailKey(organizationId),
@@ -128,9 +121,7 @@ export function useInvitationManagement(organizationId: string) {
 		await Promise.all([
 			cache.invalidateQueries({ queryKey }),
 			cache.invalidateQueries({ queryKey: receivedInvitationsKey }),
-			cache.invalidateQueries({
-				queryKey: auditEventsKey(organizationId),
-			}),
+			cache.invalidateQueries({ queryKey: notificationPrefix }),
 		]);
 	}
 	return {
@@ -141,15 +132,35 @@ export function useInvitationManagement(organizationId: string) {
 	};
 }
 
-export function useDeclineInvitation() {
-	const client = useBackend();
-	const cache = useQueryClient();
-	return async (id: string, organizationId: string): Promise<void> => {
-		await declineInvitation(client, id);
-		await Promise.all([
-			cache.invalidateQueries({ queryKey: receivedInvitationsKey }),
-			cache.invalidateQueries({ queryKey: invitationListKey(organizationId) }),
-			cache.invalidateQueries({ queryKey: auditEventsKey(organizationId) }),
-		]);
-	};
+export async function respondToInvitation(
+	client: BackendClient,
+	cache: QueryClient,
+	action: "join" | "decline",
+	offer: { id: string; organizationId: string },
+	header?: WriteHeaders,
+): Promise<void> {
+	try {
+		await (action === "join" ? acceptInvitation : declineInvitation)(
+			client,
+			offer.id,
+			header,
+		);
+	} finally {
+		// A lost response can still mean the grant was consumed.
+		const keys: QueryKey[] = [
+			receivedInvitationsKey,
+			notificationPrefix,
+			invitationListKey(offer.organizationId),
+		];
+		if (action === "join") {
+			keys.push(
+				organizationListKey,
+				organizationDetailKey(offer.organizationId),
+				memberListKey(offer.organizationId),
+			);
+		}
+		await Promise.all(
+			keys.map((queryKey) => cache.invalidateQueries({ queryKey })),
+		);
+	}
 }

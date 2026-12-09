@@ -8,7 +8,6 @@ import { createWorkspaceRouter } from "./bootstrap/router";
 import { identityQueryKey } from "./infrastructure/authentication";
 import { BrowserSessionNotifier } from "./infrastructure/browser";
 import { createWorkspaceServices } from "./infrastructure/workspaceClient";
-import { AcceptInvitation } from "./presentation/AcceptInvitation";
 import { ConfirmSignIn } from "./presentation/ConfirmSignIn";
 import { ProjectDesk } from "./presentation/ProjectDesk";
 
@@ -34,16 +33,12 @@ const services = createWorkspaceServices({
 	},
 });
 
-// On /sign-in and /accept-invitation the fragment is a credential, never a workspace route.
+// The sign-in fragment is a credential, not a workspace route.
 const pathname = window.location.pathname;
 const page =
 	pathname === "/sign-in" ? (
 		<ProjectDesk homeHref="/">
 			<ConfirmSignIn />
-		</ProjectDesk>
-	) : pathname === "/accept-invitation" ? (
-		<ProjectDesk homeHref="/">
-			<AcceptInvitation />
 		</ProjectDesk>
 	) : (
 		<RouterProvider router={createWorkspaceRouter()} />

@@ -66,7 +66,7 @@ fn test_state() -> State {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .connect_lazy("postgres://unused:unused@127.0.0.1:1/unused")
         .unwrap();
-    let db = Arc::new(infrastructure::postgres::Database::new(pool).unwrap());
+    let db = Arc::new(infrastructure::postgres::Database::new(pool, &[17; 32]).unwrap());
     let secrets = Arc::new(infrastructure::system::SystemSecrets);
     let ids = Arc::new(infrastructure::system::SystemIds);
     let mail = Arc::new(

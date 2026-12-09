@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type JSX, useId, useState } from "react";
+import { type JSX, useId, useRef, useState } from "react";
 import { useBackend } from "../application/backend";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -14,6 +14,7 @@ import {
 } from "../components/ui/table";
 import { workspaceName } from "../domain/workspace";
 import { projectList } from "../infrastructure/projects";
+import { ProjectLifecycle } from "./projects/ProjectLifecycle";
 import { FormField } from "./shared/FormField";
 import { PagedQuery } from "./shared/PagedQuery";
 import { ProjectStatusBadge } from "./shared/StatusBadge";
@@ -25,12 +26,21 @@ export function Projects({
 }): JSX.Element {
 	const client = useBackend();
 	const searchId = useId();
+	const filter = useRef<HTMLButtonElement>(null);
+	const [archived, setArchived] = useState(false);
 	const [draft, setDraft] = useState("");
-	const [prefix, setPrefix] = useState("");
-	const valid = !draft || workspaceName.safeParse(draft).success;
+	const [query, setQuery] = useState("");
+	const term = draft.trim();
+	const valid = !term || workspaceName.safeParse(term).success;
 	const projects = useInfiniteQuery(
-		projectList(client, organizationId, prefix),
+		projectList(client, organizationId, query, archived),
 	);
+	const archivedList = useInfiniteQuery({
+		...projectList(client, organizationId, "", true),
+		enabled: !archived,
+	});
+	const hasArchives =
+		archivedList.isSuccess && Boolean(archivedList.data.pages[0]?.length);
 
 	return (
 		<section
@@ -39,18 +49,18 @@ export function Projects({
 			className="space-y-4"
 		>
 			<form
-				aria-label="Search projects"
+				aria-label="Project search"
 				className="flex flex-wrap items-end gap-2"
 				onSubmit={(event) => {
 					event.preventDefault();
 					if (!valid) return;
-					if (draft === prefix) void projects.refetch();
-					else setPrefix(draft);
+					if (term === query) void projects.refetch();
+					else setQuery(term);
 				}}
 			>
 				<FormField
 					id={searchId}
-					label="Project name starts with"
+					label="Search projects"
 					error={
 						valid
 							? undefined
@@ -69,23 +79,36 @@ export function Projects({
 				<Button type="submit" variant="outline" disabled={!valid}>
 					Search
 				</Button>
-				{prefix && (
+				{query && (
 					<Button
 						type="button"
 						variant="ghost"
 						onClick={() => {
 							setDraft("");
-							setPrefix("");
+							setQuery("");
 						}}
 					>
 						Clear search
 					</Button>
 				)}
+				{(archived || hasArchives) && (
+					<Button
+						ref={filter}
+						type="button"
+						variant="ghost"
+						onClick={() => {
+							setArchived(!archived);
+							setDraft("");
+							setQuery("");
+						}}
+					>
+						{archived ? "View active" : "View archived"}
+					</Button>
+				)}
 			</form>
-			{prefix && (
+			{query && (
 				<p className="text-sm text-muted-foreground" role="status">
-					Results for “{prefix}”. Recent changes may not be indexed yet. Search
-					again to refresh.
+					Results for “{query}”. Recent changes may take a moment to appear.
 				</p>
 			)}
 			<PagedQuery
@@ -96,7 +119,7 @@ export function Projects({
 				loadMoreLabel="Load more projects"
 			>
 				{(rows) => (
-					<Table aria-label="Projects">
+					<Table aria-label={archived ? "Archived projects" : "Projects"}>
 						<TableHeader>
 							<TableRow>
 								<TableHead scope="col">Project</TableHead>
@@ -106,18 +129,21 @@ export function Projects({
 								<TableHead scope="col" className="w-24">
 									Version
 								</TableHead>
+								{archived && <TableHead scope="col">Actions</TableHead>}
 							</TableRow>
 						</TableHeader>
 						<TableBody>
 							{rows.length === 0 && (
 								<TableRow>
 									<TableCell
-										colSpan={3}
+										colSpan={archived ? 4 : 3}
 										className="py-8 text-center text-muted-foreground"
 									>
-										{prefix
-											? "No matching indexed projects."
-											: "No projects yet."}
+										{query
+											? "No matching projects."
+											: archived
+												? "No archived projects."
+												: "No projects yet."}
 									</TableCell>
 								</TableRow>
 							)}
@@ -138,6 +164,16 @@ export function Projects({
 									<TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
 										{project.version}
 									</TableCell>
+									{archived && (
+										<TableCell>
+											{projects.isSuccess && (
+												<ProjectLifecycle
+													project={project}
+													fallbackFocusRef={filter}
+												/>
+											)}
+										</TableCell>
+									)}
 								</TableRow>
 							))}
 						</TableBody>

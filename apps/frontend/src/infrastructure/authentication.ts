@@ -5,6 +5,7 @@ import {
 	AuthenticationError,
 	type StatusCopy,
 	WorkspaceHttpError,
+	workspaceBody,
 	workspaceError,
 } from "./workspaceResponse";
 
@@ -13,18 +14,45 @@ export { AuthenticationError };
 export const identityQueryKey = ["identity"] as const;
 
 const accountSchema = z.object({ user_id: z.uuid(), email: z.string().min(1) });
+const pendingEmailChange = z
+	.object({
+		email: z.string().min(1),
+		expires_at: z.iso.datetime({ offset: true }),
+		requested_in_this_session: z.boolean(),
+	})
+	.transform(({ email, expires_at, requested_in_this_session }) => ({
+		email,
+		expiresAt: expires_at,
+		requestedInThisSession: requested_in_this_session,
+	}));
+const emailChangeState = z.object({ pending: pendingEmailChange.nullable() });
+const deletionBlocker = z
+	.object({
+		id: z.uuid(),
+		name: z.string().min(1),
+		archived: z.boolean(),
+		only_member: z.boolean(),
+	})
+	.transform(({ id, name, archived, only_member }) => ({
+		id,
+		name,
+		archived,
+		onlyMember: only_member,
+	}));
+const deletionBlockers = z.array(deletionBlocker);
+export type DeletionBlocker = z.output<typeof deletionBlocker>;
 
 export type Account = { id: string; email: string };
 
-const requestLinkCopy: StatusCopy = {
+const requestSignInCopy: StatusCopy = {
 	400: "Check the email address and try again.",
 	422: "Check the email address and try again.",
-	429: "Too many requests. Wait a little before requesting another link.",
-	fallback: "The sign-in link could not be requested. Please try again.",
+	429: "Too many requests. Wait a little before requesting another email.",
+	fallback: "The sign-in email could not be sent. Please try again.",
 };
 
-const confirmLinkCopy: StatusCopy = {
-	401: "This sign-in link is invalid or has expired. Request a new link.",
+const confirmSignInCopy: StatusCopy = {
+	401: "This link or code is invalid or has expired. Request a new sign-in email.",
 	429: "Too many requests. Wait a little before trying again.",
 	fallback: "Sign-in could not be confirmed. Please try again.",
 };
@@ -84,7 +112,7 @@ export class Authentication {
 		return { id: account.data.user_id, email: account.data.email };
 	}
 
-	async requestLink(email: string): Promise<void> {
+	async requestSignIn(email: string): Promise<void> {
 		const header = await this.prepareWrite();
 		const { response } = await this.#client.POST("/v1/auth/request", {
 			params: { header },
@@ -93,19 +121,21 @@ export class Authentication {
 			redirect: "error",
 		});
 		if (response.status !== 202)
-			throw new WorkspaceHttpError(response.status, requestLinkCopy);
+			throw new WorkspaceHttpError(response.status, requestSignInCopy);
 	}
 
-	async confirmLink(token: string): Promise<void> {
+	async confirmSignIn(
+		proof: { token: string } | { email: string; code: string },
+	): Promise<void> {
 		const header = await this.prepareWrite();
 		const { response } = await this.#client.POST("/v1/auth/confirm", {
 			params: { header },
-			body: { token },
+			body: proof,
 			parseAs: "text",
 			redirect: "error",
 		});
 		if (response.status !== 200)
-			throw new WorkspaceHttpError(response.status, confirmLinkCopy);
+			throw new WorkspaceHttpError(response.status, confirmSignInCopy);
 	}
 
 	async signOut(): Promise<void> {
@@ -123,6 +153,17 @@ export class Authentication {
 		}
 	}
 
+	async pendingEmailChange(
+		signal: AbortSignal,
+	): Promise<z.output<typeof pendingEmailChange> | null> {
+		const result = await this.#client.GET("/v1/me/email", {
+			cache: "no-store",
+			redirect: "error",
+			signal,
+		});
+		return emailChangeState.parse(workspaceBody(result)).pending;
+	}
+
 	async requestEmailChange(email: string): Promise<void> {
 		const header = await this.prepareWrite();
 		const { response, error } = await this.#client.POST(
@@ -134,6 +175,11 @@ export class Authentication {
 				redirect: "error",
 			},
 		);
+		if (response.status === 409)
+			throw new WorkspaceHttpError(
+				409,
+				"An email change is already pending. No new code was sent.",
+			);
 		if (response.status !== 202) {
 			throw this.#accountError(
 				response.status,
@@ -163,9 +209,47 @@ export class Authentication {
 			throw this.#accountError(
 				response.status,
 				error,
-				"This code is invalid, expired, or was requested in a different session. Request a new code in this browser.",
+				"This code is invalid or has expired. Use the code sent to the pending address in the browser where you requested it.",
 			);
 		}
+	}
+
+	async deletionBlockers(signal: AbortSignal): Promise<DeletionBlocker[]> {
+		const result = await this.#client.GET("/v1/me/deletion-blockers", {
+			cache: "no-store",
+			redirect: "error",
+			signal,
+		});
+		if (result.response.status !== 200)
+			throw new WorkspaceHttpError(result.response.status);
+		return deletionBlockers.parse(result.data);
+	}
+
+	async deleteBlockingOrganization(blocker: DeletionBlocker): Promise<void> {
+		const header = await this.prepareWrite();
+		const { response, error } = await this.#client.DELETE(
+			"/v1/me/deletion-blockers/{organization}",
+			{
+				params: {
+					header,
+					path: { organization: blocker.id },
+					query: { archived: blocker.archived },
+				},
+				parseAs: "text",
+				redirect: "error",
+			},
+		);
+		if (response.status === 409 || response.status === 404)
+			throw new WorkspaceHttpError(
+				response.status,
+				"The organization changed. Review the list before trying again.",
+			);
+		if (response.status !== 204)
+			throw this.#accountError(
+				response.status,
+				error,
+				"The organization could not be deleted.",
+			);
 	}
 
 	async deleteAccount(): Promise<void> {
@@ -178,7 +262,7 @@ export class Authentication {
 		if (response.status === 409)
 			throw new WorkspaceHttpError(
 				409,
-				"Make another active member an administrator or delete the organization before deleting your account.",
+				"Review your organizations before deleting your account.",
 			);
 		if (response.status !== 204) {
 			throw this.#accountError(
@@ -201,7 +285,7 @@ export class Authentication {
 		) {
 			return new WorkspaceHttpError(
 				status,
-				"Sign out and sign in again using a new email link, then retry within 10 minutes.",
+				"Sign out and sign in again, then retry within 10 minutes.",
 			);
 		}
 		const copy: StatusCopy = {

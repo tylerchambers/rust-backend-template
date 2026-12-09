@@ -6,11 +6,12 @@ use crate::{
 use application::Actor;
 use axum::{
     Json,
-    extract::State as Extract,
+    extract::{Path, Query, State as Extract},
     http::{HeaderMap, StatusCode, header},
     response::{Html, IntoResponse, Response},
 };
 use domain::Error;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -22,9 +23,25 @@ pub struct LoginRequest {
 }
 
 #[derive(Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum LoginConfirmationRequest {
+    Link(#[schema(inline)] LoginLinkRequest),
+    Code(#[schema(inline)] LoginCodeRequest),
+}
+
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct LoginConfirmationRequest {
+pub struct LoginLinkRequest {
+    #[schema(pattern = "^[0-9a-f]{64}$")]
     token: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LoginCodeRequest {
+    email: String,
+    #[schema(pattern = "^[0-9]{6}$")]
+    code: String,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -77,6 +94,42 @@ pub(crate) async fn get_me(
     }))
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct PendingEmailChangeResponse {
+    email: String,
+    expires_at: Timestamp,
+    requested_in_this_session: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct EmailChangeStateResponse {
+    #[schema(required)]
+    pending: Option<PendingEmailChangeResponse>,
+}
+
+#[utoipa::path(
+    get, path="/v1/me/email", security(("session"=[])),
+    responses(
+        (status=200,description="Unexpired email change, or null when the account has no pending change",body=EmailChangeStateResponse),
+        (status=401,description="Live session required",body=ErrorBody),
+        (status="default",description="Stable JSON error envelope",body=ErrorBody)
+    )
+)]
+pub(crate) async fn email_change_state(
+    Extract(state): Extract<State>,
+    headers: HeaderMap,
+) -> Result<Json<EmailChangeStateResponse>, ApiError> {
+    let actor = actor(&state, &headers).await?;
+    let pending = state.auth.pending_email_change(&actor).await?;
+    Ok(Json(EmailChangeStateResponse {
+        pending: pending.map(|change| PendingEmailChangeResponse {
+            email: change.email,
+            expires_at: change.expires_at,
+            requested_in_this_session: change.requested_in_this_session,
+        }),
+    }))
+}
+
 #[utoipa::path(
     post, path="/v1/me/email/request", security(("session"=[])),
     request_body=RequestEmailChangeRequest,
@@ -88,6 +141,7 @@ pub(crate) async fn get_me(
         (status=202,description="Confirmation code sent to proposed address"),
         (status=401,description="Live session required",body=ErrorBody),
         (status=403,description="Recent passwordless sign-in and valid CSRF proof required",body=ErrorBody),
+        (status=409,description="Another email change is pending; its code remains valid",body=ErrorBody),
         (status=429,description="Email change request rate limit exceeded",body=ErrorBody),
         (status="default",description="Stable JSON error envelope",body=ErrorBody)
     )
@@ -131,6 +185,80 @@ pub(crate) async fn confirm_email_change(
         .confirm_email_change(&session, &input.token, request_id(&headers)?)
         .await?;
     Ok(signed_out())
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct DeletionBlockerResponse {
+    id: Uuid,
+    name: String,
+    archived: bool,
+    only_member: bool,
+}
+
+#[utoipa::path(
+    get, path="/v1/me/deletion-blockers", security(("session"=[])),
+    responses(
+        (status=200,description="Organizations where this account is the only active administrator",body=Vec<DeletionBlockerResponse>),
+        (status=401,description="Live session required",body=ErrorBody),
+        (status="default",description="Stable JSON error envelope",body=ErrorBody)
+    )
+)]
+pub(crate) async fn deletion_blockers(
+    Extract(state): Extract<State>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<DeletionBlockerResponse>>, ApiError> {
+    let actor = actor(&state, &headers).await?;
+    Ok(Json(
+        state
+            .auth
+            .deletion_blockers(&actor)
+            .await?
+            .into_iter()
+            .map(|row| DeletionBlockerResponse {
+                id: row.id.into_uuid(),
+                name: row.name,
+                archived: row.archived,
+                only_member: row.only_member,
+            })
+            .collect(),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReviewedArchiveState {
+    archived: bool,
+}
+
+#[utoipa::path(
+    delete, path="/v1/me/deletion-blockers/{organization}", security(("session"=[])),
+    params(
+        ("organization"=Uuid,Path),
+        ("archived"=bool,Query,description="The archive state reviewed before confirmation"),
+        ("Origin"=String,Header,description="Exact configured public origin"),
+        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
+    ),
+    responses(
+        (status=204,description="Blocking organization and its projects permanently deleted"),
+        (status=401,description="Live session required",body=ErrorBody),
+        (status=403,description="Recent passwordless sign-in and valid CSRF proof required",body=ErrorBody),
+        (status=404,description="Organization not found or caller is not its administrator",body=ErrorBody),
+        (status=409,description="Another member exists or the archive state changed",body=ErrorBody),
+        (status="default",description="Stable JSON error envelope",body=ErrorBody)
+    )
+)]
+pub(crate) async fn delete_blocking_organization(
+    Extract(state): Extract<State>,
+    Path(org): Path<Uuid>,
+    Query(review): Query<ReviewedArchiveState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let session = cookie(&headers, "__Host-session").ok_or(Error::Unauthenticated)?;
+    state
+        .auth
+        .delete_blocking_organization(&session, org.into(), review.archived, request_id(&headers)?)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -193,13 +321,33 @@ pub(crate) async fn request_login(
         (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Login confirmed and session established",body=IdentityResponse),
         (status=401,description="Login confirmation rejected",body=ErrorBody),
+        (status=400,description="Malformed mailbox or sign-in code",body=ErrorBody),
+        (status=429,description="Confirmation attempt limit exceeded",body=ErrorBody),
     )
 )]
 pub(crate) async fn confirm(
     Extract(state): Extract<State>,
+    axum::Extension(source): axum::Extension<std::net::IpAddr>,
+    headers: HeaderMap,
     Json(input): Json<LoginConfirmationRequest>,
 ) -> Result<Response, ApiError> {
-    let session = state.auth.confirm(&input.token).await?;
+    let device_label = crate::session_details::device_label(&headers);
+    let details = application::authentication::SignInDetails {
+        device_label: &device_label,
+        country_code: state
+            .session_countries
+            .as_deref()
+            .and_then(|db| crate::session_details::country_code(db, source)),
+    };
+    let proof = match &input {
+        LoginConfirmationRequest::Link(input) => {
+            application::authentication::LoginProof::Token(&input.token)
+        }
+        LoginConfirmationRequest::Code(input) => {
+            application::authentication::LoginProof::code(&input.email, &input.code)?
+        }
+    };
+    let session = state.auth.confirm(proof, details).await?;
     let value = session_cookie(session.token).to_string();
     Ok((
         [(header::SET_COOKIE, value)],

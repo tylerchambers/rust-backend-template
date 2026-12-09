@@ -67,9 +67,10 @@ impl AuthorizedDiscoveryTransaction for AuthorizedDiscoveryWork {
     async fn list_organizations(
         &mut self,
         after: Option<OrganizationId>,
+        archived: bool,
     ) -> Result<Vec<OrganizationSummary>, Error> {
         let id = Uuid::from_u128(2).into();
-        Ok(if after.is_none_or(|cursor| cursor < id) {
+        Ok(if !archived && after.is_none_or(|cursor| cursor < id) {
             vec![OrganizationSummary {
                 id,
                 name: "Discovered".into(),
@@ -121,7 +122,7 @@ async fn discovery_uses_account_scope_and_preserves_exclusive_cursor() {
         Arc::new(UnusedIds),
     );
     let actor = actor();
-    let rows = service.list(&actor, None).await.unwrap();
+    let rows = service.list(&actor, None, false).await.unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, Uuid::from_u128(2).into());
     assert_eq!(rows[0].name, "Discovered");
@@ -129,7 +130,7 @@ async fn discovery_uses_account_scope_and_preserves_exclusive_cursor() {
     assert!(*committed.lock().unwrap());
     assert!(
         service
-            .list(&actor, Some(rows[0].id))
+            .list(&actor, Some(rows[0].id), false)
             .await
             .unwrap()
             .is_empty()
@@ -147,7 +148,7 @@ async fn discovery_rejects_stale_actor_without_committing() {
         Arc::new(UnusedIds),
     );
     assert!(matches!(
-        service.list(&actor(), None).await,
+        service.list(&actor(), None, false).await,
         Err(Error::Unauthenticated)
     ));
     assert!(!*committed.lock().unwrap());

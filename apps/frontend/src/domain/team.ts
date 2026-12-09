@@ -2,24 +2,6 @@ import { z } from "zod";
 
 export type Member = { userId: string; isAdmin: boolean; email?: string };
 
-export function hasMultipleAdmins(members: readonly Member[]): boolean {
-	let firstAdminId: string | undefined;
-	for (const member of members) {
-		if (!member.isAdmin) continue;
-		if (firstAdminId !== undefined && firstAdminId !== member.userId)
-			return true;
-		firstAdminId = member.userId;
-	}
-	return false;
-}
-
-export function canLeaveOrganization(
-	isAdmin: boolean,
-	members: readonly Member[],
-): boolean {
-	return !isAdmin || hasMultipleAdmins(members);
-}
-
 export type InvitationDraft = { email: string; isAdmin: boolean };
 
 export const invitationStatus = z.enum([
@@ -55,31 +37,6 @@ const invitationEmail = z
 		);
 	}, "Use an unquoted email address without empty parts.")
 	.transform((email) => email.toLowerCase());
-
-export type InvitationLink = {
-	organizationId: string;
-	invitationId: string;
-	token: string;
-};
-
-const uuidSchema = z.uuid();
-
-export function parseInvitationFragment(
-	fragment: string,
-): InvitationLink | null {
-	const parts = fragment.split(":");
-	if (parts.length !== 3) return null;
-	const [rawOrg, rawId, token] = parts;
-	if (!rawOrg || !rawId || !token || /\s/.test(token)) return null;
-	const org = uuidSchema.safeParse(rawOrg.toLowerCase());
-	const id = uuidSchema.safeParse(rawId.toLowerCase());
-	if (!org.success || !id.success) return null;
-	return {
-		organizationId: org.data,
-		invitationId: id.data,
-		token,
-	};
-}
 
 export function reviewInvitation(
 	email: string,

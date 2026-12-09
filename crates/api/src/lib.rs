@@ -12,6 +12,7 @@ mod organizations;
 mod pagination;
 mod projects;
 mod router;
+mod session_details;
 mod sessions;
 mod state;
 

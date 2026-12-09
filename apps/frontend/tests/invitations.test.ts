@@ -2,11 +2,8 @@ import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { createBackendClient } from "rust-backend-template-sdk";
 import { z } from "zod";
-import {
-	canRevokeInvitation,
-	parseInvitationFragment,
-	reviewInvitation,
-} from "../src/domain/team";
+import { respondToInvitation } from "../src/application/teamManagement";
+import { canRevokeInvitation, reviewInvitation } from "../src/domain/team";
 import {
 	acceptInvitation,
 	createInvitation,
@@ -15,6 +12,8 @@ import {
 	receivedInvitations,
 	revokeInvitation,
 } from "../src/infrastructure/invitations";
+import { activeNotificationCount } from "../src/infrastructure/notifications";
+import { organizationList } from "../src/infrastructure/organizations";
 import {
 	WorkspaceHttpError,
 	workspaceError,
@@ -107,7 +106,7 @@ test("history follows the exclusive invitation cursor and validates status and e
 	}
 });
 
-test("create sends the recipient and admin flag; revoke is a protected bodyless POST", async () => {
+test("recipient decisions send only the invitation ID in a protected bodyless POST", async () => {
 	const requests: { path: string; body: unknown }[] = [];
 	const client = serve(async (request) => {
 		expect(request.method).toBe("POST");
@@ -126,6 +125,7 @@ test("create sends the recipient and admin flag; revoke is a protected bodyless 
 	await createInvitation(client, org, draft, header);
 	await revokeInvitation(client, org, row.id, header);
 	await declineInvitation(client, row.id, header);
+	await acceptInvitation(client, row.id, header);
 	expect(requests).toEqual([
 		{
 			path: `/v1/organizations/${org}/invitations`,
@@ -139,61 +139,19 @@ test("create sends the recipient and admin flag; revoke is a protected bodyless 
 			path: `/v1/me/invitations/${row.id}/decline`,
 			body: null,
 		},
+		{ path: `/v1/me/invitations/${row.id}/accept`, body: null },
 	]);
 });
 
-test("invitation fragment parsing requires valid UUIDs and a non-blank token", () => {
-	const token = "f".repeat(64);
-	expect(
-		parseInvitationFragment(
-			`${org.toUpperCase()}:${row.id.toUpperCase()}:${token}`,
-		),
-	).toEqual({
-		organizationId: org,
-		invitationId: row.id,
-		token,
-	});
-	for (const bad of [
-		"",
-		"not-enough:parts",
-		`not-a-uuid:${row.id}:${token}`,
-		`${org}:not-a-uuid:${token}`,
-		`${org}:${row.id}:`,
-		`${org}:${row.id}:has space`,
-		`${org}:${row.id}:${token}:extra`,
-	]) {
-		expect(parseInvitationFragment(bad)).toBeNull();
-	}
-});
-
-test("acceptInvitation sends the token and maps 401, 403, 429, and server errors distinctly", async () => {
-	const token = "c".repeat(64);
-	const link = { organizationId: org, invitationId: row.id, token };
-	const accepted = serve(async (request) => {
-		expect(request.method).toBe("POST");
-		expect(request.redirect).toBe("error");
-		expect(new URL(request.url).pathname).toBe(
-			`/v1/organizations/${org}/invitations/${row.id}/accept`,
-		);
-		expect(await request.json()).toEqual({ token });
-		return new Response(null, { status: 204 });
-	});
-	await acceptInvitation(accepted, link, header);
-
-	for (const [status, expected] of [
-		[401, "Sign in with the invited email address"],
-		[403, "no longer available or belongs to a different email address"],
-		[429, "Too many requests"],
-		[503, "could not be accepted"],
-	] as const) {
-		const failing = serve(() => new Response("private", { status }));
-		const failure = await acceptInvitation(failing, link, header).then(
-			() => undefined,
-			(error: unknown) => error,
-		);
-		expect(failure).toBeInstanceOf(WorkspaceHttpError);
-		expect(workspaceError(failure)).toContain(expected);
-	}
+test("a rejected Join exposes only a public error message", async () => {
+	const failing = serve(() => new Response("private details", { status: 404 }));
+	const failure = await acceptInvitation(failing, row.id, header).catch(
+		(error: unknown) => error,
+	);
+	expect(failure).toBeInstanceOf(WorkspaceHttpError);
+	expect(workspaceError(failure)).toBe(
+		"This item no longer exists or is not available to you.",
+	);
 });
 
 test("inbox pages use the last offer ID, not an organization or mailbox supplied by the caller", async () => {
@@ -201,6 +159,7 @@ test("inbox pages use the last offer ID, not an organization or mailbox supplied
 		id: row.id,
 		organization_id: org,
 		organization_name: "Example",
+		inviter_name: "Alex",
 		is_admin: true,
 		expires_at: row.expires_at,
 	};
@@ -215,7 +174,7 @@ test("inbox pages use the last offer ID, not an organization or mailbox supplied
 		return Response.json(paths.length === 1 ? first : [offer]);
 	});
 	const result = await new QueryClient().fetchInfiniteQuery({
-		...receivedInvitations(client),
+		...receivedInvitations(client, row.email),
 		pages: 3,
 	});
 	expect(paths).toEqual([
@@ -227,8 +186,103 @@ test("inbox pages use the last offer ID, not an organization or mailbox supplied
 			id: row.id,
 			organizationId: org,
 			organizationName: "Example",
+			inviterName: "Alex",
 			isAdmin: true,
 			expiresAt: row.expires_at,
 		},
+	]);
+});
+
+test("a verified mailbox change cannot reuse a fresh invitation page or badge count", async () => {
+	const cache = new QueryClient();
+	const oldMailbox = "old@example.test";
+	const newMailbox = "new@example.test";
+	const old = serve((request) =>
+		Response.json(
+			new URL(request.url).pathname.endsWith("/active-count")
+				? { count: 67 }
+				: [
+						{
+							id: row.id,
+							organization_id: org,
+							organization_name: "Private organization",
+							inviter_name: "Alex",
+							is_admin: false,
+							expires_at: row.expires_at,
+						},
+					],
+		),
+	);
+	const current = serve((request) =>
+		Response.json(
+			new URL(request.url).pathname.endsWith("/active-count")
+				? { count: 0 }
+				: [],
+		),
+	);
+	expect(
+		await cache.fetchQuery({
+			...activeNotificationCount(old, oldMailbox),
+			gcTime: Infinity,
+			staleTime: Infinity,
+		}),
+	).toBe(67);
+	await cache.fetchInfiniteQuery({
+		...receivedInvitations(old, oldMailbox),
+		staleTime: Infinity,
+	});
+	expect(
+		await cache.fetchQuery({
+			...activeNotificationCount(current, newMailbox),
+			staleTime: Infinity,
+		}),
+	).toBe(0);
+	const inbox = await cache.fetchInfiniteQuery({
+		...receivedInvitations(current, newMailbox),
+		staleTime: Infinity,
+	});
+	expect(inbox.pages).toEqual([[]]);
+});
+
+test("joining refreshes the badge and makes the new organization available without another sign-in", async () => {
+	let pending = true;
+	const client = serve((request) => {
+		switch (new URL(request.url).pathname) {
+			case "/v1/me/notifications/active-count":
+				return Response.json({ count: pending ? 1 : 0 });
+			case "/v1/organizations":
+				return Response.json(
+					pending ? [] : [{ id: org, name: "Example", is_admin: true }],
+				);
+			case `/v1/me/invitations/${row.id}/accept`:
+				pending = false;
+				return new Response(null, { status: 204 });
+			default:
+				throw new Error(`Unexpected route: ${request.url}`);
+		}
+	});
+	const cache = new QueryClient();
+	const badge = {
+		...activeNotificationCount(client, row.email),
+		gcTime: Infinity,
+		staleTime: Infinity,
+	};
+	const organizations = {
+		...organizationList(client),
+		gcTime: Infinity,
+		staleTime: Infinity,
+	};
+	expect(await cache.fetchQuery(badge)).toBe(1);
+	expect((await cache.fetchInfiniteQuery(organizations)).pages).toEqual([[]]);
+	await respondToInvitation(
+		client,
+		cache,
+		"join",
+		{ id: row.id, organizationId: org },
+		header,
+	);
+	expect(await cache.fetchQuery(badge)).toBe(0);
+	expect((await cache.fetchInfiniteQuery(organizations)).pages).toEqual([
+		[{ id: org, name: "Example", isAdmin: true }],
 	]);
 });

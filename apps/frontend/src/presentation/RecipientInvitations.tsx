@@ -1,82 +1,173 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { type JSX, useState } from "react";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { type JSX, useRef, useState } from "react";
+import { useAccountSession } from "../application/accountSession";
 import { useBackend } from "../application/backend";
-import { useDeclineInvitation } from "../application/teamManagement";
+import { respondToInvitation } from "../application/teamManagement";
 import { Button } from "../components/ui/button";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "../components/ui/table";
 import { roleLabel } from "../domain/workspace";
 import { receivedInvitations } from "../infrastructure/invitations";
 import { ConfirmAction } from "./ConfirmAction";
 import { PagedQuery } from "./shared/PagedQuery";
-import { SectionHeader } from "./shared/PageHeader";
+import { PageHeader } from "./shared/PageHeader";
+import { RoleBadge } from "./shared/StatusBadge";
 
 export function RecipientInvitations(): JSX.Element {
-	const inbox = useInfiniteQuery(receivedInvitations(useBackend()));
-	const decline = useDeclineInvitation();
-	const [selectedId, setSelectedId] = useState<string | null>(null);
+	const client = useBackend();
+	const cache = useQueryClient();
+	const { account } = useAccountSession();
+	const inbox = useInfiniteQuery(receivedInvitations(client, account.email));
+	const section = useRef<HTMLElement>(null);
+	const [joined, setJoined] = useState<{ id: string; name: string } | null>(
+		null,
+	);
+	const [selection, setSelection] = useState<{
+		id: string;
+		action: "join" | "decline";
+	} | null>(null);
 	return (
 		<section
-			aria-label="Received invitations"
+			ref={section}
+			tabIndex={-1}
+			aria-label="Pending invitations"
 			aria-busy={inbox.isFetching}
 			className="space-y-4"
 		>
-			<SectionHeader
-				title="Received invitations"
-				description="To accept an invitation, use the link sent to your email address."
+			<PageHeader
+				title="Invites"
+				description="Choose whether to join each organization."
 			/>
+			{joined && (
+				<p role="status" className="text-sm">
+					You joined{" "}
+					<Link
+						to="/organizations/$organizationId"
+						params={{ organizationId: joined.id }}
+						className="font-medium underline underline-offset-4"
+					>
+						{joined.name}
+					</Link>
+					.
+				</p>
+			)}
 			<PagedQuery
 				query={inbox}
 				errorTitle="Could not load invitations"
+				loadMoreErrorTitle="Could not load more invitations"
 				loadingText="Loading invitations…"
 				loadMoreLabel="Load more invitations"
 			>
 				{(offers) => {
-					const selected = offers.find((offer) => offer.id === selectedId);
+					const selected = offers.find((offer) => offer.id === selection?.id);
 					return (
 						<>
-							{offers.length === 0 ? (
-								<p className="text-sm text-muted-foreground">
-									No pending invitations.
-								</p>
-							) : (
-								<ul className="divide-y">
-									{offers.map((offer) => (
-										<li
-											key={offer.id}
-											className="flex items-center justify-between gap-3 py-2"
-										>
-											<div>
-												<span className="font-medium">
-													{offer.organizationName}
-												</span>
-												<p className="text-sm text-muted-foreground">
-													{roleLabel(offer.isAdmin)} · Expires{" "}
-													<time dateTime={offer.expiresAt}>
-														{new Date(offer.expiresAt).toLocaleString()}
-													</time>
-												</p>
-											</div>
-											<Button
-												variant="destructiveGhost"
-												size="sm"
-												disabled={!inbox.isSuccess}
-												aria-label={`Decline invitation from ${offer.organizationName}`}
-												onClick={() => setSelectedId(offer.id)}
+							<Table aria-label="Invites">
+								<TableHeader>
+									<TableRow>
+										<TableHead scope="col">Organization</TableHead>
+										<TableHead scope="col">Invited by</TableHead>
+										<TableHead scope="col">Role</TableHead>
+										<TableHead scope="col">Expires</TableHead>
+										<TableHead scope="col" className="text-right">
+											Actions
+										</TableHead>
+									</TableRow>
+								</TableHeader>
+								<TableBody>
+									{offers.length === 0 && (
+										<TableRow>
+											<TableCell
+												colSpan={5}
+												className="py-8 text-center text-muted-foreground"
 											>
-												Decline
-											</Button>
-										</li>
+												No pending invitations.
+											</TableCell>
+										</TableRow>
+									)}
+									{offers.map((offer) => (
+										<TableRow key={offer.id}>
+											<TableCell className="font-medium">
+												{offer.organizationName}
+											</TableCell>
+											<TableCell>{offer.inviterName}</TableCell>
+											<TableCell>
+												<RoleBadge isAdmin={offer.isAdmin} />
+											</TableCell>
+											<TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+												<time dateTime={offer.expiresAt}>
+													{new Date(offer.expiresAt).toLocaleString()}
+												</time>
+											</TableCell>
+											<TableCell className="text-right">
+												<div className="inline-flex items-center gap-1">
+													<Button
+														size="sm"
+														disabled={!inbox.isSuccess}
+														aria-label={`Accept invitation from ${offer.organizationName}`}
+														onClick={() =>
+															setSelection({ id: offer.id, action: "join" })
+														}
+													>
+														Accept
+													</Button>
+													<Button
+														variant="destructiveGhost"
+														size="sm"
+														disabled={!inbox.isSuccess}
+														aria-label={`Decline invitation from ${offer.organizationName}`}
+														onClick={() =>
+															setSelection({ id: offer.id, action: "decline" })
+														}
+													>
+														Decline
+													</Button>
+												</div>
+											</TableCell>
+										</TableRow>
 									))}
-								</ul>
-							)}
-							{selected && inbox.isSuccess && (
+								</TableBody>
+							</Table>
+							{selection && selected && inbox.isSuccess && (
 								<ConfirmAction
 									key={selected.id}
-									destructive
-									label="Decline invitation"
-									description={`Decline the ${roleLabel(selected.isAdmin)} invitation from ${selected.organizationName}? You will not be able to accept it later.`}
-									submit={() => decline(selected.id, selected.organizationId)}
-									onCancel={() => setSelectedId(null)}
-									onSuccess={() => setSelectedId(null)}
+									fallbackFocusRef={section}
+									destructive={selection.action === "decline"}
+									label={
+										selection.action === "join"
+											? "Accept invitation"
+											: "Decline invitation"
+									}
+									description={
+										selection.action === "join"
+											? `Join ${selected.organizationName} as ${roleLabel(selected.isAdmin)}?`
+											: `Decline the invitation from ${selected.organizationName}? You will not be able to accept it later.`
+									}
+									submit={() =>
+										respondToInvitation(
+											client,
+											cache,
+											selection.action,
+											selected,
+										)
+									}
+									onCancel={() => setSelection(null)}
+									onSuccess={() => {
+										if (selection.action === "join") {
+											setJoined({
+												id: selected.organizationId,
+												name: selected.organizationName,
+											});
+										}
+										setSelection(null);
+									}}
 								/>
 							)}
 						</>

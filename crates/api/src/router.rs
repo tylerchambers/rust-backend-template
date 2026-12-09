@@ -36,6 +36,15 @@ pub(crate) fn routes() -> Router<State> {
             get(authentication::get_me).delete(authentication::delete_account),
         )
         .route(
+            "/v1/me/deletion-blockers",
+            get(authentication::deletion_blockers),
+        )
+        .route(
+            "/v1/me/deletion-blockers/{organization}",
+            axum::routing::delete(authentication::delete_blocking_organization),
+        )
+        .route("/v1/me/email", get(authentication::email_change_state))
+        .route(
             "/v1/me/email/request",
             post(authentication::request_email_change),
         )
@@ -46,6 +55,10 @@ pub(crate) fn routes() -> Router<State> {
         .route(
             "/v1/me/invitations",
             get(invitations::list_received_invitations),
+        )
+        .route(
+            "/v1/me/invitations/{invitation}/accept",
+            post(invitations::accept),
         )
         .route(
             "/v1/me/invitations/{invitation}/decline",
@@ -62,6 +75,12 @@ pub(crate) fn routes() -> Router<State> {
         )
         .route("/v1/auth/sessions/rotate", post(sessions::rotate))
         .route("/v1/auth/sessions/revoke-all", post(sessions::revoke_all))
+        .merge(organization_routes())
+        .merge(notification_routes())
+}
+
+fn organization_routes() -> Router<State> {
+    Router::new()
         .route(
             "/v1/organizations/{organization}/audit-events",
             get(audit_events::list_audit_events),
@@ -69,10 +88,6 @@ pub(crate) fn routes() -> Router<State> {
         .route(
             "/v1/organizations/{organization}/invitations",
             get(invitations::list_invitations).post(invitations::invite),
-        )
-        .route(
-            "/v1/organizations/{organization}/invitations/{invitation}/accept",
-            post(invitations::accept),
         )
         .route(
             "/v1/organizations/{organization}/members/{user}/role",
@@ -92,9 +107,15 @@ pub(crate) fn routes() -> Router<State> {
         )
         .route(
             "/v1/organizations/{organization}",
-            get(organizations::get_organization)
-                .patch(organizations::rename_organization)
-                .delete(organizations::delete_organization),
+            get(organizations::get_organization).patch(organizations::rename_organization),
+        )
+        .route(
+            "/v1/organizations/{organization}/archive",
+            post(organizations::archive_organization),
+        )
+        .route(
+            "/v1/organizations/{organization}/restore",
+            post(organizations::restore_organization),
         )
         .route(
             "/v1/organizations/{organization}/leave",
@@ -114,15 +135,12 @@ pub(crate) fn routes() -> Router<State> {
         )
         .route(
             "/v1/organizations/{organization}/projects/{project}",
-            get(projects::get_project)
-                .patch(projects::rename_project)
-                .delete(projects::delete_project),
+            get(projects::get_project).patch(projects::rename_project),
         )
         .route(
             "/v1/organizations/{organization}/projects/{project}/status",
             axum::routing::patch(projects::set_project_status),
         )
-        .merge(notification_routes())
 }
 
 fn notification_routes() -> Router<State> {

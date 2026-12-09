@@ -2,12 +2,12 @@ import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { createBackendClient } from "rust-backend-template-sdk";
 import { applyOrganizationChange } from "../src/application/organizationLifecycle";
-import { auditEventsKey } from "../src/infrastructure/audit";
 import {
 	invitationListKey,
 	receivedInvitationsKey,
 } from "../src/infrastructure/invitations";
 import { memberListKey } from "../src/infrastructure/members";
+import { notificationPrefix } from "../src/infrastructure/notifications";
 import {
 	organizationDetailKey,
 	organizationListKey,
@@ -52,11 +52,15 @@ const contents = [
 	detail,
 	memberListKey(org),
 	invitationListKey(org),
-	auditEventsKey(org),
 	projectListKey(org),
 	projectDetailKey(org, org),
 ];
-const lists = [organizationListKey, receivedInvitationsKey];
+const lists = [
+	[...organizationListKey, false],
+	[...organizationListKey, true],
+	[...receivedInvitationsKey, "member@example.test"],
+	[...notificationPrefix, "member@example.test", "active-count"],
+];
 
 function seededCache(): QueryClient {
 	const cache = new QueryClient();
@@ -65,7 +69,7 @@ function seededCache(): QueryClient {
 	return cache;
 }
 
-test("rename submits the new name and refreshes organization and invitation labels and audit history", async () => {
+test("rename refreshes the detail and organization names in lists and inboxes", async () => {
 	const { client, requests } = respond(204);
 	const cache = seededCache();
 	await applyOrganizationChange(
@@ -82,22 +86,22 @@ test("rename submits the new name and refreshes organization and invitation labe
 			body: { name: "Renamed" },
 		},
 	]);
-	for (const key of [detail, auditEventsKey(org), ...lists])
+	for (const key of [detail, ...lists])
 		expect(cache.getQueryState(key)?.isInvalidated).toBe(true);
 	expect(cache.getQueryState(organizationDetailKey(other))?.isInvalidated).toBe(
 		false,
 	);
 });
 
-for (const kind of ["leave", "delete"] as const) {
+for (const kind of ["leave", "archive", "restore"] as const) {
 	test(`${kind} clears cached tenant data after success without targeting another user`, async () => {
 		const { client, requests } = respond(204);
 		const cache = seededCache();
 		await applyOrganizationChange(client, cache, org, { kind }, header);
 		expect(requests).toEqual([
 			{
-				method: kind === "leave" ? "POST" : "DELETE",
-				path: `/v1/organizations/${org}${kind === "leave" ? "/leave" : ""}`,
+				method: "POST",
+				path: `/v1/organizations/${org}/${kind}`,
 				body: null,
 			},
 		]);
@@ -125,5 +129,6 @@ test("last-admin conflict explains the rule without discarding organization stat
 		"You can’t leave because you’re the only active administrator. Invite or promote another member to admin first.",
 	);
 	for (const key of contents) expect(cache.getQueryData(key)).toBe("existing");
-	expect(cache.getQueryState(organizationListKey)?.isInvalidated).toBe(false);
+	for (const key of lists)
+		expect(cache.getQueryState(key)?.isInvalidated).toBe(false);
 });

@@ -75,7 +75,7 @@ The helper verifies the checksum before extraction. It installs the complete ass
 python3 scripts/activate-frontend.py "$FRONTEND_RELEASE_ROOT" frontend-v1.1.0
 ```
 
-Neither operation calls Docker. On an object store or CDN, upload immutable hashed assets first and replace the entry HTML last. Serve `/`, `/sign-in` and `/accept-invitation` with `no-cache`; cache only successful hashed asset responses as immutable for one year. Preserve the same-origin backend routes and static security headers in [`Caddyfile`](../Caddyfile).
+Neither operation calls Docker. On an object store or CDN, upload immutable hashed assets first and replace the entry HTML last. Serve the browser routes listed in [`Caddyfile`](../Caddyfile) with `no-cache`; cache only successful hashed asset responses as immutable for one year. Preserve the same-origin backend routes and static security headers.
 
 ## Runtime configuration
 
@@ -85,8 +85,10 @@ Neither operation calls Docker. On an object store or CDN, upload immutable hash
 | `PUBLIC_ORIGIN` | Canonical origin, no credentials/path/query/fragment. HTTPS in production. |
 | `BIND_ADDRESS` | Listener; default `127.0.0.1:8080`. |
 | `TRUSTED_PROXIES` | Optional comma-separated IP/CIDR allowlist for `X-Client-IP` source admission; unset ignores all forwarded headers. |
+| `SESSION_COUNTRY_DB` | Optional API-local path to a GeoIP2 or GeoLite2 Country `.mmdb` file. Mount it read-only, keep it up to date, and restart the API after replacing it. |
 | `ENVIRONMENT` | `development` alone allows loopback HTTP/capture. Other values retain production restrictions. |
 | `MAIL_MODE` | `smtp` in production; `capture` only for local development. |
+| `LOGIN_CODE_KEY` | API and worker must share a 32-byte secret encoded as 64 hex characters. Generate it with `openssl rand -hex 32` and keep it outside PostgreSQL in your deployment secrets. Rotating the key invalidates pending sign-in codes, but not their links or existing sessions. |
 | `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | Production SMTP on port 587 with verified STARTTLS. API and worker reject an invalid sender mailbox at startup. Credentials stay in deployment secrets, never Git/logs. |
 | `SMTP_PORT` | Development loopback capture port; default 1025. |
 | `REDIS_URL` | Optional; omit to use PostgreSQL-only authority and rate limits. |
@@ -110,15 +112,17 @@ with the updated client; the old role-based contract is not supported.
 
 ## Authentication and incident response
 
-- Confirmation pages clear link fragments from browser history. Opening a replacement link in the same tab selects the new link; only the confirmation button submits it.
-- Login links: 256-bit random token, SHA-256 persistence, ten-minute TTL, atomic one-time consumption. GET is inert; sign-in requires an explicit CSRF-protected POST.
+- Opening an emailed link signs the browser in immediately. The app removes the token from the address bar and submits it by POST. A plain HTTP preview cannot redeem it, but a mail scanner that runs the app’s JavaScript may use it before the recipient. Request a fresh email in that case.
+- Each sign-in email contains a link with a 256-bit random token and a six-digit code. They expire together after ten minutes. Requesting a new email replaces both credentials; using either consumes both. PostgreSQL stores a SHA-256 digest of the token and a keyed HMAC-SHA256 tag for the code. A GET cannot sign anyone in. The CSRF-protected `POST /v1/auth/confirm` accepts either `{"token":"…"}` or `{"email":"person@example.test","code":"012345"}`.
 - Administrative actions require a valid session and admin membership in the target organization. They do not require separate email verification. The browser asks for confirmation before sending the mutation.
 - Sessions: seven-day absolute and thirty-minute idle expiry. Session listing, rotation, targeted revocation, and account-wide revocation each validate the live session and enabled account in one transaction. Rotation retires the old authentication token but preserves a revocation-only lineage handle. Subsequent targeted revocations preserve the original revocation time and do not duplicate the audit event. Revoking all sessions or the current session clears `__Host-session`. Disabled users cannot authenticate or rotate credentials. Periodic cleanup prunes `magic_links`, `auth_limits`, and expired or revoked `sessions` (cascading `session_revocation_handles`) older than one day while retaining `identity_audit`.
+- Session details record the browser/device label and, when a local country database is configured, the estimated country at sign-in. The lookup uses the same trusted client address as source admission. The session stores neither the raw user agent nor the IP address. Existing sessions and addresses without a country match show no location.
 - Each source gets 120 sign-in and email-change requests or confirmations per fifteen minutes, independent of its budget of 300 other writes. Login issuance and email-change requests share a PostgreSQL budget of five per recipient mailbox per fifteen minutes. Login confirmations have a separate five-attempt budget. Invitation issuance allows 20 per organization and five per recipient per fifteen minutes after admin authorization. Configured Redis adds fail-closed limits; the PostgreSQL budgets apply with or without Redis.
-- Starting an email change or deleting an account requires a sign-in within the last ten minutes; rotating a session does not count. A change request checks the live session, recent sign-in and proposed address before debiting the caller's Redis limit. The confirmation code goes to the new mailbox. Confirmation signs out every session.
+- Starting an email change or deleting an account requires a sign-in within the last ten minutes; rotating a session does not count. Only one unexpired email change is allowed per account. The code goes to the new mailbox and must be used in the session that requested it. An expired request frees the account to start another. Confirmation signs out every session.
 - Changing or deleting an account revokes pending invitations to the old address. Historical invitations retain the address, and audit records retain the opaque user ID. Deletion also removes memberships and is refused if it would leave an organization without an active admin. A later sign-in at the released address creates a new account.
+- Account deletion lists the caller's sole-admin organizations, including archived ones. A sole member can permanently delete their organization and its projects from this review after confirming. An organization with other members must keep an active admin; restore it first if needed, then appoint one in Settings.
 
-Never enable raw SQL bind logging, request-body logging or SMTP error display. No log field should contain a mailbox, cookie, raw token, DSN or full magic-link URL.
+Never enable raw SQL bind logging, request-body logging or SMTP error display. Keep mailboxes, cookies, tokens, codes, keys, DSNs and sign-in URLs out of logs.
 
 ### Disable a compromised account
 
@@ -136,7 +140,7 @@ River 0.6.0 owns fetching, concurrency, retries, leader election, stuck-job resc
 
 `jobs.rs` integration tests kill a real worker subprocess while its projection write is blocked, advance only that fixture's persisted attempt timestamp, start a replacement worker and require River's rescue error plus attempt two and one projection row. A second test forces delivery failure and advances only the fixture's scheduled retries, requiring five recorded attempts and terminal `discarded`. Test timestamp advancement accelerates library policy; it does not replace production leasing or retry code.
 
-Project search reads River's name index; new and renamed projects may take time to appear. Deleting a project also removes its index row. SMTP cannot provide exactly-once external delivery: a connection loss after acceptance can yield duplicate email on retry. Each retry replaces the invitation hash, so only the newest invitation link remains valid. Delivery skips accepted, declined, revoked and expired invitations. Discarded jobs stay observable; inspect the job ID/kind/attempt and safe failure category, repair the dependency and use reviewed River operations. Do not replay privileged application mutations by editing queue state.
+Project search reads River's name index; new and renamed projects may take time to appear. Active and archived projects are searched separately. A lost SMTP connection after acceptance can cause duplicate invitation emails on retry. A fresh delivery replaces the mailbox's earlier sign-in link and code. It does not change membership. Delivery skips accepted, declined, revoked and expired invitations. For discarded jobs, inspect the job ID, kind, attempt and safe failure category, repair the dependency and use reviewed River operations.
 
 ## Observability
 

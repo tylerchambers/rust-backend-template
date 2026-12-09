@@ -1,14 +1,14 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { BackendClient } from "rust-backend-template-sdk";
-import { auditEventsKey } from "../infrastructure/audit";
 import type { WriteHeaders } from "../infrastructure/browser";
 import {
 	invitationListKey,
 	receivedInvitationsKey,
 } from "../infrastructure/invitations";
 import { memberListKey } from "../infrastructure/members";
+import { notificationPrefix } from "../infrastructure/notifications";
 import {
-	deleteOrganization,
+	changeOrganizationArchive,
 	leaveOrganization,
 	organizationDetailKey,
 	organizationListKey,
@@ -22,7 +22,8 @@ import {
 export type OrganizationAction =
 	| { kind: "rename"; name: string }
 	| { kind: "leave" }
-	| { kind: "delete" };
+	| { kind: "archive" }
+	| { kind: "restore" };
 
 export async function refreshAfterMembershipLoss(
 	cache: QueryClient,
@@ -31,7 +32,6 @@ export async function refreshAfterMembershipLoss(
 	for (const queryKey of [
 		memberListKey(organizationId),
 		invitationListKey(organizationId),
-		auditEventsKey(organizationId),
 		projectListKey(organizationId),
 		organizationProjectDetailPrefix(organizationId),
 	]) {
@@ -40,6 +40,7 @@ export async function refreshAfterMembershipLoss(
 	await Promise.all([
 		cache.invalidateQueries({ queryKey: organizationListKey }),
 		cache.invalidateQueries({ queryKey: receivedInvitationsKey }),
+		cache.invalidateQueries({ queryKey: notificationPrefix }),
 	]);
 }
 
@@ -57,13 +58,19 @@ export async function applyOrganizationChange(
 			cache.invalidateQueries({ queryKey: detailKey }),
 			cache.invalidateQueries({ queryKey: organizationListKey }),
 			cache.invalidateQueries({ queryKey: receivedInvitationsKey }),
-			cache.invalidateQueries({ queryKey: auditEventsKey(organizationId) }),
+			cache.invalidateQueries({ queryKey: notificationPrefix }),
 		]);
 		return;
 	}
 	if (action.kind === "leave")
 		await leaveOrganization(client, organizationId, header);
-	else await deleteOrganization(client, organizationId, header);
+	else
+		await changeOrganizationArchive(
+			client,
+			organizationId,
+			action.kind,
+			header,
+		);
 	await refreshAfterMembershipLoss(cache, organizationId);
 	cache.removeQueries({ queryKey: detailKey });
 }

@@ -28,11 +28,7 @@ impl Project {
             archived: false,
         })
     }
-    /// Verify that a change refers to the reviewed version.
-    ///
-    /// # Errors
-    /// Returns `Conflict` if another change has superseded that version.
-    pub fn expect_version(&self, expected: i64) -> Result<(), Error> {
+    fn expect_version(&self, expected: i64) -> Result<(), Error> {
         if self.version == expected {
             Ok(())
         } else {

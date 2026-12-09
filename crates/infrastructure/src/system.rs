@@ -29,4 +29,7 @@ impl Secrets for SystemSecrets {
     fn token(&self) -> String {
         hex::encode(rand::rng().random::<[u8; 32]>())
     }
+    fn login_code(&self) -> String {
+        format!("{:06}", rand::rng().random_range(0..1_000_000u32))
+    }
 }

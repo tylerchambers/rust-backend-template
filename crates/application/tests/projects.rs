@@ -133,32 +133,32 @@ impl ProjectRepository for Work {
         self.state.projects.insert(p.id.into_uuid(), p.clone());
         Ok(())
     }
-    async fn delete_project(&mut self, id: ProjectId, expected: i64) -> Result<(), Error> {
-        self.load_project(id).await?.expect_version(expected)?;
-        self.state.projects.remove(&id.into_uuid());
-        self.state.index.remove(&id.into_uuid());
-        Ok(())
-    }
     async fn search_projects(
         &mut self,
-        prefix: &str,
+        term: &str,
         after: Option<ProjectId>,
+        archived: bool,
     ) -> Result<Vec<Project>, Error> {
-        let prefix = prefix.to_lowercase();
+        let term = term.to_lowercase();
         Ok(self
             .state
             .index
             .values()
             .filter(|p| {
                 p.organization_id == self.requested
+                    && p.archived == archived
                     && after.is_none_or(|a| p.id.into_uuid() > a.into_uuid())
-                    && p.name.to_lowercase().starts_with(&prefix)
+                    && p.name.to_lowercase().contains(&term)
             })
             .take(50)
             .cloned()
             .collect())
     }
-    async fn list_projects(&mut self, after: Option<ProjectId>) -> Result<Vec<Project>, Error> {
+    async fn list_projects(
+        &mut self,
+        after: Option<ProjectId>,
+        archived: bool,
+    ) -> Result<Vec<Project>, Error> {
         self.state.list_reads += 1;
         Ok(self
             .state
@@ -166,6 +166,7 @@ impl ProjectRepository for Work {
             .values()
             .filter(|p| {
                 p.organization_id == self.requested
+                    && p.archived == archived
                     && after.is_none_or(|a| p.id.into_uuid() > a.into_uuid())
             })
             .take(50)
@@ -303,23 +304,40 @@ async fn authorized_first_page_hits_skip_storage_and_other_reads_bypass_the_cach
         .unwrap();
     let cache = Arc::new(EmptyPage::default());
     let service = service.with_cache(cache.clone());
-    assert!(service.list(&member, org, None).await.unwrap().is_empty());
+    assert!(
+        service
+            .list(&member, org, None, false)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(memory.state.lock().unwrap().list_reads, 0);
     assert!(matches!(
-        service.list(&stranger, org, None).await,
+        service.list(&stranger, org, None, false).await,
         Err(Error::Forbidden)
     ));
     assert!(matches!(
-        service.list(&actor(), org, None).await,
+        service.list(&actor(), org, None, false).await,
         Err(Error::Unauthenticated)
     ));
     let next = service
-        .list(&member, org, Some(Uuid::nil().into()))
+        .list(&member, org, Some(Uuid::nil().into()), false)
         .await
         .unwrap();
     assert_eq!(next[0].id, project.id);
     assert_eq!(memory.state.lock().unwrap().list_reads, 1);
-    let found = service.search(&member, org, "Ind", None).await.unwrap();
+    let found = service
+        .search(&member, org, "nD", None, false)
+        .await
+        .unwrap();
     assert_eq!(found[0].id, project.id);
+    assert!(
+        service
+            .list(&member, org, None, true)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(memory.state.lock().unwrap().list_reads, 2);
     assert_eq!(cache.0.load(Ordering::Relaxed), 1);
 }

@@ -23,7 +23,7 @@ export function useSessionManagement() {
 		mutationKey: sessionChangeKey,
 		mutationFn: (change: SessionChange) => changeSession(client, change),
 		onSettled: async () => {
-			// Even a lost response may have rotated or revoked this browser’s session.
+			// Even a lost response may have revoked this browser’s session.
 			sessionNotifier.notify();
 			const current = await recheck();
 			if (current && current.id === account.id) {

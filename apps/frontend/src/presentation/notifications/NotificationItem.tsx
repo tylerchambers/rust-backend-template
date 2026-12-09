@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { Check } from "lucide-react";
 import type { JSX } from "react";
 import { useDismissNotification } from "../../application/notifications";
@@ -12,24 +13,27 @@ import {
 import type { Notification } from "../../infrastructure/notifications";
 import { workspaceError } from "../../infrastructure/workspaceResponse";
 import { cn } from "../../lib/utils";
+import { InvitationStatusBadge } from "../shared/StatusBadge";
 
 function notificationTitle(notification: Notification): string {
 	switch (notification.kind) {
 		case "project.created":
 			return `New project: ${notification.payload.projectName}`;
+		case "invitation.received":
+			return `${notification.payload.inviterName} invited you to ${notification.organizationName}`;
 		case "invitation.accepted":
 			return `${notification.payload.inviteeEmail} accepted your invitation`;
-		default:
-			return "Notification";
 	}
 }
 
 export function NotificationItem({
 	notification,
 	compact = false,
+	onNavigate,
 }: {
 	notification: Notification;
 	compact?: boolean;
+	onNavigate?: () => void;
 }): JSX.Element {
 	const dismissal = useDismissNotification();
 	const title = notificationTitle(notification);
@@ -40,6 +44,11 @@ export function NotificationItem({
 				: "Member"
 			: null;
 	const dismissed = notification.state === "dismissed";
+	const outcome =
+		notification.kind === "invitation.received" &&
+		notification.audience === "user"
+			? notification.payload.outcome
+			: null;
 
 	return (
 		<div
@@ -50,10 +59,25 @@ export function NotificationItem({
 		>
 			<div className="min-w-0 flex-1 space-y-1.5">
 				<div className="flex flex-wrap items-center gap-2">
-					<p className="text-sm font-medium leading-5 text-foreground">
-						{title}
+					<p className="min-w-0 [overflow-wrap:anywhere] text-sm font-medium leading-5 text-foreground">
+						{notification.kind === "invitation.received" &&
+						notification.audience === "mailbox" ? (
+							<Link
+								to="/invites"
+								onClick={onNavigate}
+								className="underline underline-offset-4"
+							>
+								{title}
+							</Link>
+						) : (
+							title
+						)}
 					</p>
-					{dismissed && <Badge variant="outline">Dismissed</Badge>}
+					{outcome ? (
+						<InvitationStatusBadge status={outcome} />
+					) : (
+						dismissed && <Badge variant="outline">Dismissed</Badge>
+					)}
 				</div>
 				{dismissal.isError && (
 					<p role="alert" className="text-xs text-destructive">
@@ -62,7 +86,7 @@ export function NotificationItem({
 					</p>
 				)}
 				<div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-					<span>
+					<span className="min-w-0 [overflow-wrap:anywhere]">
 						{notification.organizationName ?? "Organization unavailable"}
 					</span>
 					{role && <span>{role}</span>}

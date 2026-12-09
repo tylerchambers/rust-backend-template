@@ -115,7 +115,7 @@ test("a new browser obtains the CSRF cookie from the inert page before requestin
 		},
 		() => token,
 	);
-	await auth.requestLink(`  ${account.email}  `);
+	await auth.requestSignIn(`  ${account.email}  `);
 	expect(paths).toEqual(["GET /v1/auth/confirmation", "POST /v1/auth/request"]);
 });
 
@@ -128,7 +128,7 @@ test("a missing CSRF cookie after bootstrap never initiates a login request", as
 		},
 		() => "",
 	);
-	await expect(auth.requestLink(account.email)).rejects.toBeInstanceOf(
+	await expect(auth.requestSignIn(account.email)).rejects.toBeInstanceOf(
 		AuthenticationError,
 	);
 	expect(methods).toEqual(["GET"]);
@@ -175,7 +175,7 @@ test("rate limits do not look like a successful link request", async () => {
 	const auth = adapter(() =>
 		Response.json({ code: "rate_limited" }, { status: 429 }),
 	);
-	expect(await rejectionMessage(auth.requestLink(account.email))).toContain(
+	expect(await rejectionMessage(auth.requestSignIn(account.email))).toContain(
 		"Too many requests",
 	);
 });
@@ -207,13 +207,27 @@ test("CSRF cookie parsing tolerates whitespace and rejects duplicate csrf cookie
 	expect(parseCsrfCookie("other=1")).toBe("");
 });
 
+test("code sign-in preserves leading zeroes and sends the proof only in the protected request body", async () => {
+	const auth = adapter(async (request) => {
+		expect(request.url).toBe(`${origin}/v1/auth/confirm`);
+		expect(request.method).toBe("POST");
+		expect(request.headers.get("x-csrf-token")).toBe(cookie);
+		expect(await request.json()).toEqual({
+			email: account.email,
+			code: "012345",
+		});
+		return Response.json({ user_id: account.user_id });
+	});
+	await auth.confirmSignIn({ email: account.email, code: "012345" });
+});
+
 test("sign-in confirmation reports rate limits distinctly", async () => {
 	const auth = adapter(() =>
 		Response.json({ code: "rate_limited" }, { status: 429 }),
 	);
-	expect(await rejectionMessage(auth.confirmLink("a".repeat(64)))).toContain(
-		"Too many requests",
-	);
+	expect(
+		await rejectionMessage(auth.confirmSignIn({ token: "a".repeat(64) })),
+	).toContain("Too many requests");
 });
 
 test("concurrent CSRF bootstraps share one confirmation request and survive a single caller abort", async () => {
@@ -281,7 +295,7 @@ test("workspace client bootstraps missing CSRF on mutating writes and ignores /v
 	]);
 
 	await expect(
-		services.authentication.confirmLink("0".repeat(64)),
+		services.authentication.confirmSignIn({ token: "0".repeat(64) }),
 	).rejects.toBeInstanceOf(WorkspaceHttpError);
 	expect(unauthenticatedCalls).toBe(0);
 
@@ -313,6 +327,77 @@ test("blocked cookies during workspace writes fail before sending the write with
 	expect(workspaceError(failure)).toBe(
 		"Allow cookies for this site to continue.",
 	);
+});
+
+test("a pending email change reports the server's destination and whether this session can confirm", async () => {
+	const expiresAt = "2026-12-09T13:15:00Z";
+	const auth = adapter(() =>
+		Response.json({
+			pending: {
+				email: account.email,
+				expires_at: expiresAt,
+				requested_in_this_session: false,
+			},
+		}),
+	);
+	expect(await auth.pendingEmailChange(signal)).toEqual({
+		email: account.email,
+		expiresAt,
+		requestedInThisSession: false,
+	});
+	expect(
+		await adapter(() => Response.json({ pending: null })).pendingEmailChange(
+			signal,
+		),
+	).toBeNull();
+	await expect(
+		adapter(() => Response.json({})).pendingEmailChange(signal),
+	).rejects.toThrow();
+});
+
+test("account deletion review rejects incomplete membership evidence instead of trusting a partial list", async () => {
+	const row = {
+		id: account.user_id,
+		name: "Solo",
+		archived: true,
+		only_member: true,
+	};
+	const auth = adapter(() => Response.json([row]));
+	expect(await auth.deletionBlockers(signal)).toEqual([
+		{ id: row.id, name: row.name, archived: true, onlyMember: true },
+	]);
+	await expect(
+		adapter(() =>
+			Response.json([row, { ...row, only_member: null }]),
+		).deletionBlockers(signal),
+	).rejects.toThrow();
+	await expect(
+		adapter(() => Response.json([], { status: 503 })).deletionBlockers(signal),
+	).rejects.toBeInstanceOf(WorkspaceHttpError);
+	await expect(
+		adapter(() => Response.json([], { status: 206 })).deletionBlockers(signal),
+	).rejects.toBeInstanceOf(WorkspaceHttpError);
+});
+
+test("deleting a blocker submits the reviewed archive state and surfaces stale authorization", async () => {
+	const blocker = {
+		id: account.user_id,
+		name: "Solo",
+		archived: true,
+		onlyMember: true,
+	};
+	const auth = adapter((request) => {
+		expect(request.method).toBe("DELETE");
+		expect(new URL(request.url).pathname).toBe(
+			`/v1/me/deletion-blockers/${blocker.id}`,
+		);
+		expect(new URL(request.url).searchParams.get("archived")).toBe("true");
+		expect(request.headers.get("x-csrf-token")).toBe(cookie);
+		return Response.json({ code: "recent_sign_in_required" }, { status: 403 });
+	});
+	expect(
+		await rejectionMessage(auth.deleteBlockingOrganization(blocker)),
+	).toContain("Sign out and sign in again");
 });
 
 test("account writes send the CSRF header and put confirmation codes only in the request body", async () => {
@@ -358,9 +443,12 @@ test("only a recent-sign-in rejection tells the user to sign out and use a new l
 		Response.json({ code: "conflict" }, { status: 409 }),
 	);
 	expect(
+		await rejectionMessage(conflict.requestEmailChange(account.email)),
+	).toContain("email change is already pending");
+	expect(
 		await rejectionMessage(conflict.confirmEmailChange("proof")),
 	).toContain("already belongs to an account");
 	expect(await rejectionMessage(conflict.deleteAccount())).toContain(
-		"another active member an administrator",
+		"Review your organizations",
 	);
 });

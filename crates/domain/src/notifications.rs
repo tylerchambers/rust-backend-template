@@ -1,10 +1,11 @@
 use crate::{Error, NotificationId, OrganizationId, UserId};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotificationAudience {
     Organization,
+    Mailbox,
     User(UserId),
 }
 
@@ -13,6 +14,7 @@ impl NotificationAudience {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Organization => "organization",
+            Self::Mailbox => "mailbox",
             Self::User(_) => "user",
         }
     }
@@ -20,7 +22,7 @@ impl NotificationAudience {
     #[must_use]
     pub const fn recipient_user_id(self) -> Option<UserId> {
         match self {
-            Self::Organization => None,
+            Self::Organization | Self::Mailbox => None,
             Self::User(user_id) => Some(user_id),
         }
     }
@@ -29,12 +31,30 @@ impl NotificationAudience {
     ///
     /// # Errors
     /// Returns `Unavailable` when the persisted values do not describe exactly
-    /// one organization-wide or user-directed audience.
+    /// one organization-wide, mailbox-directed, or user-directed audience.
     pub fn resolve(audience: &str, recipient: Option<UserId>) -> Result<Self, Error> {
         match (audience, recipient) {
             ("organization", None) => Ok(Self::Organization),
+            ("mailbox", None) => Ok(Self::Mailbox),
             ("user", Some(user_id)) => Ok(Self::User(user_id)),
             _ => Err(Error::Unavailable),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InvitationOutcome {
+    Accepted,
+    Declined,
+}
+
+impl InvitationOutcome {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Accepted => "accepted",
+            Self::Declined => "declined",
         }
     }
 }
@@ -43,6 +63,10 @@ impl NotificationAudience {
 pub enum NotificationPayload {
     ProjectCreated {
         project_name: String,
+    },
+    InvitationReceived {
+        inviter_name: String,
+        outcome: Option<InvitationOutcome>,
     },
     InvitationAccepted {
         invitee_email: String,
@@ -55,6 +79,7 @@ impl NotificationPayload {
     pub const fn kind(&self) -> &'static str {
         match self {
             Self::ProjectCreated { .. } => "project.created",
+            Self::InvitationReceived { .. } => "invitation.received",
             Self::InvitationAccepted { .. } => "invitation.accepted",
         }
     }
@@ -64,6 +89,16 @@ impl NotificationPayload {
         match self {
             Self::ProjectCreated { project_name } => {
                 serde_json::json!({ "project_name": project_name })
+            }
+            Self::InvitationReceived {
+                inviter_name,
+                outcome,
+            } => {
+                let mut snapshot = serde_json::json!({ "inviter_name": inviter_name });
+                if let Some(outcome) = outcome {
+                    snapshot["outcome"] = serde_json::json!(outcome);
+                }
+                snapshot
             }
             Self::InvitationAccepted {
                 invitee_email,
@@ -88,6 +123,14 @@ impl NotificationPayload {
                     project_name: snapshot.project_name,
                 })
             }
+            "invitation.received" => {
+                let snapshot: InvitationReceivedSnapshot =
+                    serde_json::from_value(value).map_err(|_| Error::Unavailable)?;
+                Ok(Self::InvitationReceived {
+                    inviter_name: snapshot.inviter_name,
+                    outcome: snapshot.outcome,
+                })
+            }
             "invitation.accepted" => {
                 let snapshot: InvitationAcceptedSnapshot =
                     serde_json::from_value(value).map_err(|_| Error::Unavailable)?;
@@ -105,6 +148,13 @@ impl NotificationPayload {
 #[serde(deny_unknown_fields)]
 struct ProjectCreatedSnapshot {
     project_name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InvitationReceivedSnapshot {
+    inviter_name: String,
+    outcome: Option<InvitationOutcome>,
 }
 
 #[derive(Deserialize)]
@@ -171,14 +221,19 @@ pub struct Notification {
 impl Notification {
     #[must_use]
     pub fn dedupe_key(&self) -> String {
-        match self.audience {
-            NotificationAudience::Organization => format!(
+        match (self.audience, &self.payload) {
+            // A response changes who can see the original mailbox event, not its identity.
+            (NotificationAudience::Mailbox, _)
+            | (_, NotificationPayload::InvitationReceived { .. }) => {
+                format!("{}:{}:mailbox", self.payload.kind(), self.subject_id)
+            }
+            (NotificationAudience::Organization, _) => format!(
                 "{}:{}:organization:{}",
                 self.payload.kind(),
                 self.subject_id,
                 self.organization_id
             ),
-            NotificationAudience::User(user) => {
+            (NotificationAudience::User(user), _) => {
                 format!("{}:{}:user:{}", self.payload.kind(), self.subject_id, user)
             }
         }
@@ -208,7 +263,7 @@ impl Notification {
 
 #[cfg(test)]
 mod tests {
-    use super::{NotificationPayload, NotificationState};
+    use super::{InvitationOutcome, NotificationPayload, NotificationState};
     use crate::Error;
     use serde_json::json;
 
@@ -231,6 +286,14 @@ mod tests {
         for payload in [
             NotificationPayload::ProjectCreated {
                 project_name: "Apollo".into(),
+            },
+            NotificationPayload::InvitationReceived {
+                inviter_name: "sender@example.test".into(),
+                outcome: None,
+            },
+            NotificationPayload::InvitationReceived {
+                inviter_name: "sender@example.test".into(),
+                outcome: Some(InvitationOutcome::Declined),
             },
             NotificationPayload::InvitationAccepted {
                 invitee_email: "invitee@example.test".into(),

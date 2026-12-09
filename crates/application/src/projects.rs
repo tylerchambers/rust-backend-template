@@ -4,7 +4,7 @@ use domain::{Error, OrganizationId, Project, ProjectId};
 use std::sync::Arc;
 use uuid::Uuid;
 
-/// Best-effort, eventually consistent read projection; never an authority source.
+/// Best-effort first page of active projects; never an authority source.
 #[async_trait]
 pub trait ProjectCache: Send + Sync {
     async fn get(&self, organization: OrganizationId) -> Result<Option<Vec<Project>>, Error>;
@@ -22,13 +22,17 @@ pub trait ProjectRepository: Send {
     async fn insert_project(&mut self, project: &Project) -> Result<(), Error>;
     async fn load_project(&mut self, id: ProjectId) -> Result<Project, Error>;
     async fn save_project(&mut self, project: &Project, expected: i64) -> Result<(), Error>;
-    async fn delete_project(&mut self, id: ProjectId, expected: i64) -> Result<(), Error>;
     async fn search_projects(
         &mut self,
-        prefix: &str,
+        term: &str,
         after: Option<ProjectId>,
+        archived: bool,
     ) -> Result<Vec<Project>, Error>;
-    async fn list_projects(&mut self, after: Option<ProjectId>) -> Result<Vec<Project>, Error>;
+    async fn list_projects(
+        &mut self,
+        after: Option<ProjectId>,
+        archived: bool,
+    ) -> Result<Vec<Project>, Error>;
 }
 
 /// A project consumer cannot mutate membership authority.
@@ -51,7 +55,7 @@ pub trait ProjectRepository: Send {
 /// require. A project row is a single-tenant resource: the version check
 /// serializes concurrent writers, and the authority read already holds the
 /// organization row `FOR KEY SHARE`, ordering mutations against
-/// organization deletion. No mutation here touches identity, session or
+/// organization archiving. No mutation here touches identity, session or
 /// membership rows; any future project feature that does must adopt the
 /// phased ladder instead of extending this trait.
 #[async_trait]
@@ -193,47 +197,27 @@ impl Projects {
         Ok(())
     }
 
-    /// Permanently delete a project and its projection at the reviewed version.
-    ///
-    /// # Errors
-    /// Requires current admin authority. Rejects a missing or stale project.
-    pub async fn delete(
-        &self,
-        actor: &Actor,
-        org: OrganizationId,
-        id: ProjectId,
-        expected: i64,
-    ) -> Result<(), Error> {
-        let mut tx = self.uow.begin_projects(org).await?;
-        tx.require_admin(actor, org).await?;
-        tx.load_project(id).await?.expect_version(expected)?;
-        tx.delete_project(id, expected).await?;
-        tx.audit(actor, "project.deleted", id.into_uuid()).await?;
-        tx.commit_change(actor).await?;
-        self.invalidate(org).await;
-        Ok(())
-    }
-
     async fn invalidate(&self, org: OrganizationId) {
         if let Some(cache) = &self.cache {
             let _ = cache.invalidate(org).await;
         }
     }
 
-    /// Search one page of asynchronously indexed project names by literal prefix.
+    /// Search one page of indexed project names containing the literal term, ignoring case.
     ///
     /// # Errors
-    /// Rejects an invalid prefix or missing membership; propagates transaction errors.
+    /// Rejects an invalid term or missing membership; propagates transaction errors.
     pub async fn search(
         &self,
         actor: &Actor,
         org: OrganizationId,
-        prefix: &str,
+        term: &str,
         after: Option<ProjectId>,
+        archived: bool,
     ) -> Result<Vec<Project>, Error> {
-        domain::validate_name(prefix)?;
+        domain::validate_name(term)?;
         let mut tx = self.authorized(actor, org).await?;
-        let projects = tx.search_projects(prefix, after).await?;
+        let projects = tx.search_projects(term, after, archived).await?;
         tx.commit().await?;
         Ok(projects)
     }
@@ -261,21 +245,20 @@ impl Projects {
         actor: &Actor,
         org: OrganizationId,
         after: Option<ProjectId>,
+        archived: bool,
     ) -> Result<Vec<Project>, Error> {
         let mut tx = self.authorized(actor, org).await?;
-        if after.is_none()
-            && let Some(cache) = &self.cache
+        let cache = self.cache.as_ref().filter(|_| after.is_none() && !archived);
+        if let Some(cache) = cache
             && let Ok(Some(rows)) = cache.get(org).await
-            && rows.iter().all(|p| p.organization_id == org)
+            && rows.iter().all(|p| p.organization_id == org && !p.archived)
         {
             tx.commit().await?;
             return Ok(rows);
         }
-        let result = tx.list_projects(after).await?;
+        let result = tx.list_projects(after, archived).await?;
         tx.commit().await?;
-        if after.is_none()
-            && let Some(cache) = &self.cache
-        {
+        if let Some(cache) = cache {
             let _ = cache.put(org, &result).await;
         }
         Ok(result)

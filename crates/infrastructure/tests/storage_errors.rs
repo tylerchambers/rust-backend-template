@@ -30,7 +30,7 @@ async fn storage_failure_is_categorized_without_token_or_cause_leakage() {
         .finish();
     let _guard = tracing::subscriber::set_default(subscriber);
     let pool = sqlx::PgPool::connect_lazy("postgres://unused@127.0.0.1/unused").unwrap();
-    let db = infrastructure::postgres::Database::new(pool.clone()).unwrap();
+    let db = infrastructure::postgres::Database::new(pool.clone(), &[17; 32]).unwrap();
     pool.close().await;
     let secret = "sensitive-test-token".repeat(4);
     assert!(matches!(

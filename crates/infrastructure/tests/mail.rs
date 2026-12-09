@@ -4,7 +4,7 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
-use application::authentication::LoginMailer;
+use application::authentication::{LoginAudience, LoginChallenge, LoginMailer};
 #[tokio::test]
 async fn smtp_adapter_delivers_to_external_capture() {
     let mail = infrastructure::smtp::SmtpMailer::local_capture(
@@ -13,9 +13,16 @@ async fn smtp_adapter_delivers_to_external_capture() {
         "http://localhost:58039",
     )
     .unwrap();
-    mail.send_login("adapter@example.test", "capture-proof-not-a-real-token")
-        .await
-        .unwrap();
+    mail.send_login(
+        "adapter@example.test",
+        &LoginChallenge {
+            token: "capture-proof-not-a-real-token".into(),
+            code: "012345".into(),
+        },
+        LoginAudience::New,
+    )
+    .await
+    .unwrap();
 }
 
 #[test]
