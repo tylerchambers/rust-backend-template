@@ -1,0 +1,27 @@
+# Architectural Governance Task Pool
+
+Each round executes a closed loop: baseline verification → full migration of callers → deletion of replaced code → independent review → verification → anti-regression check → commit.
+
+## Active Batches
+
+| Round | Batch | Priority | Status | Target Files / Scope |
+| --- | --- | --- | --- | --- |
+| **R1** | **Enforceable Architecture & Fast-Feedback Quality Gates** | P0 | `done` | `justfile`, `Cargo.toml`, `tests/workspace.test.mjs`, `biome.json`, `crates/api/tests/contract.rs`, `crates/api/src/middleware/tests.rs`, `docs/governance/*` |
+| **R2** | **Domain Value Types, Export Hygiene & `PlatformAdministration` Boundary** | P0 | `in_progress` | `crates/domain`, `crates/application/{Cargo.toml,src/{lib,administration,clock,authentication,operator_auth,platform}.rs}`, `crates/api/src/{platform,operator_auth,invitations,notifications,state}.rs`, `crates/infrastructure/src/postgres/{platform_reads,platform_lifecycle,operator_auth,administration,invitations}.rs`, `openapi.json`, `sdk/src/schema.d.ts` |
+| **R3** | **Application Port Cohesion (`TenantTransaction`, `NotificationTransaction`, `SecurityLimiter`, `IssuedSession`)** | P1 | `pending` | `crates/domain/src/notifications.rs`, `crates/application/src/{transaction,notifications,projects,invitations,authentication}.rs`, `crates/infrastructure/src/{postgres/{transaction,notifications,projects,invitations},redis}.rs`, `crates/application/tests/*` |
+| **R4** | **Infrastructure Pool, Lock, GUC, Crypto, Error Logging & Config Hardening** | P0 | `pending` | `crates/infrastructure/src/{crypto.rs,redis.rs,smtp.rs,postgres/*}`, `crates/bootstrap/src/{config,services}.rs`, `apps/server/src/{config,services,main}.rs`, `crates/infrastructure/tests/*` |
+| **R5** | **API Adapter Cohesion (Cookies, Extractors, Single Header, GeoIP Port, Admin Admission Tests)** | P1 | `pending` | `crates/api/src/{cookies,authentication,sessions,operator_auth,platform,middleware/*,session_details,state,pagination,openapi,router}.rs`, `crates/infrastructure/src/system.rs`, `apps/server/src/main.rs`, `crates/api/tests/http.rs`, `tests/workspace.test.mjs` |
+| **R6** | **SDK Namespace Isolation & Shared Browser CSRF/Cursor/Error Protocol** | P0 | `pending` | `sdk/src/*`, `apps/frontend/src/infrastructure/{browser,authentication,workspaceClient,workspaceResponse,workspacePage,sessions}.ts`, `apps/admin/src/{api,resourcePages,main}.ts`, frontend/admin tests |
+| **R7** | **`apps/frontend` Cache Boundary Normalization, Shared `<Timestamp>`, `<SettingsSection>`, `@repo/ui` Hygiene** | P1 | `pending` | `packages/ui/*`, `apps/frontend/src/{application/*,presentation/*}`, `biome.json`, frontend tests |
+| **R8** | **`apps/admin` Boundary Decomposition, Query Key Authority, Typed Scope Guard & Unmount Teardown** | P1 | `pending` | `apps/admin/src/*`, `apps/admin/tests/*`, `biome.json`, `docs/adr-001.md` |
+
+## Pending Confirmation (Requires Product Decision, Schema Migration, or Breaking Tradeoff)
+
+| ID | Topic | Rationale & Decision Needed |
+| --- | --- | --- |
+| **P1** | **Raw bearer tokens passed to PostgreSQL `SECURITY DEFINER` SQL functions** | `accounts.rs:406` (`delete_account_exit_organization`), `operator_auth.rs`, `platform_reads.rs`, and `platform_lifecycle.rs` pass raw bearer strings into PL/pgSQL functions to hash inside Postgres, whereas customer auth/sessions hash in Rust first. Switching to pre-hashed `bytea` requires a forward SQL migration changing function signatures across 4 migrations' functions. |
+| **P2** | **`GET /v1/admin/auth/confirmation` HTML redirect target** | Currently reuses customer `pages/authentication.html` (`location.replace('/sign-in' + location.hash)`), which is a 404 on the admin host (`Caddyfile:78`, `tests/system/edge.mjs:189`). Pinned by `crates/api/src/middleware/tests.rs:150-194` and `crates/api/tests/contract.rs:258`. Needs product/contract decision on whether to serve an admin-specific page redirecting to `/` or a non-HTML CSRF bootstrap endpoint. |
+| **P3** | **Decomposing 18-method `IdentityRepository` (`Authentication` vs `Accounts` vs `SourceRateLimiter`)** | High test blast radius (~15 infrastructure integration tests import `IdentityRepository`), and ADR-001 already documents that transaction-atomic session/credential rules live in the identity adapter by design. Confirm whether splitting `SourceRateLimiter` and `Accounts` into separate services/ports is desired. |
+| **P4** | **Simplifying 3-hop `authority.rs` lock-ladder typestate (`PrecheckedAuthority` → `OrganizationLockedAuthority` → `UsersLockedAdminAuthority`)** | Currently verified by 14 `compile_fail` doctests in `crates/application`. Collapsing into single adapter methods (`authorize_admin`, matching `authorize_issuance`/`authorize_leave`/`authorize_change`) while keeping `StagedTenantWork` internal to `infrastructure` would delete ~250 LOC, trading application-layer compile-time lock-order enforcement for adapter-layer enforcement. |
+| **P5** | **Server startup behavior when `ADMIN_ORIGIN` is configured without `OPERATOR_ISSUER_PASSWORD`** | Currently boots with operator sign-in disabled (returning 503). Confirm whether production mode should fail fast on startup or keep explicit disabled mode (R4 adds sanitized error logging either way). |
+| **P6** | **Cross-app copy & feature parity (`"Admin"` vs `"Administrator"` role label; Dark mode toggle in Administration portal)** | Product/UX decisions; preserve existing labels and UI surfaces until confirmed. |

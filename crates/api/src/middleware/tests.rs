@@ -144,6 +144,12 @@ async fn every_documented_method_is_mounted_on_the_router() {
             );
         }
     }
+    for &path in crate::router::AUTH_ADMISSION_ROUTES {
+        assert!(
+            contract["paths"][path]["post"].is_object(),
+            "AUTH_ADMISSION_ROUTES entry {path} must be a documented POST route"
+        );
+    }
 }
 
 #[tokio::test]

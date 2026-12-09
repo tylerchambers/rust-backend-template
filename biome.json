@@ -44,6 +44,106 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": ["apps/frontend/src/**/*.{ts,tsx}"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["**/apps/admin/**", "admin"],
+										"message": "apps/frontend must remain isolated from apps/admin."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/admin/src/**/*.{ts,tsx}"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["**/apps/frontend/**", "frontend"],
+										"message": "apps/admin must remain isolated from apps/frontend."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/frontend/src/domain/**/*.{ts,tsx}"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"react",
+											"react-dom",
+											"@tanstack/react-query",
+											"@tanstack/react-router",
+											"@repo/ui",
+											"@repo/ui/*",
+											"rust-backend-template-sdk",
+											"**/infrastructure/**",
+											"**/application/**",
+											"**/presentation/**",
+											"**/bootstrap/**"
+										],
+										"message": "apps/frontend/src/domain must remain pure and independent of React, UI, routing, and infrastructure."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/frontend/src/infrastructure/**/*.{ts,tsx}"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"react",
+											"react-dom",
+											"@tanstack/react-router",
+											"@repo/ui/components/*",
+											"**/application/**",
+											"**/presentation/**",
+											"**/bootstrap/**"
+										],
+										"message": "apps/frontend/src/infrastructure must not depend on React, routing, UI, application, or presentation layers."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
 		}
 	],
 	"css": {

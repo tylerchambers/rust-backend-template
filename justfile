@@ -30,6 +30,7 @@ check-backend: _install (_contract "check")
     cargo fmt --all --check
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
     cargo test --locked -p domain -p application -p bootstrap
+    cargo test --locked -p api --lib --test contract
     bun test tests/workspace.test.mjs
 
 # Frontend and SDK checks: lint, types and unit tests.
