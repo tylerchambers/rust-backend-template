@@ -13,7 +13,7 @@ Each round executes a closed loop: baseline verification → full migration of c
 | **R5** | **API Adapter Cohesion (Cookies, Extractors, Single Header, GeoIP Port, Admin Admission Tests)** | P1 | `done` | `crates/api/src/{cookies,authentication,sessions,operator_auth,platform,middleware/*,session_details,state,pagination,openapi,router}.rs`, `crates/infrastructure/src/system.rs`, `apps/server/src/main.rs`, `crates/api/tests/http.rs`, `tests/workspace.test.mjs` |
 | **R6** | **SDK Namespace Isolation & Shared Browser CSRF/Cursor/Error Protocol** | P0 | `done` | `sdk/src/*`, `apps/frontend/src/infrastructure/{browser,authentication,workspaceClient,workspaceResponse,workspacePage,sessions}.ts`, `apps/admin/src/{api,resourcePages,main}.ts`, frontend/admin tests |
 | **R7** | **`apps/frontend` Cache Boundary Normalization, Shared `<Timestamp>`, `<SettingsSection>`, `@repo/ui` Hygiene** | P1 | `done` | `packages/ui/*`, `apps/frontend/src/{application/*,presentation/*}`, `biome.json`, frontend tests |
-| **R8** | **`apps/admin` Boundary Decomposition, Query Key Authority, Typed Scope Guard & Unmount Teardown** | P1 | `in_progress` | `apps/admin/src/*`, `apps/admin/tests/*`, `biome.json`, `docs/adr-001.md` |
+| **R8** | **`apps/admin` Boundary Decomposition, Query Key Authority, Typed Scope Guard & Unmount Teardown** | P1 | `done` | `apps/admin/src/*`, `apps/admin/tests/*`, `biome.json`, `docs/adr-001.md` |
 
 ## Pending Confirmation (Requires Product Decision, Schema Migration, or Breaking Tradeoff)
 

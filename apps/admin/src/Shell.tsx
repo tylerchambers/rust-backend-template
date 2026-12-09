@@ -26,6 +26,7 @@ import { useAdminApi } from "./context";
 import type { Collection, Operator } from "./models";
 import { titles } from "./navigation";
 import { OperatorSessionChecking } from "./operatorSession";
+import { operatorSessionKey } from "./resources";
 import { SignIn } from "./SignIn";
 
 const groups: { title: string; resources: Collection[] }[] = [
@@ -71,6 +72,12 @@ function SignedIn({
 			},
 		});
 	});
+	useEffect(() => {
+		return () => {
+			void cache.cancelQueries();
+			cache.clear();
+		};
+	}, [cache]);
 	const signOut = useMutation({
 		mutationFn: () => api.logout(),
 		onSuccess: sessionChanged,
@@ -176,7 +183,7 @@ export function SessionGate({
 }): JSX.Element {
 	const api = useAdminApi();
 	const session = useQuery({
-		queryKey: ["operator-session"],
+		queryKey: operatorSessionKey,
 		queryFn: ({ signal }) => api.me(signal),
 		retry: false,
 		networkMode: "always",
@@ -184,6 +191,18 @@ export function SessionGate({
 	const { refetch } = session;
 	const channelRef = useRef<BroadcastChannel | null>(null);
 	const [crossTabCheck, setCrossTabCheck] = useState(false);
+	useEffect(() => {
+		const recheck = () => {
+			if (document.visibilityState === "hidden") return;
+			void refetch();
+		};
+		window.addEventListener("focus", recheck);
+		document.addEventListener("visibilitychange", recheck);
+		return () => {
+			window.removeEventListener("focus", recheck);
+			document.removeEventListener("visibilitychange", recheck);
+		};
+	}, [refetch]);
 	useEffect(() => {
 		if (typeof BroadcastChannel === "undefined") return;
 		const channel = new BroadcastChannel(channelName);

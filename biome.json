@@ -188,6 +188,44 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": [
+				"apps/admin/src/api.ts",
+				"apps/admin/src/models.ts",
+				"apps/admin/src/resources.ts",
+				"apps/admin/src/resourcePages.ts",
+				"apps/admin/src/operatorSession.ts",
+				"apps/admin/src/context.ts"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"react-dom",
+											"@repo/ui/components/*",
+											"./catalog",
+											"./Shell",
+											"./Changes",
+											"./CollectionView",
+											"./ResourcePage",
+											"./SignIn",
+											"./AuditFilter",
+											"./navigation"
+										],
+										"message": "Keep apps/admin data, model, and query modules independent of presentation components."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
 		}
 	],
 	"css": {

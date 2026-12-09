@@ -7,7 +7,7 @@ import {
 } from "@repo/ui/components/page-header";
 import { PagedCollection } from "@repo/ui/components/paged-collection";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { type JSX, type ReactNode, useEffect, useState } from "react";
+import { type JSX, type ReactNode, useEffect, useMemo, useState } from "react";
 import { AuditFilter } from "./AuditFilter";
 import { errorMessage } from "./api";
 import type { TableSpec } from "./catalog";
@@ -41,7 +41,7 @@ export function CollectionView<T extends Record<string, unknown>>({
 		return () => clearTimeout(timer);
 	}, [search]);
 	const result = useInfiniteQuery(resourcePages(api, scope, spec, q, filters));
-	const rows = result.data?.pages.flat() ?? [];
+	const rows = useMemo(() => result.data?.pages.flat() ?? [], [result.data]);
 	const filtered = q !== "" || Object.keys(filters).length > 0;
 	const noun = title.toLowerCase();
 	const Heading = nested ? SectionHeader : PageHeader;

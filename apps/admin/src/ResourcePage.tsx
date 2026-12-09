@@ -25,6 +25,7 @@ import {
 import { useAdminApi } from "./context";
 import type { Collection } from "./models";
 import { titles } from "./navigation";
+import { resourceDetailKey } from "./resources";
 
 function Detail<T extends { id: string }>({
 	spec,
@@ -36,7 +37,7 @@ function Detail<T extends { id: string }>({
 	const api = useAdminApi();
 	const { resource, noun } = spec;
 	const query = useQuery({
-		queryKey: ["detail", resource, id],
+		queryKey: resourceDetailKey(resource, id),
 		queryFn: ({ signal }) => api.detail(resource, id, spec.schema, signal),
 	});
 	const row = query.data;

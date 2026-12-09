@@ -46,6 +46,14 @@ export function errorMessage(error: unknown): string {
 	return "The service could not be reached. Check your connection and try again.";
 }
 
+function readStringField(row: unknown, key: string): string | undefined {
+	if (typeof row !== "object" || row === null || !Object.hasOwn(row, key)) {
+		return undefined;
+	}
+	const value = (row as Record<string, unknown>)[key];
+	return typeof value === "string" ? value : undefined;
+}
+
 const statusMessages: Readonly<Record<number, string>> = {
 	400: "The server could not accept the request. Review the details and try again.",
 	401: "Your operator session has expired. Sign in again to continue.",
@@ -199,15 +207,7 @@ export class AdminApi {
 		if (expected) {
 			const key =
 				scope.resource === "memberships" ? "account_id" : "organization_id";
-			if (
-				page.some(
-					(row) =>
-						typeof row !== "object" ||
-						row === null ||
-						!(key in row) ||
-						Reflect.get(row, key) !== expected,
-				)
-			) {
+			if (page.some((row) => readStringField(row, key) !== expected)) {
 				throw new AdminError(
 					"The service returned records outside the requested collection.",
 				);
