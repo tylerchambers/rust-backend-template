@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { type JSX, useState } from "react";
+import { type JSX, type RefObject, useMemo, useRef, useState } from "react";
 import { useAccountSession } from "../application/accountSession";
 import { useBackend } from "../application/backend";
 import {
@@ -7,14 +7,7 @@ import {
 	useChangeMember,
 } from "../application/teamManagement";
 import { Button } from "../components/ui/button";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "../components/ui/table";
+import { type DataColumn, DataTable } from "../components/ui/data-table";
 import type { Member } from "../domain/team";
 import { roleLabel } from "../domain/workspace";
 import { memberList } from "../infrastructure/members";
@@ -31,10 +24,12 @@ function MemberActions({
 	organizationId,
 	member,
 	onSuccess,
+	fallbackFocusRef,
 }: {
 	organizationId: string;
 	member: Member;
 	onSuccess: (notice: string) => void;
+	fallbackFocusRef: RefObject<HTMLElement | null>;
 }): JSX.Element {
 	const { account } = useAccountSession();
 	const changeMember = useChangeMember(organizationId, member.userId);
@@ -50,7 +45,7 @@ function MemberActions({
 
 	return (
 		<>
-			<div className="flex flex-wrap items-center gap-2">
+			<div className="inline-flex items-center gap-2">
 				<Button
 					variant="outline"
 					size="sm"
@@ -70,12 +65,13 @@ function MemberActions({
 						aria-label={`Remove member ${label}`}
 						onClick={() => setDraft({ action: "remove_member" })}
 					>
-						Remove member
+						Remove
 					</Button>
 				)}
 			</div>
 			{activeDraft && (
 				<ConfirmAction
+					fallbackFocusRef={fallbackFocusRef}
 					destructive={activeDraft.action === "remove_member"}
 					label={
 						activeDraft.action === "change_role"
@@ -112,9 +108,47 @@ function OrganizationMembers({
 	const { account } = useAccountSession();
 	const members = useInfiniteQuery(memberList(client, organizationId, isAdmin));
 	const [notice, setNotice] = useState("");
+	const section = useRef<HTMLElement>(null);
+	const columns = useMemo<DataColumn<Member>[]>(() => {
+		const identity: DataColumn<Member> = {
+			id: "member",
+			header: "Member",
+			meta: { kind: "primary", headerClassName: "min-w-36" },
+			cell: ({ row: { original: member } }) =>
+				member.email ??
+				(member.userId === account.id ? "You" : "Organization member"),
+		};
+		const role: DataColumn<Member> = {
+			accessorKey: "isAdmin",
+			header: "Role",
+			meta: { mobileLabel: "Role", headerClassName: "sm:w-28" },
+			cell: ({ row }) => <RoleBadge isAdmin={row.original.isAdmin} />,
+		};
+		if (!isAdmin) return [identity, role];
+		return [
+			identity,
+			role,
+			{
+				id: "actions",
+				header: "Actions",
+				meta: { kind: "actions" },
+				cell: ({ row: { original: member } }) =>
+					members.isSuccess && (member.userId !== account.id || canLeave) ? (
+						<MemberActions
+							organizationId={organizationId}
+							member={member}
+							onSuccess={setNotice}
+							fallbackFocusRef={section}
+						/>
+					) : null,
+			},
+		];
+	}, [account.id, canLeave, isAdmin, members.isSuccess, organizationId]);
 
 	return (
 		<section
+			ref={section}
+			tabIndex={-1}
 			aria-label="Organization members"
 			aria-busy={members.isFetching}
 			className="space-y-4"
@@ -130,61 +164,16 @@ function OrganizationMembers({
 				loadingText="Loading members…"
 				loadMoreLabel="Load more members"
 			>
-				{(rows) => {
-					return (
-						<Table aria-label="Members">
-							<TableHeader>
-								<TableRow>
-									<TableHead scope="col">Member</TableHead>
-									<TableHead scope="col" className="w-28">
-										Role
-									</TableHead>
-									{isAdmin && <TableHead scope="col">Actions</TableHead>}
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{rows.length === 0 && (
-									<TableRow>
-										<TableCell
-											colSpan={isAdmin ? 3 : 2}
-											className="py-8 text-center text-muted-foreground"
-										>
-											No organization members.
-										</TableCell>
-									</TableRow>
-								)}
-								{rows.map((member) => {
-									const protectedAdmin =
-										member.userId === account.id && !canLeave;
-									return (
-										<TableRow key={member.userId}>
-											<TableCell className="font-medium">
-												{member.email ??
-													(member.userId === account.id
-														? "You"
-														: "Organization member")}
-											</TableCell>
-											<TableCell>
-												<RoleBadge isAdmin={member.isAdmin} />
-											</TableCell>
-											{isAdmin && (
-												<TableCell>
-													{members.isSuccess && !protectedAdmin && (
-														<MemberActions
-															organizationId={organizationId}
-															member={member}
-															onSuccess={setNotice}
-														/>
-													)}
-												</TableCell>
-											)}
-										</TableRow>
-									);
-								})}
-							</TableBody>
-						</Table>
-					);
-				}}
+				{(rows) => (
+					<DataTable
+						data={rows}
+						columns={columns}
+						getRowId={(member) => member.userId}
+						label="Members"
+						empty="No organization members."
+						narrowLayout={isAdmin ? "stacked" : "table"}
+					/>
+				)}
 			</PagedQuery>
 		</section>
 	);

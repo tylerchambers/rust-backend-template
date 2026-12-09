@@ -1,22 +1,37 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
-import { type JSX, useRef, useState } from "react";
+import { type JSX, useMemo, useRef, useState } from "react";
 import { useBackend } from "../application/backend";
 import { applyOrganizationChange } from "../application/organizationLifecycle";
 import { Button } from "../components/ui/button";
+import { type DataColumn, DataTable } from "../components/ui/data-table";
 import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "../components/ui/table";
-import { organizationList } from "../infrastructure/organizations";
+	type Organization,
+	organizationList,
+} from "../infrastructure/organizations";
 import { ConfirmAction } from "./ConfirmAction";
 import { PagedQuery } from "./shared/PagedQuery";
 import { PageHeader } from "./shared/PageHeader";
+
+type ListedOrganization = Pick<Organization, "id" | "name" | "isAdmin">;
+
+const activeColumns: DataColumn<ListedOrganization>[] = [
+	{
+		accessorKey: "name",
+		header: "Organization",
+		meta: { kind: "primary" },
+		cell: ({ row: { original: org } }) => (
+			<Link
+				to="/organizations/$organizationId"
+				params={{ organizationId: org.id }}
+				className="text-link"
+			>
+				{org.name}
+			</Link>
+		),
+	},
+];
 
 export function Organizations(): JSX.Element {
 	const client = useBackend();
@@ -32,16 +47,45 @@ export function Organizations(): JSX.Element {
 	const organizations = archived ? archivedList : activeList;
 	const hasArchives =
 		archivedList.isSuccess && Boolean(archivedList.data.pages[0]?.length);
+	const columns = useMemo<DataColumn<ListedOrganization>[]>(
+		() =>
+			archived
+				? [
+						{
+							accessorKey: "name",
+							header: "Organization",
+							meta: { kind: "primary" },
+						},
+						{
+							id: "actions",
+							header: "Actions",
+							meta: { kind: "actions" },
+							cell: ({ row: { original: org } }) =>
+								org.isAdmin && (
+									<Button
+										variant="ghost"
+										size="sm"
+										disabled={!organizations.isSuccess}
+										onClick={() => setRestoreId(org.id)}
+									>
+										Restore
+									</Button>
+								),
+						},
+					]
+				: activeColumns,
+		[archived, organizations.isSuccess],
+	);
 	return (
 		<div className="space-y-6">
 			<PageHeader
 				title="Organizations"
 				actions={
-					<div className="flex items-center gap-2">
+					<>
 						{(archived || hasArchives) && (
 							<Button
 								ref={filter}
-								variant="ghost"
+								variant="outline"
 								onClick={() => setArchived(!archived)}
 							>
 								{archived ? "View active" : "View archived"}
@@ -53,7 +97,7 @@ export function Organizations(): JSX.Element {
 								New organization
 							</Link>
 						</Button>
-					</div>
+					</>
 				}
 			/>
 			<section
@@ -75,57 +119,20 @@ export function Organizations(): JSX.Element {
 								: undefined;
 						return (
 							<>
-								<Table
-									aria-label={
+								<DataTable
+									label={
 										archived ? "Archived organizations" : "Active organizations"
 									}
-								>
-									<TableHeader>
-										<TableRow>
-											<TableHead scope="col">Organization</TableHead>
-										</TableRow>
-									</TableHeader>
-									<TableBody>
-										{rows.length === 0 && (
-											<TableRow>
-												<TableCell className="py-8 text-center text-muted-foreground">
-													{archived
-														? "No archived organizations."
-														: "No organizations yet."}
-												</TableCell>
-											</TableRow>
-										)}
-										{rows.map((org) => (
-											<TableRow key={org.id}>
-												<TableCell className="font-medium">
-													{archived ? (
-														<div className="flex items-center justify-between gap-3">
-															{org.name}
-															{org.isAdmin && (
-																<Button
-																	variant="ghost"
-																	size="sm"
-																	disabled={!organizations.isSuccess}
-																	onClick={() => setRestoreId(org.id)}
-																>
-																	Restore
-																</Button>
-															)}
-														</div>
-													) : (
-														<Link
-															to="/organizations/$organizationId"
-															params={{ organizationId: org.id }}
-															className="rounded-sm text-primary underline-offset-4 hover:underline"
-														>
-															{org.name}
-														</Link>
-													)}
-												</TableCell>
-											</TableRow>
-										))}
-									</TableBody>
-								</Table>
+									data={rows}
+									columns={columns}
+									getRowId={(org) => org.id}
+									narrowLayout={archived ? "stacked" : "table"}
+									empty={
+										archived
+											? "No archived organizations."
+											: "No organizations yet."
+									}
+								/>
 								{restore && (
 									<ConfirmAction
 										label="Restore organization"

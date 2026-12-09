@@ -13,7 +13,6 @@ import {
 	CardContent,
 	CardDescription,
 	CardHeader,
-	CardTitle,
 } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { authenticationMessage } from "../infrastructure/authentication";
@@ -73,15 +72,13 @@ export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 	return (
 		<Card className="mx-auto w-full max-w-md">
 			<CardHeader>
-				<CardTitle>
-					<h1 className="text-xl font-semibold tracking-tight">
-						{step === "request"
-							? "Welcome to Project desk"
-							: step === "sent"
-								? "Check your inbox"
-								: "Sign in with a code"}
-					</h1>
-				</CardTitle>
+				<h1>
+					{step === "request"
+						? "Welcome to Project desk"
+						: step === "sent"
+							? "Check your inbox"
+							: "Sign in with a code"}
+				</h1>
 				<CardDescription className="wrap-anywhere">
 					{step === "request"
 						? "Sign in or create an account with your email address."
@@ -147,7 +144,7 @@ export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 						</Button>
 						<Button
 							type="button"
-							variant="ghost"
+							variant="outline"
 							disabled={pending}
 							onClick={() => {
 								setError("");

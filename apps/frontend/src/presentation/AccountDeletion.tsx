@@ -47,21 +47,22 @@ function BlockerRow({
 }): JSX.Element {
 	return (
 		<TableRow>
-			<TableCell className="px-2 wrap-anywhere sm:px-4">
+			<TableCell className="wrap-anywhere">
 				{blocker.name}
 				{blocker.archived && " (archived)"}
 			</TableCell>
-			<TableCell className="w-px px-2 sm:px-4">
-				<div className="flex items-center justify-end gap-1">
+			<TableCell variant="actions">
+				<div className="inline-flex items-center gap-1">
 					{blocker.archived ? (
 						<Button
 							ref={returnAction === "restore" ? returnFocusRef : undefined}
 							size="sm"
 							variant="outline"
+							aria-label="Restore organization"
 							disabled={disabled}
 							onClick={() => onChoose("restore")}
 						>
-							Restore organization
+							Restore
 						</Button>
 					) : (
 						<Button asChild size="sm" variant="outline">
@@ -171,7 +172,7 @@ function DeletionReview({
 			}}
 		>
 			<DialogContent
-				className="max-h-[calc(100dvh-2rem)] max-w-2xl grid-cols-[minmax(0,1fr)] overflow-y-auto p-4 sm:p-6"
+				className="max-w-2xl grid-cols-[minmax(0,1fr)]"
 				onOpenAutoFocus={(event) => {
 					event.preventDefault();
 					const target = returnFocusRef.current;
@@ -197,13 +198,11 @@ function DeletionReview({
 				) : !reviewed ? (
 					<LoadingNotice text="Checking organizations…" />
 				) : (
-					<Table aria-label="Blocking organizations">
+					<Table aria-label="Blocking organizations" narrowLayout="stacked">
 						<TableHeader>
 							<TableRow>
-								<TableHead scope="col" className="px-2 sm:px-4">
-									Organization
-								</TableHead>
-								<TableHead scope="col" className="px-2 text-right sm:px-4">
+								<TableHead scope="col">Organization</TableHead>
+								<TableHead scope="col" className="w-px text-right">
 									Actions
 								</TableHead>
 							</TableRow>

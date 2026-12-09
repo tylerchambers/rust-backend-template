@@ -172,27 +172,28 @@ try {
 	const { id: projectId } = await projectResponse.json();
 	await page.waitForURL(`${origin}/organizations/${org}`);
 	await projectsTable.getByRole("link", { name: "First project" }).click();
-	await page.getByRole("button", { name: "Rename project" }).click();
+	const projectSettingsLink = { name: "Project settings", exact: true };
+	await page.getByRole("link", projectSettingsLink).click();
+	const projectName = page.getByLabel("Project name");
+	const saveProject = page.getByRole("button", { name: "Save changes" });
+	await projectName.fill("Renamed project");
 	const otherTab = await context.newPage();
 	await otherTab.goto(page.url());
-	await otherTab.getByRole("button", { name: "Rename project" }).click();
+	await otherTab.getByLabel("Project name").fill("Another editor's project");
+	await otherTab.getByRole("button", { name: "Save changes" }).click();
 	await otherTab
-		.getByLabel("New project name")
-		.fill("Another editor's project");
-	await otherTab.getByRole("button", { name: "Save name" }).click();
-	await otherTab
-		.getByRole("heading", { name: "Another editor's project", exact: true })
+		.getByRole("heading", {
+			name: "Another editor's project settings",
+			level: 1,
+		})
 		.waitFor();
-	await page.getByLabel("New project name").fill("Renamed project");
-	await page.getByRole("button", { name: "Save name" }).click();
-	await page.getByRole("alert").getByText("Another editor's project").waitFor();
-	assert.equal(
-		await page.getByLabel("New project name").inputValue(),
-		"Renamed project",
-	);
+	await saveProject.click();
 	await page
-		.getByRole("button", { name: "Continue with this version" })
-		.click();
+		.getByRole("alert")
+		.getByText("Current name: Another editor's project")
+		.waitFor();
+	assert.equal(await projectName.inputValue(), "Renamed project");
+	await page.getByRole("button", { name: "Keep my draft" }).click();
 	// Hold the write until the editor unmounts and its replacement list has refetched.
 	const pendingRename = Promise.withResolvers();
 	await page.route(
@@ -202,7 +203,7 @@ try {
 			times: 1,
 		},
 	);
-	await page.getByRole("button", { name: "Save name" }).click();
+	await saveProject.click();
 	const timeout = setTimeout(() => {
 		pendingRename.reject(new Error("Timed out waiting for the project PATCH"));
 	}, 5000);
@@ -406,16 +407,29 @@ try {
 	await page.getByLabel("Project name").fill("Member project");
 	await page.getByRole("button", { name: "Create project" }).click();
 	await projectsTable.getByRole("link", { name: "Member project" }).click();
-	await page.getByRole("button", { name: "Rename project" }).click();
-	await page.getByLabel("New project name").fill("Member's update");
-	await page.getByRole("button", { name: "Save name" }).click();
-	await page.getByRole("heading", { name: "Member's update" }).waitFor();
+	await page.getByRole("link", projectSettingsLink).click();
+	await projectName.fill("Member's update");
+	await saveProject.click();
+	await page
+		.getByRole("heading", { name: "Member's update settings", level: 1 })
+		.waitFor();
 	await organizationCrumb(page).click();
 	await projectsTable.getByRole("link", { name: "Member's update" }).waitFor();
 	await page.getByRole("link", settingsLink).click();
 	const me = await (await page.request.get("/v1/me")).json();
 	const roster = page.getByRole("region", { name: "Organization members" });
 	await roster.getByText("You", { exact: true }).waitFor();
+	const general = page.getByRole("region", { name: "General", exact: true });
+	await general.getByText("Browser tenant", { exact: true }).waitFor();
+	assert.equal(await general.getByRole("textbox").count(), 0);
+	assert.equal(
+		await page.getByRole("button", { name: "Save changes" }).count(),
+		0,
+	);
+	assert.equal(
+		await page.getByRole("button", { name: "Archive organization" }).count(),
+		0,
+	);
 	assert.equal(await roster.getByText(me.user_id).count(), 0);
 	assert.equal(await roster.getByText(email, { exact: true }).count(), 0);
 	assert.equal(await inviteMember.count(), 0);

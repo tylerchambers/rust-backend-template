@@ -171,7 +171,8 @@ try {
 	await member.goto("/notifications");
 	await member.getByRole("tab", { name: "Dismissed", exact: true }).click();
 	const declinedNotice = member
-		.getByRole("listitem")
+		.getByRole("table", { name: "Notifications" })
+		.getByRole("row")
 		.filter({ hasText: `${adminEmail} invited you to Lifecycle workspace` });
 	await declinedNotice.getByText(/^declined$/i).waitFor();
 	assert.equal(await declinedNotice.getByRole("link").count(), 0);
@@ -194,25 +195,48 @@ try {
 	await post(member, `/v1/me/invitations/${next.id}/accept`, undefined, 204);
 
 	await member.goto(`/organizations/${org}`);
-	await member.getByLabel("Search projects", { exact: true }).fill("Ex Nee");
 	const search = member.waitForResponse(
 		(response) =>
 			new URL(response.url()).pathname === projects &&
 			new URL(response.url()).searchParams.has("q"),
 	);
-	await member.getByRole("button", { name: "Search", exact: true }).click();
+	await member
+		.getByRole("searchbox", { name: "Filter projects" })
+		.fill("Ex Nee");
 	const matches = await (await search).json();
 	assert.deepEqual(
 		matches.map((row) => row.id),
 		[project],
 	);
 	await member.getByRole("link", { name: "Index Needle", exact: true }).click();
+	await member
+		.getByRole("heading", { name: "Index Needle", level: 1 })
+		.waitFor();
 	assert.equal(
 		await member.getByRole("button", { name: "Delete project" }).count(),
 		0,
 	);
 	const detail = `${projects}/${project}`;
-	await admin.goto(`/organizations/${org}/projects/${project}`);
+	const projectPath = `/organizations/${org}/projects/${project}`;
+	const projectSettings = { name: "Project settings", exact: true };
+	await member.getByRole("link", projectSettings).click();
+	await member.waitForURL(`${origin}${projectPath}/settings`);
+	await admin.goto(`${projectPath}/settings`);
+	const memberLifecycle = member.getByRole("region", {
+		name: "Project lifecycle",
+	});
+	const archiveProject = memberLifecycle.getByRole("button", {
+		name: "Archive project",
+	});
+	await archiveProject.click();
+	const archiveDialog = member.getByRole("dialog", { name: "Archive project" });
+	assert.doesNotMatch(await archiveDialog.textContent(), /\bversion\b/i);
+	await archiveDialog.getByRole("button", { name: "Cancel" }).click();
+	await archiveProject.and(member.locator(":focus")).waitFor();
+	const memberName = member.getByLabel("Project name");
+	const memberSave = member.getByRole("button", { name: "Save changes" });
+	const draft = admin.getByLabel("Project name");
+	const saveProject = admin.getByRole("button", { name: "Save changes" });
 	let renameRequests = 0;
 	admin.on("request", (request) => {
 		const path = new URL(request.url()).pathname;
@@ -220,17 +244,14 @@ try {
 	});
 	for (const conflictOn of ["refetch", "submit"]) {
 		const requestsBefore = renameRequests;
-		await admin.getByRole("button", { name: "Rename project" }).click();
-		const draft = admin.getByLabel("New project name");
+		assert.equal(await draft.inputValue(), "Index Needle");
 		await draft.fill("Unpublished name");
 		await confirm(member, "Archive project");
 		await member.getByRole("button", { name: "Restore project" }).waitFor();
-		assert.equal(
-			await member.getByRole("button", { name: "Rename project" }).count(),
-			0,
-		);
+		await memberSave.waitFor({ state: "detached" });
+		assert.equal(await memberName.inputValue(), "Index Needle");
+		assert.ok(!(await memberName.isEditable()));
 
-		const save = admin.getByRole("button", { name: "Save name" });
 		if (conflictOn === "refetch") {
 			await admin.evaluate(() => window.dispatchEvent(new Event("focus")));
 		} else {
@@ -239,7 +260,7 @@ try {
 					response.request().method() === "PATCH" &&
 					new URL(response.url()).pathname === detail,
 			);
-			await save.click();
+			await saveProject.click();
 			assert.equal((await rejected).status(), 409);
 		}
 		await admin
@@ -247,25 +268,34 @@ try {
 			.getByText(/This project was archived/)
 			.waitFor();
 		assert.equal(await draft.inputValue(), "Unpublished name");
-		assert.equal(await save.isDisabled(), true);
+		assert.ok(await saveProject.isDisabled());
 		assert.equal(
-			await admin
-				.getByRole("button", { name: "Continue with this version" })
-				.count(),
+			await admin.getByRole("button", { name: "Keep my draft" }).count(),
 			0,
 		);
-		await admin.getByRole("button", { name: "Cancel", exact: true }).click();
-		await admin
-			.getByRole("heading", { name: "Index Needle", exact: true })
-			.waitFor();
 		await admin.getByRole("button", { name: "Restore project" }).waitFor();
+		await admin.getByRole("button", { name: "Cancel", exact: true }).click();
+		await draft.and(admin.locator(":focus")).waitFor();
+		await saveProject.waitFor({ state: "detached" });
+		assert.equal(await draft.inputValue(), "Index Needle");
+		assert.ok(!(await draft.isEditable()));
 		assert.equal(
 			renameRequests - requestsBefore,
 			conflictOn === "submit" ? 1 : 0,
 		);
 
-		await confirm(member, "Restore project");
-		await member.getByRole("button", { name: "Rename project" }).waitFor();
+		await memberLifecycle
+			.getByRole("button", { name: "Restore project" })
+			.click();
+		const restoreDialog = member.getByRole("dialog", {
+			name: "Restore project",
+		});
+		assert.doesNotMatch(await restoreDialog.textContent(), /\bversion\b/i);
+		await restoreDialog
+			.getByRole("button", { name: "Restore project" })
+			.click();
+		await memberSave.waitFor();
+		assert.ok(await memberName.isEditable());
 		await admin.reload();
 	}
 	assert.equal(
@@ -274,6 +304,19 @@ try {
 	);
 	await confirm(admin, "Archive project");
 	await admin.getByRole("button", { name: "Restore project" }).waitFor();
+	await admin.goto(projectPath);
+	await admin
+		.getByRole("heading", { name: "Index Needle", level: 1 })
+		.waitFor();
+	await admin.getByText("Archived", { exact: true }).waitFor();
+	assert.equal(
+		await admin.getByRole("button", { name: "Restore project" }).count(),
+		0,
+	);
+	await admin.getByRole("link", projectSettings).click();
+	await admin.getByRole("button", { name: "Restore project" }).waitFor();
+	assert.ok(!(await draft.isEditable()));
+	assert.equal(await saveProject.count(), 0);
 	await admin.goto(`/organizations/${org}`);
 	await admin.getByRole("link", { name: "Different project" }).waitFor();
 	assert.equal(
@@ -298,11 +341,31 @@ try {
 	);
 
 	await admin.goto(`/organizations/${org}/settings`);
-	await admin.getByLabel("Organization name").fill("Renamed workspace");
-	await confirm(admin, "Rename organization");
+	const general = admin.getByRole("region", { name: "General", exact: true });
+	const save = general.getByRole("button", { name: "Save changes" });
+	await save.waitFor();
+	assert.deepEqual(
+		await admin
+			.getByRole("main")
+			.getByRole("heading", { level: 2 })
+			.allTextContents(),
+		["General", "Members", "Invitations", "Organization lifecycle"],
+	);
+	assert.ok(await save.isDisabled());
+	await general.getByLabel("Organization name").fill("Renamed workspace");
+	await confirm(admin, "Save changes", "Rename organization");
 	await admin
 		.getByRole("heading", { name: "Renamed workspace settings" })
 		.waitFor();
+	const archive = admin
+		.getByRole("region", { name: "Organization lifecycle" })
+		.getByRole("button", { name: "Archive organization" });
+	await archive.click();
+	await admin
+		.getByRole("dialog", { name: "Archive organization" })
+		.getByRole("button", { name: "Cancel" })
+		.click();
+	await archive.and(admin.locator(":focus")).waitFor();
 	await confirm(admin, "Archive organization");
 	await admin.waitForURL(`${origin}/`);
 	assert.deepEqual(

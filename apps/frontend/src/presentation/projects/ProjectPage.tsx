@@ -1,17 +1,10 @@
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Pencil } from "lucide-react";
-import { type JSX, useEffect, useRef, useState } from "react";
+import { ArrowLeft } from "lucide-react";
+import type { JSX } from "react";
 import { z } from "zod";
 import { useBackend } from "../../application/backend";
 import { Button } from "../../components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "../../components/ui/card";
 import { organizationDetail } from "../../infrastructure/organizations";
 import { type Project, projectDetail } from "../../infrastructure/projects";
 import {
@@ -19,17 +12,27 @@ import {
 	workspaceError,
 } from "../../infrastructure/workspaceResponse";
 import { LoadingNotice, QueryErrorAlert } from "../shared/Feedback";
+import {
+	PageHeader,
+	SettingsLink,
+	SettingsSection,
+} from "../shared/PageHeader";
 import { ProjectStatusBadge } from "../shared/StatusBadge";
 import { WorkspaceBreadcrumbs } from "../WorkspaceBreadcrumbs";
 import { ProjectLifecycle } from "./ProjectLifecycle";
 import { RenameProject } from "./RenameProject";
 
-type ProjectParams = { organizationId: string; projectId: string };
+type ProjectParams = {
+	organizationId: string;
+	projectId: string;
+	page?: "detail" | "settings";
+};
 const uuid = z.uuid();
 
 function ProjectDetails({
 	organizationId,
 	projectId,
+	page = "detail",
 }: ProjectParams): JSX.Element {
 	const backend = useBackend();
 	const project = useQuery(projectDetail(backend, organizationId, projectId));
@@ -39,37 +42,32 @@ function ProjectDetails({
 		unavailable || isWorkspaceUnavailableToUser(organization.error)
 			? undefined
 			: organization.data;
+	const projectName = unavailable
+		? "Project"
+		: (project.data?.name ?? "Project");
 
 	return (
 		<div className="space-y-6">
 			<WorkspaceBreadcrumbs
-				current={unavailable ? "Project" : (project.data?.name ?? "Project")}
+				current={page === "settings" ? "Settings" : projectName}
+				project={
+					page === "settings" ? { id: projectId, name: projectName } : undefined
+				}
 				organizationId={organizationId}
 				organizationName={org?.name}
 			/>
-			<ProjectContent project={project} />
+			<ProjectContent project={project} settings={page === "settings"} />
 		</div>
 	);
 }
 
 function ProjectContent({
 	project,
+	settings,
 }: {
 	project: UseQueryResult<Project>;
+	settings: boolean;
 }): JSX.Element {
-	const [editing, setEditing] = useState(false);
-	const renameButtonRef = useRef<HTMLButtonElement | null>(null);
-	const headingRef = useRef<HTMLHeadingElement | null>(null);
-	const wasEditing = useRef(false);
-
-	useEffect(() => {
-		if (wasEditing.current && !editing) {
-			const target = renameButtonRef.current ?? headingRef.current;
-			target?.focus({ preventScroll: true });
-		}
-		wasEditing.current = editing;
-	}, [editing]);
-
 	if (project.isPending) return <LoadingNotice text="Loading project…" />;
 	if (project.isError) {
 		return (
@@ -82,55 +80,44 @@ function ProjectContent({
 		);
 	}
 
-	return (
-		<div className="space-y-4">
-			{editing ? (
-				<RenameProject
-					project={project.data}
-					onCancel={() => setEditing(false)}
-					onSaved={() => setEditing(false)}
-				/>
-			) : (
-				<div className="flex flex-wrap items-center gap-2">
-					<h1
-						ref={headingRef}
-						tabIndex={-1}
-						className="text-2xl font-semibold tracking-tight text-foreground"
-					>
-						{project.data.name}
-					</h1>
-					{!project.data.archived && (
-						<Button
-							ref={renameButtonRef}
-							variant="ghost"
-							size="icon-sm"
-							className="text-muted-foreground hover:text-foreground"
-							aria-label="Rename project"
-							title="Rename project"
-							onClick={() => setEditing(true)}
-						>
-							<Pencil className="size-4" aria-hidden="true" />
-						</Button>
-					)}
-				</div>
-			)}
-			<div className="flex flex-wrap items-center gap-2.5 text-sm text-muted-foreground">
-				<ProjectStatusBadge archived={project.data.archived} />
-				<span aria-hidden="true" className="text-border">
-					·
-				</span>
-				<span className="font-mono text-xs tabular-nums">
-					Version {project.data.version}
-				</span>
+	const record = project.data;
+	if (settings) {
+		return (
+			<div className="settings-sections">
+				<PageHeader title={`${record.name} settings`} />
+				<SettingsSection title="General">
+					<RenameProject project={record} />
+				</SettingsSection>
+				<SettingsSection title="Project lifecycle">
+					<ProjectLifecycle project={record} />
+				</SettingsSection>
 			</div>
-			{!editing && <ProjectLifecycle project={project.data} />}
-		</div>
+		);
+	}
+	return (
+		<PageHeader
+			title={record.name}
+			titleAction={
+				<>
+					<SettingsLink
+						to="/organizations/$organizationId/projects/$projectId/settings"
+						params={{
+							organizationId: record.organizationId,
+							projectId: record.id,
+						}}
+						label="Project settings"
+					/>
+					<ProjectStatusBadge archived={record.archived} />
+				</>
+			}
+		/>
 	);
 }
 
 export function ProjectPage({
 	organizationId,
 	projectId,
+	page = "detail",
 }: ProjectParams): JSX.Element {
 	const org = uuid.safeParse(organizationId.toLowerCase());
 	const id = uuid.safeParse(projectId.toLowerCase());
@@ -140,6 +127,7 @@ export function ProjectPage({
 				key={`${org.data}:${id.data}`}
 				organizationId={org.data}
 				projectId={id.data}
+				page={page}
 			/>
 		);
 	}
@@ -149,26 +137,16 @@ export function ProjectPage({
 				current="Invalid project link"
 				organizationId={org.data}
 			/>
-			<Card className="max-w-md">
-				<CardHeader>
-					<CardTitle>
-						<h1 className="text-xl font-semibold tracking-tight">
-							Invalid project link
-						</h1>
-					</CardTitle>
-					<CardDescription>
-						The project identifier in this link is not valid.
-					</CardDescription>
-				</CardHeader>
-				<CardContent>
-					<Button asChild variant="outline">
-						<Link to="/">
-							<ArrowLeft aria-hidden="true" />
-							Back to organizations
-						</Link>
-					</Button>
-				</CardContent>
-			</Card>
+			<PageHeader
+				title="Invalid project link"
+				description="The project identifier in this link is not valid."
+			/>
+			<Button asChild variant="outline">
+				<Link to="/">
+					<ArrowLeft aria-hidden="true" />
+					Back to organizations
+				</Link>
+			</Button>
 		</div>
 	);
 }

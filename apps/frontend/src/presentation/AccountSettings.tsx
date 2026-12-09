@@ -1,6 +1,7 @@
 import { type JSX, useId, useState } from "react";
 import { useSessionVerifying } from "../application/accountSession";
 import { useAccountSettings } from "../application/accountSettings";
+import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { authenticationMessage } from "../infrastructure/authentication";
@@ -36,11 +37,7 @@ function RequestEmailForm({
 					onChange={(event) => setEmail(event.target.value)}
 				/>
 			</FormField>
-			<Button
-				type="submit"
-				variant="outline"
-				disabled={disabled || !email.trim()}
-			>
+			<Button type="submit" disabled={disabled || !email.trim()}>
 				Send confirmation code
 			</Button>
 		</form>
@@ -120,16 +117,20 @@ export function AccountSettings(): JSX.Element {
 				/>
 			) : (
 				<>
-					<p className="text-sm" role="status">
-						{changeState.data.requestedInThisSession
-							? `Check ${changeState.data.email} for your confirmation code.`
-							: `A change to ${changeState.data.email} is pending. Enter the code in the browser where you requested it.`}{" "}
-						The code expires at{" "}
-						<time dateTime={changeState.data.expiresAt}>
-							{new Date(changeState.data.expiresAt).toLocaleTimeString()}
-						</time>
-						.
-					</p>
+					<Alert variant="info" role="status">
+						<AlertDescription>
+							<p className="wrap-anywhere">
+								{changeState.data.requestedInThisSession
+									? `Check ${changeState.data.email} for your confirmation code.`
+									: `A change to ${changeState.data.email} is pending. Enter the code in the browser where you requested it.`}{" "}
+								The code expires at{" "}
+								<time dateTime={changeState.data.expiresAt}>
+									{new Date(changeState.data.expiresAt).toLocaleTimeString()}
+								</time>
+								.
+							</p>
+						</AlertDescription>
+					</Alert>
 					{changeState.data.requestedInThisSession && (
 						<ConfirmEmailForm
 							key={changeState.data.expiresAt}

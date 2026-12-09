@@ -1,8 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Check } from "lucide-react";
-import type { JSX } from "react";
+import { type JSX, type RefObject, useCallback } from "react";
 import { useDismissNotification } from "../../application/notifications";
-import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
 	Tooltip,
@@ -10,10 +9,9 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "../../components/ui/tooltip";
+import { roleLabel } from "../../domain/workspace";
 import type { Notification } from "../../infrastructure/notifications";
 import { workspaceError } from "../../infrastructure/workspaceResponse";
-import { cn } from "../../lib/utils";
-import { InvitationStatusBadge } from "../shared/StatusBadge";
 
 function notificationTitle(notification: Notification): string {
 	switch (notification.kind) {
@@ -26,96 +24,143 @@ function notificationTitle(notification: Notification): string {
 	}
 }
 
-export function NotificationItem({
+export function NotificationSubject({
 	notification,
-	compact = false,
 	onNavigate,
 }: {
 	notification: Notification;
-	compact?: boolean;
 	onNavigate?: () => void;
+}): JSX.Element | string {
+	const title = notificationTitle(notification);
+	if (
+		notification.kind !== "invitation.received" ||
+		notification.audience !== "mailbox"
+	)
+		return title;
+	return (
+		<Link to="/invites" onClick={onNavigate} className="text-link">
+			{title}
+		</Link>
+	);
+}
+
+export function notificationRole(notification: Notification): string | null {
+	return notification.kind === "invitation.accepted"
+		? roleLabel(notification.payload.isAdmin)
+		: null;
+}
+
+export function NotificationTime({
+	notification,
+}: {
+	notification: Notification;
+}): JSX.Element {
+	return (
+		<time dateTime={notification.occurredAt} className="tabular-nums">
+			{new Date(notification.occurredAt).toLocaleString()}
+		</time>
+	);
+}
+
+export function DismissNotification({
+	notification,
+	fallback,
+	iconOnly = false,
+}: {
+	notification: Notification;
+	fallback: RefObject<HTMLElement | null>;
+	iconOnly?: boolean;
 }): JSX.Element {
 	const dismissal = useDismissNotification();
-	const title = notificationTitle(notification);
-	const role =
-		notification.kind === "invitation.accepted"
-			? notification.payload.isAdmin
-				? "Admin"
-				: "Member"
-			: null;
-	const dismissed = notification.state === "dismissed";
-	const outcome =
-		notification.kind === "invitation.received" &&
-		notification.audience === "user"
-			? notification.payload.outcome
-			: null;
+	const dismissAction = useCallback(
+		(button: HTMLButtonElement | null) => {
+			if (!button) return;
+			return () => {
+				if (button !== button.ownerDocument.activeElement) return;
+				const nextRow = button.closest("li, tr")?.nextElementSibling;
+				const nextControl =
+					nextRow?.querySelector<HTMLElement>("a[href], button");
+				(nextControl ?? fallback.current)?.focus();
+			};
+		},
+		[fallback],
+	);
 
-	return (
-		<div
-			className={cn(
-				"relative flex items-start gap-3 py-3.5 pl-4 pr-12",
-				compact && "py-3 pl-3 pr-12",
-			)}
+	const button = (
+		<Button
+			ref={dismissAction}
+			variant="ghost"
+			size={iconOnly ? "icon" : "sm"}
+			className={
+				iconOnly
+					? "h-full min-h-9 aria-disabled:opacity-50"
+					: "aria-disabled:opacity-50"
+			}
+			aria-label={`Dismiss notification: ${notificationTitle(notification)}`}
+			aria-disabled={dismissal.isPending}
+			onClick={() => {
+				if (!dismissal.isPending) dismissal.mutate(notification.id);
+			}}
 		>
-			<div className="min-w-0 flex-1 space-y-1.5">
-				<div className="flex flex-wrap items-center gap-2">
-					<p className="min-w-0 [overflow-wrap:anywhere] text-sm font-medium leading-5 text-foreground">
-						{notification.kind === "invitation.received" &&
-						notification.audience === "mailbox" ? (
-							<Link
-								to="/invites"
-								onClick={onNavigate}
-								className="underline underline-offset-4"
-							>
-								{title}
-							</Link>
-						) : (
-							title
-						)}
-					</p>
-					{outcome ? (
-						<InvitationStatusBadge status={outcome} />
-					) : (
-						dismissed && <Badge variant="outline">Dismissed</Badge>
-					)}
-				</div>
-				{dismissal.isError && (
-					<p role="alert" className="text-xs text-destructive">
-						Could not dismiss this notification:{" "}
-						{workspaceError(dismissal.error)}
-					</p>
-				)}
-				<div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-					<span className="min-w-0 [overflow-wrap:anywhere]">
+			{iconOnly ? <Check className="size-5" aria-hidden="true" /> : "Dismiss"}
+		</Button>
+	);
+	return (
+		<>
+			{iconOnly ? (
+				<TooltipProvider delayDuration={200}>
+					<Tooltip>
+						<TooltipTrigger asChild>{button}</TooltipTrigger>
+						<TooltipContent>Dismiss</TooltipContent>
+					</Tooltip>
+				</TooltipProvider>
+			) : (
+				button
+			)}
+			{dismissal.isError && (
+				<p
+					role="alert"
+					className="col-span-full max-w-48 whitespace-normal text-xs text-destructive-text"
+				>
+					Could not dismiss this notification: {workspaceError(dismissal.error)}
+				</p>
+			)}
+		</>
+	);
+}
+
+export function NotificationItem({
+	notification,
+	dismissFocusFallback,
+	onNavigate,
+}: {
+	notification: Notification;
+	dismissFocusFallback: RefObject<HTMLElement | null>;
+	onNavigate: () => void;
+}): JSX.Element {
+	const role = notificationRole(notification);
+	return (
+		<div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-3">
+			<div className="min-w-0 space-y-1 py-3">
+				<p className="wrap-anywhere font-medium">
+					<NotificationSubject
+						notification={notification}
+						onNavigate={onNavigate}
+					/>
+				</p>
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+					<span>
 						{notification.organizationName ?? "Organization unavailable"}
 					</span>
 					{role && <span>{role}</span>}
-					<time dateTime={notification.occurredAt} className="tabular-nums">
-						{new Date(notification.occurredAt).toLocaleString()}
-					</time>
+					<NotificationTime notification={notification} />
 				</div>
 			</div>
-			{!dismissed && (
-				<div className="absolute inset-y-0 right-2 flex">
-					<TooltipProvider delayDuration={200}>
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<Button
-									variant="ghost"
-									size="icon"
-									className="h-full min-h-9 shrink-0 text-muted-foreground"
-									aria-label={`Dismiss notification: ${title}`}
-									disabled={dismissal.isPending}
-									onClick={() => dismissal.mutate(notification.id)}
-								>
-									<Check className="size-5" aria-hidden="true" />
-								</Button>
-							</TooltipTrigger>
-							<TooltipContent>Dismiss</TooltipContent>
-						</Tooltip>
-					</TooltipProvider>
-				</div>
-			)}
+			<DismissNotification
+				notification={notification}
+				fallback={dismissFocusFallback}
+				iconOnly
+			/>
 		</div>
 	);
 }

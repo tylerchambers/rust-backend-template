@@ -1,17 +1,10 @@
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Plus, Settings } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import type { JSX } from "react";
 import { z } from "zod";
 import { useBackend } from "../application/backend";
 import { Button } from "../components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "../components/ui/card";
 import {
 	type Organization,
 	organizationDetail,
@@ -20,14 +13,12 @@ import {
 	isWorkspaceUnavailableToUser,
 	workspaceError,
 } from "../infrastructure/workspaceResponse";
-import { Invitations } from "./Invitations";
 import { InviteMember } from "./InviteMember";
-import { Members } from "./Members";
-import { OrganizationActions } from "./OrganizationActions";
+import { OrganizationSettings } from "./OrganizationSettings";
 import { Projects } from "./Projects";
 import { CreateProject } from "./projects/CreateProject";
 import { LoadingNotice, QueryErrorAlert } from "./shared/Feedback";
-import { PageHeader } from "./shared/PageHeader";
+import { PageHeader, SettingsLink } from "./shared/PageHeader";
 import { WorkspaceBreadcrumbs } from "./WorkspaceBreadcrumbs";
 
 type OrganizationPage =
@@ -82,27 +73,18 @@ function OrganizationContent({
 	if (organization.isError) {
 		if (isWorkspaceUnavailableToUser(organization.error)) {
 			return (
-				<Card className="max-w-md">
-					<CardHeader>
-						<CardTitle>
-							<h1 className="text-xl font-semibold tracking-tight">
-								Organization not available
-							</h1>
-						</CardTitle>
-						<CardDescription>
-							This organization could not be found or you no longer have access
-							to it.
-						</CardDescription>
-					</CardHeader>
-					<CardContent>
-						<Button asChild variant="outline">
-							<Link to="/">
-								<ArrowLeft aria-hidden="true" />
-								Back to organizations
-							</Link>
-						</Button>
-					</CardContent>
-				</Card>
+				<div className="max-w-lg space-y-4">
+					<PageHeader
+						title="Organization not available"
+						description="This organization could not be found or you no longer have access to it."
+					/>
+					<Button asChild variant="outline">
+						<Link to="/">
+							<ArrowLeft aria-hidden="true" />
+							Back to organizations
+						</Link>
+					</Button>
+				</div>
 			);
 		}
 		return (
@@ -120,77 +102,38 @@ function OrganizationContent({
 	if (page === "new-invitation") {
 		if (org.isAdmin) return <InviteMember organizationId={org.id} />;
 		return (
-			<Card className="max-w-md">
-				<CardHeader>
-					<CardTitle>
-						<h1 className="text-xl font-semibold tracking-tight">
-							Only admins can invite members
-						</h1>
-					</CardTitle>
-					<CardDescription>
-						Ask an organization admin to send an invitation.
-					</CardDescription>
-				</CardHeader>
-				<CardContent>
-					<Button asChild variant="outline">
-						<Link
-							to="/organizations/$organizationId/settings"
-							params={{ organizationId }}
-						>
-							<ArrowLeft aria-hidden="true" />
-							Back to settings
-						</Link>
-					</Button>
-				</CardContent>
-			</Card>
+			<div className="max-w-lg space-y-4">
+				<PageHeader
+					title="Only admins can invite members"
+					description="Ask an organization admin to send an invitation."
+				/>
+				<Button asChild variant="outline">
+					<Link
+						to="/organizations/$organizationId/settings"
+						params={{ organizationId }}
+					>
+						<ArrowLeft aria-hidden="true" />
+						Back to settings
+					</Link>
+				</Button>
+			</div>
 		);
 	}
-	if (page === "settings") return <OrganizationSettings org={org} />;
+	if (page === "settings")
+		return <OrganizationSettings key={`${org.id}:${org.isAdmin}`} org={org} />;
 	return (
 		<div className="space-y-6">
 			<PageHeader
 				title={org.name}
-				actions={
-					<>
-						<Button asChild variant="outline">
-							<Link
-								to="/organizations/$organizationId/settings"
-								params={{ organizationId }}
-								aria-label="Organization settings"
-								title="Organization settings"
-							>
-								<Settings aria-hidden="true" />
-								<span>Settings</span>
-							</Link>
-						</Button>
-						<Button asChild>
-							<Link
-								to="/organizations/$organizationId/projects/new"
-								params={{ organizationId }}
-							>
-								<Plus aria-hidden="true" />
-								New project
-							</Link>
-						</Button>
-					</>
+				titleAction={
+					<SettingsLink
+						to="/organizations/$organizationId/settings"
+						params={{ organizationId }}
+						label="Organization settings"
+					/>
 				}
 			/>
 			<Projects organizationId={org.id} />
-		</div>
-	);
-}
-
-function OrganizationSettings({ org }: { org: Organization }): JSX.Element {
-	return (
-		<div className="space-y-6">
-			<PageHeader title={`${org.name} settings`} />
-			<Members
-				organizationId={org.id}
-				isAdmin={org.isAdmin}
-				canLeave={org.canLeave}
-			/>
-			{org.isAdmin && <Invitations organizationId={org.id} />}
-			<OrganizationActions key={`${org.id}:${org.isAdmin}`} org={org} />
 		</div>
 	);
 }
@@ -208,26 +151,16 @@ export function OrganizationWorkspace({
 	return (
 		<div className="space-y-6">
 			<WorkspaceBreadcrumbs current="Invalid organization link" />
-			<Card className="max-w-md">
-				<CardHeader>
-					<CardTitle>
-						<h1 className="text-xl font-semibold tracking-tight">
-							Invalid organization link
-						</h1>
-					</CardTitle>
-					<CardDescription>
-						The organization identifier in this link is not valid.
-					</CardDescription>
-				</CardHeader>
-				<CardContent>
-					<Button asChild variant="outline">
-						<Link to="/">
-							<ArrowLeft aria-hidden="true" />
-							Back to organizations
-						</Link>
-					</Button>
-				</CardContent>
-			</Card>
+			<PageHeader
+				title="Invalid organization link"
+				description="The organization identifier in this link is not valid."
+			/>
+			<Button asChild variant="outline">
+				<Link to="/">
+					<ArrowLeft aria-hidden="true" />
+					Back to organizations
+				</Link>
+			</Button>
 		</div>
 	);
 }

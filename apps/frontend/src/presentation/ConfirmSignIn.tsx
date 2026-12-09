@@ -1,4 +1,3 @@
-import { ArrowLeft } from "lucide-react";
 import { type JSX, useLayoutEffect, useRef, useState } from "react";
 import { useAuthentication, useSessionNotifier } from "../application/backend";
 import {
@@ -6,7 +5,6 @@ import {
 	CardContent,
 	CardFooter,
 	CardHeader,
-	CardTitle,
 } from "../components/ui/card";
 import { authenticationMessage } from "../infrastructure/authentication";
 import { LoadingNotice, QueryErrorAlert } from "./shared/Feedback";
@@ -79,9 +77,7 @@ export function ConfirmSignIn(): JSX.Element {
 	return (
 		<Card className="mx-auto w-full max-w-md">
 			<CardHeader>
-				<CardTitle>
-					<h1 className="text-xl font-semibold tracking-tight">Sign in</h1>
-				</CardTitle>
+				<h1>Sign in</h1>
 			</CardHeader>
 			<CardContent>
 				{state.status === "error" ? (
@@ -93,12 +89,8 @@ export function ConfirmSignIn(): JSX.Element {
 				)}
 			</CardContent>
 			{state.status !== "pending" && (
-				<CardFooter className="border-t pt-4">
-					<a
-						href={destination}
-						className="inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground"
-					>
-						<ArrowLeft className="size-3.5" aria-hidden="true" />
+				<CardFooter>
+					<a href={destination} className="text-link">
 						Sign in another way
 					</a>
 				</CardFooter>

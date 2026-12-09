@@ -15,7 +15,7 @@ export function BreadcrumbList({
 		<ol
 			data-slot="breadcrumb-list"
 			className={cn(
-				"flex flex-wrap items-center gap-1.5 break-words text-sm text-muted-foreground sm:gap-2",
+				"flex flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere text-sm text-secondary-foreground",
 				className,
 			)}
 			{...props}
@@ -30,7 +30,7 @@ export function BreadcrumbItem({
 	return (
 		<li
 			data-slot="breadcrumb-item"
-			className={cn("inline-flex max-w-full items-center gap-1.5", className)}
+			className={cn("min-w-0 max-w-full", className)}
 			{...props}
 		/>
 	);
@@ -46,7 +46,7 @@ export function BreadcrumbLink({
 		<Comp
 			data-slot="breadcrumb-link"
 			className={cn(
-				"inline-flex items-center gap-1.5 rounded-sm transition-colors hover:text-foreground",
+				"text-link inline-block max-w-full rounded-md pointer-coarse:py-3",
 				className,
 			)}
 			{...props}
@@ -78,7 +78,7 @@ export function BreadcrumbSeparator({
 			data-slot="breadcrumb-separator"
 			role="presentation"
 			aria-hidden="true"
-			className={cn("text-muted-foreground/60 [&>svg]:size-3.5", className)}
+			className={cn("text-secondary-foreground [&>svg]:size-3", className)}
 			{...props}
 		>
 			{children ?? <ChevronRight aria-hidden="true" />}

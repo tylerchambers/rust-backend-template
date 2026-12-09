@@ -7,12 +7,15 @@ import { BackendContext } from "./application/backend";
 import { createWorkspaceRouter } from "./bootstrap/router";
 import { identityQueryKey } from "./infrastructure/authentication";
 import { BrowserSessionNotifier } from "./infrastructure/browser";
+import { initializeTheme } from "./infrastructure/theme";
 import { createWorkspaceServices } from "./infrastructure/workspaceClient";
 import { ConfirmSignIn } from "./presentation/ConfirmSignIn";
 import { ProjectDesk } from "./presentation/ProjectDesk";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing application root");
+
+initializeTheme();
 
 const queries = new QueryClient({
 	defaultOptions: {

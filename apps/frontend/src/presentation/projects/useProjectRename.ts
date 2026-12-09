@@ -17,10 +17,10 @@ type Conflict =
 	| { kind: "pending"; fetching: boolean }
 	| { kind: "failed"; message: string; retry: () => void }
 	| { kind: "archived" }
-	| { kind: "ready"; name: string; version: number; accept: () => void };
+	| { kind: "ready"; name: string; accept: () => void };
 
 type ProjectRename = {
-	base: Pick<Project, "name" | "version">;
+	hasDraft: boolean;
 	name: string;
 	setName: (name: string) => void;
 	nameError: string | undefined;
@@ -34,13 +34,15 @@ type ProjectRename = {
 
 export function useProjectRename(
 	project: Project,
-	onSaved: (name: string) => void,
-	onCancel: () => void,
+	focusName: () => void,
 ): ProjectRename {
 	const client = useBackend();
-	// List refetches must not replace the version against which this draft was made.
-	const [base, setBase] = useState(project);
-	const [name, setDraftName] = useState(project.name);
+	// Follow the live record until the first edit, then guard that draft's write.
+	const [draft, setDraft] = useState<{ base: Project; name: string } | null>(
+		null,
+	);
+	const base = draft?.base ?? project;
+	const name = draft?.name ?? project.name;
 	const parsed = workspaceName.safeParse(name);
 	const { mutation: rename, sync, refreshDetail } = useRenameProject(base);
 	const hasConflict = isVersionConflict(rename.error);
@@ -53,6 +55,13 @@ export function useProjectRename(
 		),
 		enabled: hasConflict,
 	});
+	// A conflict read also updates the settings heading and lifecycle action.
+	// The draft keeps its original base until the user explicitly accepts it.
+	useEffect(() => {
+		if (hasConflict && latest.data && latest.data.version > project.version) {
+			sync(latest.data);
+		}
+	}, [hasConflict, latest.data, project.version, sync]);
 	useEffect(() => {
 		if (
 			hasConflict &&
@@ -69,16 +78,25 @@ export function useProjectRename(
 		project.organizationId,
 		refreshDetail,
 	]);
+	const current =
+		hasConflict && latest.data && latest.data.version > project.version
+			? latest.data
+			: project;
 	const conflict = conflictState();
-	const canSave = !conflict && parsed.success && name !== base.name;
+	const canSave = draft !== null && !conflict && parsed.success;
 
 	function setName(next: string): void {
-		setDraftName(next);
+		setDraft(
+			!hasConflict && (next === base.name || next === project.name)
+				? null
+				: { base, name: next },
+		);
 		if (!hasConflict && rename.isError) rename.reset();
 	}
 
 	function conflictState(): Conflict | null {
-		if (project.archived) return { kind: "archived" };
+		if (!draft) return null;
+		if (current.archived) return { kind: "archived" };
 		if (!hasConflict) return null;
 		if (latest.isFetching) return { kind: "pending", fetching: true };
 		if (latest.isError) {
@@ -88,23 +106,20 @@ export function useProjectRename(
 				retry: () => void latest.refetch(),
 			};
 		}
-		const current = latest.data;
-		if (!current) return { kind: "pending", fetching: false };
-		if (current.archived) return { kind: "archived" };
+		if (!latest.data) return { kind: "pending", fetching: false };
 		return {
 			kind: "ready",
 			name: current.name,
-			version: current.version,
 			accept: () => {
-				setBase(current);
-				sync(current);
+				setDraft(name === current.name ? null : { base: current, name });
 				rename.reset();
+				focusName();
 			},
 		};
 	}
 
 	return {
-		base,
+		hasDraft: draft !== null,
 		name,
 		setName,
 		nameError:
@@ -117,14 +132,20 @@ export function useProjectRename(
 		save: () => {
 			if (canSave && !rename.isPending) {
 				rename.mutate(parsed.data, {
-					onSuccess: (updated) => onSaved(updated.name),
+					onSuccess: () => {
+						setDraft(null);
+						focusName();
+					},
 				});
 			}
 		},
 		cancel: () => {
-			if (hasConflict && latest.isSuccess && !latest.isFetching)
-				sync(latest.data);
-			onCancel();
+			if (hasConflict && (!latest.isSuccess || latest.isFetching)) {
+				refreshDetail(project.organizationId, project.id);
+			}
+			rename.reset();
+			setDraft(null);
+			focusName();
 		},
 	};
 }

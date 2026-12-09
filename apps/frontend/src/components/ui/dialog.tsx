@@ -21,10 +21,7 @@ export function DialogOverlay({
 	return (
 		<DialogPrimitive.Overlay
 			data-slot="dialog-overlay"
-			className={cn(
-				"fixed inset-0 z-50 bg-black/50 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-				className,
-			)}
+			className={cn("fixed inset-0 z-50 bg-overlay", className)}
 			{...props}
 		/>
 	);
@@ -44,7 +41,7 @@ export function DialogContent({
 			<DialogPrimitive.Content
 				data-slot="dialog-content"
 				className={cn(
-					"fixed top-1/2 left-1/2 z-50 grid w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border bg-card p-6 shadow-lg duration-150 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+					"fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-md border bg-card p-4 text-card-foreground shadow-md",
 					className,
 				)}
 				{...props}
@@ -62,7 +59,7 @@ export function DialogHeader({
 	return (
 		<div
 			data-slot="dialog-header"
-			className={cn("flex flex-col gap-1.5 text-left", className)}
+			className={cn("flex flex-col gap-1 text-left", className)}
 			{...props}
 		/>
 	);
@@ -76,7 +73,7 @@ export function DialogFooter({
 		<div
 			data-slot="dialog-footer"
 			className={cn(
-				"flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+				"flex flex-col gap-2 border-t pt-4 sm:flex-row sm:justify-end",
 				className,
 			)}
 			{...props}
@@ -91,10 +88,7 @@ export function DialogTitle({
 	return (
 		<DialogPrimitive.Title
 			data-slot="dialog-title"
-			className={cn(
-				"text-lg font-semibold leading-snug tracking-tight",
-				className,
-			)}
+			className={cn("text-lg font-semibold leading-snug", className)}
 			{...props}
 		/>
 	);
@@ -107,7 +101,7 @@ export function DialogDescription({
 	return (
 		<DialogPrimitive.Description
 			data-slot="dialog-description"
-			className={cn("text-sm leading-relaxed text-muted-foreground", className)}
+			className={cn("text-sm text-muted-foreground", className)}
 			{...props}
 		/>
 	);

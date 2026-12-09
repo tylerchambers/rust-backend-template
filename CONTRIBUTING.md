@@ -35,3 +35,34 @@ The separate audit workflow runs on dependency changes and weekly.
   transaction and RLS claims and a browser for cookie and confirmation flows.
 - Never rewrite an applied migration or hand-edit a generated contract.
   Keep credentials, raw tokens and personal databases out of tests and logs.
+
+## Frontend collections
+
+Use `PageHeader` for the page title or `SectionHeader` for a collection within a page.
+On organization and project detail pages, place the settings cog beside the name.
+Keep the name form in **General** on the settings page and archive or restore in
+the final lifecycle section, separate from **Save changes**.
+For collections, keep the heading on the left and collection controls on the right.
+Place the create action immediately before the labeled `CollectionFilter` and put
+the results directly below. Keep actions for a single record in its row. Projects is the reference:
+typing debounces the server query; clearing restores the list and retains focus.
+Distinguish “no matches” from an empty collection.
+
+For tabs that switch views of the same resource, put a labeled `TabsList` in
+`PageHeader.actions` and the matching `TabsContent` below. The active underline
+shares the header divider. Keep the table and its columns when a view is empty;
+pass that view's message to `DataTable.empty`.
+
+For filtered or paginated tables, define `DataColumn<Row>[]` in the feature and
+render `DataTable` with the rows, a stable API row ID, an accessible table label,
+and empty-state text. The renderer follows the [shadcn data table pattern](https://ui.shadcn.com/docs/components/radix/data-table)
+using TanStack Table v9. Mark primary, numeric, and action cells with `meta.kind`.
+For dense tables use `narrowLayout="stacked"` and `meta.mobileLabel` for secondary
+fields. Keep row actions in the last column and permissions in the feature.
+
+`PagedQuery` owns loading, retry and **Load more** feedback. Query keys and
+cursors belong to the data source: never filter, sort or paginate just the
+loaded slice as if it were the full collection. For a complete local dataset,
+an accessor column can opt into sorting with `enableSorting: true`.
+Use a semantic list with `collection-surface` and `collection-rows` for activity
+feeds, and a plain shadcn `Table` for a static review. Neither needs a table engine.

@@ -7,18 +7,11 @@ import {
 	Outlet,
 	type Router,
 } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
 import type { JSX } from "react";
 import { Button } from "../components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "../components/ui/card";
 import { AccountDeletion } from "../presentation/AccountDeletion";
 import { AccountSettings } from "../presentation/AccountSettings";
+import { AppearanceSettings } from "../presentation/AppearanceSettings";
 import { CreateOrganization } from "../presentation/CreateOrganization";
 import { NotificationCenter } from "../presentation/notifications/NotificationCenter";
 import { Organizations } from "../presentation/Organizations";
@@ -32,26 +25,15 @@ import { WorkspaceBreadcrumbs } from "../presentation/WorkspaceBreadcrumbs";
 
 function NotFound(): JSX.Element {
 	return (
-		<Card className="max-w-md">
-			<CardHeader>
-				<CardTitle>
-					<h1 className="text-xl font-semibold tracking-tight">
-						Page not found
-					</h1>
-				</CardTitle>
-				<CardDescription>
-					The workspace route you requested does not exist.
-				</CardDescription>
-			</CardHeader>
-			<CardContent>
-				<Button asChild variant="outline">
-					<Link to="/">
-						<ArrowLeft aria-hidden="true" />
-						Back to organizations
-					</Link>
-				</Button>
-			</CardContent>
-		</Card>
+		<div className="space-y-4">
+			<PageHeader
+				title="Page not found"
+				description="The workspace route you requested does not exist."
+			/>
+			<Button asChild variant="outline">
+				<Link to="/">Back to organizations</Link>
+			</Button>
+		</div>
 	);
 }
 
@@ -74,13 +56,14 @@ const accountSettings = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/account/settings",
 	component: () => (
-		<div className="space-y-6">
+		<div className="settings-sections">
 			<PageHeader
 				title="Account settings"
-				description="Manage your email and browser sessions."
+				description="Manage your sign-in email, sessions, and appearance."
 			/>
 			<AccountSettings />
 			<Sessions />
+			<AppearanceSettings />
 			<AccountDeletion />
 		</div>
 	),
@@ -99,11 +82,7 @@ const notifications = createRoute({
 		search.filter === "dismissed" || search.filter === "all"
 			? { filter: search.filter }
 			: {},
-	component: () => (
-		<div className="space-y-6">
-			<NotificationCenter />
-		</div>
-	),
+	component: NotificationCenter,
 });
 
 const newOrganization = createRoute({
@@ -169,6 +148,14 @@ const project = createRoute({
 	},
 });
 
+const projectSettings = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/organizations/$organizationId/projects/$projectId/settings",
+	component: function ProjectSettingsRoute() {
+		return <ProjectPage {...projectSettings.useParams()} page="settings" />;
+	},
+});
+
 const newInvitation = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/organizations/$organizationId/invitations/new",
@@ -194,6 +181,7 @@ const routeTree = rootRoute.addChildren([
 	organizationSettings,
 	newProject,
 	project,
+	projectSettings,
 	newInvitation,
 ]);
 type WorkspaceRouter = Router<typeof routeTree>;

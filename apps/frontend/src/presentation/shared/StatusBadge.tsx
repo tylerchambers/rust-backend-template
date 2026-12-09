@@ -5,7 +5,7 @@ import { roleLabel } from "../../domain/workspace";
 
 export function RoleBadge({ isAdmin }: { isAdmin: boolean }): JSX.Element {
 	return (
-		<Badge variant={isAdmin ? "primary" : "outline"}>
+		<Badge variant={isAdmin ? "secondary" : "outline"}>
 			{roleLabel(isAdmin)}
 		</Badge>
 	);

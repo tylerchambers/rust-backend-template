@@ -16,7 +16,7 @@ export function PopoverTrigger({
 
 export function PopoverContent({
 	className,
-	sideOffset = 6,
+	sideOffset = 4,
 	...props
 }: ComponentProps<typeof PopoverPrimitive.Content>): JSX.Element {
 	return (
@@ -25,7 +25,7 @@ export function PopoverContent({
 				data-slot="popover-content"
 				sideOffset={sideOffset}
 				className={cn(
-					"z-50 w-72 max-w-[calc(100vw-1rem)] origin-(--radix-popover-content-transform-origin) overflow-hidden rounded-md border bg-popover p-4 text-popover-foreground shadow-md outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+					"z-50 max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-md border bg-popover p-3 text-popover-foreground shadow-sm",
 					className,
 				)}
 				{...props}

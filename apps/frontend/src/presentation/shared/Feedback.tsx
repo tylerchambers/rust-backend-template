@@ -1,5 +1,5 @@
 import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
@@ -7,7 +7,7 @@ import { cn } from "../../lib/utils";
 export function Spinner({ className }: { className?: string }): JSX.Element {
 	return (
 		<Loader2
-			className={cn("size-4 animate-spin", className)}
+			className={cn("size-4 motion-safe:animate-spin", className)}
 			aria-hidden="true"
 		/>
 	);
@@ -17,7 +17,7 @@ export function LoadingNotice({ text }: { text: string }): JSX.Element {
 	return (
 		<div
 			role="status"
-			className="flex items-center gap-2 py-2 text-sm text-muted-foreground"
+			className="flex items-center gap-2 py-2 text-secondary-foreground"
 		>
 			<Spinner />
 			<span>{text}</span>
@@ -25,11 +25,11 @@ export function LoadingNotice({ text }: { text: string }): JSX.Element {
 	);
 }
 
-export function StatusNotice({ message }: { message: string }): JSX.Element {
+export function StatusNotice({ message }: { message: ReactNode }): JSX.Element {
 	return (
 		<Alert variant="success" role="status">
 			<CheckCircle2 aria-hidden="true" />
-			<AlertDescription className="text-foreground">{message}</AlertDescription>
+			<AlertDescription>{message}</AlertDescription>
 		</Alert>
 	);
 }
@@ -57,7 +57,7 @@ export function QueryErrorAlert({
 					<Button
 						variant="outline"
 						size="sm"
-						className="mt-1 bg-background"
+						className="mt-1"
 						disabled={retrying}
 						onClick={onRetry}
 					>

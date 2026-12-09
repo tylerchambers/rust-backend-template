@@ -9,7 +9,7 @@ export function Card({
 		<div
 			data-slot="card"
 			className={cn(
-				"flex flex-col gap-5 rounded-lg border bg-card py-5 text-card-foreground shadow-2xs",
+				"flex flex-col gap-4 rounded-md border bg-card py-4 text-card-foreground",
 				className,
 			)}
 			{...props}
@@ -24,7 +24,7 @@ export function CardHeader({
 	return (
 		<div
 			data-slot="card-header"
-			className={cn("flex flex-col gap-1.5 px-5", className)}
+			className={cn("flex flex-col gap-1 border-b px-4 pb-4", className)}
 			{...props}
 		/>
 	);
@@ -37,7 +37,7 @@ export function CardTitle({
 	return (
 		<div
 			data-slot="card-title"
-			className={cn("font-semibold leading-none tracking-tight", className)}
+			className={cn("text-lg font-semibold leading-snug", className)}
 			{...props}
 		/>
 	);
@@ -50,7 +50,7 @@ export function CardDescription({
 	return (
 		<div
 			data-slot="card-description"
-			className={cn("text-sm text-muted-foreground", className)}
+			className={cn("text-xs text-muted-foreground", className)}
 			{...props}
 		/>
 	);
@@ -63,7 +63,7 @@ export function CardContent({
 	return (
 		<div
 			data-slot="card-content"
-			className={cn("px-5", className)}
+			className={cn("px-4", className)}
 			{...props}
 		/>
 	);
@@ -76,7 +76,7 @@ export function CardFooter({
 	return (
 		<div
 			data-slot="card-footer"
-			className={cn("flex flex-wrap items-center gap-2 px-5", className)}
+			className={cn("flex flex-wrap items-center gap-2 px-4", className)}
 			{...props}
 		/>
 	);

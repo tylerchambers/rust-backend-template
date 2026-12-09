@@ -40,13 +40,14 @@ For the sample organizations, run `just seed` before first signing in as
 Ctrl-C stops Caddy, the API and the worker. `just down` stops PostgreSQL and Mailpit
 without deleting the database.
 
-Every member can create, search, rename, and archive projects. **View archived**
-appears when an organization has archived projects. Restore a project to make
-it active again; there is no project delete action.
+Every member can create, rename, and archive projects. Type in **Filter projects**
+beside the Projects heading to search by name. Press Escape or choose **Clear filter**
+to show all projects again. **View archived** appears when the organization has
+archived projects. Restore a project to make it active again; there is no project delete action.
 The breadcrumb trail above the page title links to each parent. From an invitation,
 choose **Settings** to return to members or the organization name to return to projects.
 
-Open the cog beside the organization name to see its members or leave.
+Choose the **Organization settings** cog beside the organization name to see its members or leave.
 Admins can rename or archive the organization, manage members, or choose
 **Invite member**. Archiving keeps projects and memberships. An admin can
 restore the organization from the archived list. Each organization must keep
@@ -56,7 +57,8 @@ Notifications, or open **Invites** in your profile menu, to accept or decline.
 After you respond, the notification moves to **Dismissed** and shows your decision.
 
 Open your profile menu in the header to log out. **Account settings** lets you
-change your sign-in address, review devices, or delete your account. Deletion
+change your sign-in address, review devices, or delete your account. Under
+**Appearance**, turn **Dark mode** on or off for this browser. Account deletion
 lists organizations where you're the only active admin. Transfer admin access
 in Settings, or delete the organization if you're its only member. Request
 one email change at a time, then enter the code sent to

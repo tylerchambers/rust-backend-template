@@ -9,7 +9,7 @@ export function Tabs({
 	return (
 		<TabsPrimitive.Root
 			data-slot="tabs"
-			className={cn("flex flex-col gap-6", className)}
+			className={cn("flex min-w-0 flex-col gap-4", className)}
 			{...props}
 		/>
 	);
@@ -23,7 +23,7 @@ export function TabsList({
 		<TabsPrimitive.List
 			data-slot="tabs-list"
 			className={cn(
-				"inline-flex h-9 w-fit max-w-full items-center justify-start rounded-lg bg-muted p-1 text-muted-foreground",
+				"flex max-w-full flex-wrap items-end gap-x-1 border-b",
 				className,
 			)}
 			{...props}
@@ -39,7 +39,7 @@ export function TabsTrigger({
 		<TabsPrimitive.Trigger
 			data-slot="tabs-trigger"
 			className={cn(
-				"inline-flex h-7 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium text-muted-foreground transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-2xs data-[state=active]:[&_svg]:text-primary",
+				"-mb-px inline-flex min-h-control cursor-pointer items-center justify-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3 text-sm text-secondary-foreground hover:text-primary-hover focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:border-primary data-[state=active]:font-semibold data-[state=active]:text-primary-hover",
 				className,
 			)}
 			{...props}
@@ -54,7 +54,7 @@ export function TabsContent({
 	return (
 		<TabsPrimitive.Content
 			data-slot="tabs-content"
-			className={cn("flex-1 outline-none", className)}
+			className={cn("min-w-0 flex-1", className)}
 			{...props}
 		/>
 	);

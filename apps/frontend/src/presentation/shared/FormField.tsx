@@ -17,23 +17,26 @@ export function FormField({
 	children: ReactNode;
 }): JSX.Element {
 	return (
-		<div className="space-y-1.5">
+		<div className="space-y-1">
 			<Label htmlFor={id}>
 				{label}
 				{required && (
-					<span className="text-destructive" aria-hidden="true">
+					<span className="text-destructive-text" aria-hidden="true">
 						*
 					</span>
 				)}
 			</Label>
 			{children}
 			{description && (
-				<p id={`${id}-description`} className="text-xs text-muted-foreground">
+				<p
+					id={`${id}-description`}
+					className="text-xs text-secondary-foreground"
+				>
 					{description}
 				</p>
 			)}
 			{error && (
-				<p id={`${id}-error`} className="text-xs font-medium text-destructive">
+				<p id={`${id}-error`} className="text-xs text-destructive-text">
 					{error}
 				</p>
 			)}

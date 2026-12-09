@@ -1,11 +1,12 @@
-import { LogOut } from "lucide-react";
-import { type JSX, useRef, useState } from "react";
+import { createContext, type JSX, useContext, useRef, useState } from "react";
 import { useSessionManagement } from "../application/sessionManagement";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { type DataColumn, DataTable } from "../components/ui/data-table";
 import {
 	isSessionUnavailable,
 	type SessionChange,
+	type SessionSummary,
 } from "../infrastructure/sessions";
 import { workspaceError } from "../infrastructure/workspaceResponse";
 import { ConfirmAction } from "./ConfirmAction";
@@ -14,6 +15,90 @@ import { PagedQuery } from "./shared/PagedQuery";
 import { SectionHeader } from "./shared/PageHeader";
 
 const countries = new Intl.DisplayNames(undefined, { type: "region" });
+
+const SessionActions = createContext<{
+	locked: boolean;
+	beginChange: (change: SessionChange) => void;
+} | null>(null);
+
+function RevokeSession({ session }: { session: SessionSummary }): JSX.Element {
+	const actions = useContext(SessionActions);
+	if (!actions) throw new Error("RevokeSession requires SessionActions");
+	return (
+		<Button
+			variant="destructiveGhost"
+			size="sm"
+			aria-label={
+				session.isCurrent
+					? "Revoke current session"
+					: `Revoke session: ${session.deviceLabel}`
+			}
+			disabled={actions.locked}
+			onClick={() =>
+				actions.beginChange({
+					kind: "revoke",
+					id: session.id,
+					isCurrent: session.isCurrent,
+					deviceLabel: session.deviceLabel,
+				})
+			}
+		>
+			Revoke
+		</Button>
+	);
+}
+
+const columns: DataColumn<SessionSummary>[] = [
+	{
+		accessorKey: "deviceLabel",
+		header: "Device",
+		meta: { kind: "primary" },
+		cell: ({ row: { original: session } }) => (
+			<div className="flex flex-wrap items-center gap-2">
+				<span className="wrap-anywhere">{session.deviceLabel}</span>
+				{session.isCurrent && <Badge variant="success">Current session</Badge>}
+			</div>
+		),
+	},
+	{
+		accessorKey: "countryCode",
+		header: "Location",
+		meta: { mobileLabel: "Location" },
+		cell: ({ row: { original: session } }) => (
+			<span>
+				{session.countryCode
+					? `Logged in from ${countries.of(session.countryCode)} (approximate)`
+					: "Location unavailable"}
+			</span>
+		),
+	},
+	{
+		accessorKey: "lastSeenAt",
+		header: "Last active",
+		meta: { kind: "numeric", mobileLabel: "Last active" },
+		cell: ({ row: { original: session } }) => (
+			<time dateTime={session.lastSeenAt}>
+				{new Date(session.lastSeenAt).toLocaleString()}
+			</time>
+		),
+	},
+	{
+		accessorKey: "expiresAt",
+		header: "Expires",
+		meta: { kind: "numeric", mobileLabel: "Expires" },
+		cell: ({ row: { original: session } }) => (
+			<time dateTime={session.expiresAt}>
+				{new Date(session.expiresAt).toLocaleString()}
+			</time>
+		),
+	},
+	{
+		id: "actions",
+		header: "Actions",
+		meta: { kind: "actions" },
+		cell: ({ row }) => <RevokeSession session={row.original} />,
+	},
+];
 
 function details(change: SessionChange): string {
 	switch (change.kind) {
@@ -54,7 +139,6 @@ export function Sessions(): JSX.Element {
 						disabled={locked}
 						onClick={() => beginChange({ kind: "revokeAll" })}
 					>
-						<LogOut aria-hidden="true" />
 						Sign out everywhere
 					</Button>
 				}
@@ -96,72 +180,18 @@ export function Sessions(): JSX.Element {
 				hideRows={isSessionUnavailable}
 				loadMoreDisabled={locked}
 			>
-				{(rows) =>
-					rows.length === 0 ? (
-						<div className="rounded-lg border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
-							No active sessions.
-						</div>
-					) : (
-						<div className="overflow-hidden rounded-lg border bg-card">
-							<ul
-								aria-label="Active sessions"
-								className="divide-y divide-border"
-							>
-								{rows.map((session) => (
-									<li key={session.id} className="px-4 py-3.5">
-										<div className="flex flex-wrap items-center justify-between gap-3">
-											<div className="min-w-0 space-y-1">
-												<div className="flex flex-wrap items-center gap-2">
-													<span className="text-sm font-medium text-foreground">
-														{session.deviceLabel}
-													</span>
-													{session.isCurrent && (
-														<Badge variant="success">Current session</Badge>
-													)}
-												</div>
-												<p className="text-xs text-muted-foreground">
-													{session.countryCode
-														? `Logged in from ${countries.of(session.countryCode)} (approximate)`
-														: "Location unavailable"}
-												</p>
-												<p className="text-xs text-muted-foreground tabular-nums">
-													Last active{" "}
-													<time dateTime={session.lastSeenAt}>
-														{new Date(session.lastSeenAt).toLocaleString()}
-													</time>{" "}
-													· Expires{" "}
-													<time dateTime={session.expiresAt}>
-														{new Date(session.expiresAt).toLocaleString()}
-													</time>
-												</p>
-											</div>
-											<Button
-												variant="destructiveGhost"
-												size="sm"
-												aria-label={
-													session.isCurrent
-														? "Revoke current session"
-														: `Revoke session: ${session.deviceLabel}`
-												}
-												disabled={locked}
-												onClick={() =>
-													beginChange({
-														kind: "revoke",
-														id: session.id,
-														isCurrent: session.isCurrent,
-														deviceLabel: session.deviceLabel,
-													})
-												}
-											>
-												Revoke
-											</Button>
-										</div>
-									</li>
-								))}
-							</ul>
-						</div>
-					)
-				}
+				{(rows) => (
+					<SessionActions.Provider value={{ locked, beginChange }}>
+						<DataTable
+							label="Active sessions"
+							narrowLayout="stacked"
+							columns={columns}
+							data={rows}
+							getRowId={(session) => session.id}
+							empty="No active sessions."
+						/>
+					</SessionActions.Provider>
+				)}
 			</PagedQuery>
 		</section>
 	);

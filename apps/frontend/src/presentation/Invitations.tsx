@@ -1,18 +1,11 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { UserPlus } from "lucide-react";
-import { type JSX, useState } from "react";
+import { type JSX, useMemo, useRef, useState } from "react";
 import { useBackend } from "../application/backend";
 import { useInvitationManagement } from "../application/teamManagement";
 import { Button } from "../components/ui/button";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "../components/ui/table";
+import { type DataColumn, DataTable } from "../components/ui/data-table";
 import { canRevokeInvitation } from "../domain/team";
 import { roleLabel } from "../domain/workspace";
 import { invitationList } from "../infrastructure/invitations";
@@ -34,9 +27,66 @@ export function Invitations({
 	const { revoke } = useInvitationManagement(organizationId);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [notice, setNotice] = useState("");
+	const section = useRef<HTMLElement>(null);
+	type Invitation = NonNullable<typeof history.data>["pages"][number][number];
+	const columns = useMemo<DataColumn<Invitation>[]>(
+		() => [
+			{
+				accessorKey: "email",
+				header: "Recipient",
+				meta: { kind: "primary", headerClassName: "min-w-36" },
+			},
+			{
+				accessorKey: "isAdmin",
+				header: "Role",
+				meta: { mobileLabel: "Role", headerClassName: "w-24" },
+				cell: ({ row }) => <RoleBadge isAdmin={row.original.isAdmin} />,
+			},
+			{
+				accessorKey: "status",
+				header: "Status",
+				meta: { mobileLabel: "Status", headerClassName: "w-28" },
+				cell: ({ row }) => (
+					<InvitationStatusBadge status={row.original.status} />
+				),
+			},
+			{
+				accessorKey: "expiresAt",
+				header: "Expires",
+				meta: { kind: "numeric", mobileLabel: "Expires" },
+				cell: ({ row: { original: invite } }) => (
+					<time dateTime={invite.expiresAt}>
+						{new Date(invite.expiresAt).toLocaleString()}
+					</time>
+				),
+			},
+			{
+				id: "actions",
+				header: "Actions",
+				meta: { kind: "actions" },
+				cell: ({ row: { original: invite } }) =>
+					history.isSuccess && canRevokeInvitation(invite.status) ? (
+						<Button
+							variant="destructiveGhost"
+							size="sm"
+							aria-label={`Revoke invitation for ${invite.email}`}
+							onClick={() => {
+								setNotice("");
+								setSelectedId(invite.id);
+							}}
+						>
+							Revoke
+						</Button>
+					) : null,
+			},
+		],
+		[history.isSuccess],
+	);
 
 	return (
 		<section
+			ref={section}
+			tabIndex={-1}
 			aria-label="Invitation history"
 			aria-busy={history.isFetching}
 			className="space-y-4"
@@ -44,7 +94,7 @@ export function Invitations({
 			<SectionHeader
 				title="Invitations"
 				actions={
-					<Button asChild size="sm">
+					<Button asChild>
 						<Link
 							to="/organizations/$organizationId/invitations/new"
 							params={{ organizationId }}
@@ -66,76 +116,27 @@ export function Invitations({
 				loadMoreLabel="Load more invitations"
 			>
 				{(rows) => {
-					const selected = rows.find(
-						(row) => row.id === selectedId && canRevokeInvitation(row.status),
-					);
+					const selected =
+						selectedId === null
+							? undefined
+							: rows.find(
+									(row) =>
+										row.id === selectedId && canRevokeInvitation(row.status),
+								);
 					return (
 						<>
-							<Table aria-label="Invitations">
-								<TableHeader>
-									<TableRow>
-										<TableHead scope="col">Recipient</TableHead>
-										<TableHead scope="col" className="w-24">
-											Role
-										</TableHead>
-										<TableHead scope="col" className="w-28">
-											Status
-										</TableHead>
-										<TableHead scope="col">Expires</TableHead>
-										<TableHead scope="col" className="w-24 text-right">
-											Actions
-										</TableHead>
-									</TableRow>
-								</TableHeader>
-								<TableBody>
-									{rows.length === 0 && (
-										<TableRow>
-											<TableCell
-												colSpan={5}
-												className="py-8 text-center text-muted-foreground"
-											>
-												No invitations yet.
-											</TableCell>
-										</TableRow>
-									)}
-									{rows.map((row) => (
-										<TableRow key={row.id}>
-											<TableCell className="font-medium">{row.email}</TableCell>
-											<TableCell>
-												<RoleBadge isAdmin={row.isAdmin} />
-											</TableCell>
-											<TableCell>
-												<InvitationStatusBadge status={row.status} />
-											</TableCell>
-											<TableCell className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">
-												<time dateTime={row.expiresAt}>
-													{new Date(row.expiresAt).toLocaleString()}
-												</time>
-											</TableCell>
-											<TableCell className="text-right">
-												{history.isSuccess &&
-													canRevokeInvitation(row.status) && (
-														<Button
-															variant="destructiveGhost"
-															size="sm"
-															className="-mr-3"
-															aria-label={`Revoke invitation for ${row.email}`}
-															onClick={() => {
-																setNotice("");
-																setSelectedId(row.id);
-															}}
-														>
-															Revoke
-														</Button>
-													)}
-											</TableCell>
-										</TableRow>
-									))}
-								</TableBody>
-							</Table>
+							<DataTable
+								data={rows}
+								columns={columns}
+								getRowId={(invite) => invite.id}
+								label="Invitations"
+								empty="No invitations yet."
+								narrowLayout="stacked"
+							/>
 							{history.isSuccess && selected && (
 								<ConfirmAction
 									key={selected.id}
+									fallbackFocusRef={section}
 									destructive
 									label="Revoke invitation"
 									description={`Revoke the ${roleLabel(selected.isAdmin)} invitation for ${selected.email}?`}

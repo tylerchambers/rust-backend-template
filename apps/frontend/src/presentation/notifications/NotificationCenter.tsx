@@ -1,8 +1,9 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import type { JSX } from "react";
+import { type JSX, useMemo, useRef } from "react";
 import { useAccountSession } from "../../application/accountSession";
 import { useBackend } from "../../application/backend";
+import { type DataColumn, DataTable } from "../../components/ui/data-table";
 import {
 	Tabs,
 	TabsContent,
@@ -10,20 +11,44 @@ import {
 	TabsTrigger,
 } from "../../components/ui/tabs";
 import {
+	type Notification,
 	type NotificationFilter,
 	notificationList,
 } from "../../infrastructure/notifications";
 import { PagedQuery } from "../shared/PagedQuery";
 import { PageHeader } from "../shared/PageHeader";
-import { NotificationItem } from "./NotificationItem";
+import { InvitationStatusBadge } from "../shared/StatusBadge";
+import {
+	DismissNotification,
+	NotificationSubject,
+	NotificationTime,
+	notificationRole,
+} from "./NotificationItem";
 
 const route = getRouteApi("/notifications");
+const stateLabels = {
+	unread: "Unread",
+	read: "Read",
+	dismissed: "Dismissed",
+} satisfies Record<Notification["state"], string>;
 
-const emptyMessages: Record<NotificationFilter, string> = {
-	active: "No recent organization activity.",
-	dismissed: "No dismissed notifications.",
-	all: "No organization activity yet.",
-};
+const filters = [
+	{
+		value: "active",
+		label: "Active",
+		empty: "No active notifications.",
+	},
+	{
+		value: "dismissed",
+		label: "Dismissed",
+		empty: "No dismissed notifications.",
+	},
+	{ value: "all", label: "All", empty: "No notifications yet." },
+] as const satisfies readonly {
+	value: NotificationFilter;
+	label: string;
+	empty: string;
+}[];
 
 export function NotificationCenter(): JSX.Element {
 	const client = useBackend();
@@ -31,68 +56,131 @@ export function NotificationCenter(): JSX.Element {
 	const { filter } = route.useSearch();
 	const navigate = route.useNavigate();
 	const selectedFilter = filter ?? "active";
+	const selectedTab = useRef<HTMLButtonElement>(null);
 	const notifications = useInfiniteQuery(
 		notificationList(client, account.email, selectedFilter),
 	);
+	const columns = useMemo<DataColumn<Notification>[]>(
+		() => [
+			{
+				id: "subject",
+				header: "Notification",
+				meta: { kind: "primary" },
+				cell: ({ row: { original } }) => {
+					const role = notificationRole(original);
+					return (
+						<>
+							<NotificationSubject notification={original} />
+							{role && (
+								<p className="text-xs font-normal text-secondary-foreground">
+									Role: {role}
+								</p>
+							)}
+						</>
+					);
+				},
+			},
+			{
+				accessorKey: "organizationName",
+				header: "Organization",
+				meta: { mobileLabel: "Organization", headerClassName: "w-36" },
+				cell: ({ row }) =>
+					row.original.organizationName ?? "Organization unavailable",
+			},
+			{
+				accessorKey: "occurredAt",
+				header: "Received",
+				meta: {
+					mobileLabel: "Received",
+					headerClassName: "w-48",
+					cellClassName: "text-muted-foreground",
+				},
+				cell: ({ row }) => <NotificationTime notification={row.original} />,
+			},
+			{
+				accessorKey: "state",
+				header: "Status",
+				meta: { mobileLabel: "Status", headerClassName: "w-24" },
+				cell: ({ row: { original } }) =>
+					original.kind === "invitation.received" &&
+					original.audience === "user" ? (
+						<InvitationStatusBadge status={original.payload.outcome} />
+					) : (
+						stateLabels[original.state]
+					),
+			},
+			{
+				id: "actions",
+				header: "Actions",
+				meta: { kind: "actions" },
+				cell: ({ row }) =>
+					row.original.state !== "dismissed" && (
+						<DismissNotification
+							notification={row.original}
+							fallback={selectedTab}
+						/>
+					),
+			},
+		],
+		[],
+	);
 
 	return (
-		<div className="space-y-6">
+		<Tabs
+			value={selectedFilter}
+			onValueChange={(next) => {
+				if (next !== "active" && next !== "dismissed" && next !== "all") return;
+				void navigate({
+					search: next === "active" ? {} : { filter: next },
+					replace: true,
+				});
+			}}
+		>
 			<PageHeader
 				title="Notifications"
-				description="Review your invitations and organization activity."
+				actions={
+					<TabsList aria-label="Notification filters">
+						{filters.map(({ value, label }) => (
+							<TabsTrigger
+								key={value}
+								value={value}
+								ref={selectedFilter === value ? selectedTab : undefined}
+							>
+								{label}
+							</TabsTrigger>
+						))}
+					</TabsList>
+				}
 			/>
-			<Tabs
-				value={selectedFilter}
-				onValueChange={(next) => {
-					if (next !== "active" && next !== "dismissed" && next !== "all")
-						return;
-					void navigate({
-						search: next === "active" ? {} : { filter: next },
-						replace: true,
-					});
-				}}
-			>
-				<TabsList aria-label="Notification filters">
-					<TabsTrigger value="active">Active</TabsTrigger>
-					<TabsTrigger value="dismissed">Dismissed</TabsTrigger>
-					<TabsTrigger value="all">Active + dismissed</TabsTrigger>
-				</TabsList>
-				<TabsContent value={selectedFilter} className="space-y-6">
-					<section
-						aria-label="Notifications"
-						aria-busy={notifications.isFetching}
-					>
-						<PagedQuery
-							query={notifications}
-							errorTitle="Could not load notifications"
-							loadMoreErrorTitle="Could not load more notifications"
-							loadingText="Loading notifications…"
-							loadMoreLabel="Load more notifications"
+			{filters.map(({ value, empty }) => (
+				<TabsContent key={value} value={value}>
+					{selectedFilter === value && (
+						<section
+							aria-label="Notifications"
+							aria-busy={notifications.isFetching}
 						>
-							{(rows) =>
-								rows.length === 0 ? (
-									<div className="rounded-lg border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
-										{emptyMessages[selectedFilter]}
-									</div>
-								) : (
-									<div className="overflow-hidden rounded-lg border bg-card">
-										<ol
-											aria-label="Notifications"
-											className="divide-y divide-border"
-										>
-											{rows.map((notification) => (
-												<li key={notification.id}>
-													<NotificationItem notification={notification} />
-												</li>
-											))}
-										</ol>
-									</div>
-								)
-							}
-						</PagedQuery>
-					</section>
+							<PagedQuery
+								query={notifications}
+								errorTitle="Could not load notifications"
+								loadMoreErrorTitle="Could not load more notifications"
+								loadingText="Loading notifications…"
+								loadMoreLabel="Load more notifications"
+							>
+								{(rows) => (
+									<DataTable
+										label="Notifications"
+										data={rows}
+										columns={columns}
+										getRowId={(notification) => notification.id}
+										narrowLayout="stacked"
+										empty={empty}
+									/>
+								)}
+							</PagedQuery>
+						</section>
+					)}
 				</TabsContent>
-			</Tabs>
-		</div>
+			))}
+		</Tabs>
 	);
 }

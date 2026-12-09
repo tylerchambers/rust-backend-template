@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronDown, LogOut, Mail, Settings } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { type JSX, type ReactNode, useEffect, useRef } from "react";
 import {
 	AccountSessionProvider,
@@ -8,7 +8,6 @@ import {
 	useAccountSession,
 } from "../application/accountSession";
 import { useIdentity } from "../application/authentication";
-import { Avatar, AvatarFallback } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
 import {
 	DropdownMenu,
@@ -24,10 +23,6 @@ import { ProjectDesk } from "./ProjectDesk";
 import { SignIn } from "./SignIn";
 import { LoadingNotice, QueryErrorAlert } from "./shared/Feedback";
 
-function emailInitial(email: string): string {
-	return (email.trim().charAt(0) || "?").toUpperCase();
-}
-
 function ProfileMenu({
 	email,
 	onLogout,
@@ -40,44 +35,24 @@ function ProfileMenu({
 			<DropdownMenuTrigger asChild>
 				<Button
 					variant="ghost"
-					size="sm"
-					className="max-w-full min-w-0 shrink gap-2 px-2 font-normal"
+					className="max-w-full min-w-0 shrink"
 					aria-label={`Profile: ${email}`}
 				>
-					<Avatar className="size-6" aria-hidden="true">
-						<AvatarFallback>{emailInitial(email)}</AvatarFallback>
-					</Avatar>
-					<span className="truncate text-sm font-medium text-foreground">
-						{email}
-					</span>
-					<ChevronDown
-						className="size-3.5 shrink-0 text-muted-foreground"
-						aria-hidden="true"
-					/>
+					<span className="truncate">{email}</span>
+					<ChevronDown aria-hidden="true" />
 				</Button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end">
-				<DropdownMenuLabel className="truncate font-normal">
-					{email}
-				</DropdownMenuLabel>
+				<DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
 				<DropdownMenuSeparator />
 				<DropdownMenuItem asChild>
-					<Link to="/invites">
-						<Mail aria-hidden="true" />
-						Invites
-					</Link>
+					<Link to="/invites">Invites</Link>
 				</DropdownMenuItem>
 				<DropdownMenuItem asChild>
-					<Link to="/account/settings">
-						<Settings aria-hidden="true" />
-						Account settings
-					</Link>
+					<Link to="/account/settings">Account settings</Link>
 				</DropdownMenuItem>
 				<DropdownMenuSeparator />
-				<DropdownMenuItem variant="destructive" onSelect={onLogout}>
-					<LogOut aria-hidden="true" />
-					Log out
-				</DropdownMenuItem>
+				<DropdownMenuItem onSelect={onLogout}>Log out</DropdownMenuItem>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

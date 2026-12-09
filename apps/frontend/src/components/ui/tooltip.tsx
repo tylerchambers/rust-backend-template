@@ -29,7 +29,7 @@ export function TooltipTrigger({
 
 export function TooltipContent({
 	className,
-	sideOffset = 6,
+	sideOffset = 4,
 	...props
 }: ComponentProps<typeof TooltipPrimitive.Content>): JSX.Element {
 	return (
@@ -38,7 +38,7 @@ export function TooltipContent({
 				data-slot="tooltip-content"
 				sideOffset={sideOffset}
 				className={cn(
-					"z-50 max-w-72 origin-(--radix-tooltip-content-transform-origin) rounded-md border bg-popover px-3 py-2 text-sm leading-relaxed text-popover-foreground shadow-md data-[state=delayed-open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=delayed-open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=delayed-open]:zoom-in-95",
+					"z-50 max-w-[min(18rem,calc(100vw-1rem))] rounded-md bg-foreground px-2 py-1 text-xs leading-normal text-background",
 					className,
 				)}
 				{...props}

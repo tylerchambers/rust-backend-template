@@ -1,5 +1,5 @@
 import type { InfiniteData } from "@tanstack/react-query";
-import type { JSX, ReactNode } from "react";
+import { type JSX, type ReactNode, useMemo } from "react";
 import {
 	isWorkspaceUnavailableToUser,
 	workspaceError,
@@ -40,7 +40,11 @@ export function PagedQuery<TRow>({
 	loadMoreDisabled = false,
 	children,
 }: Props<TRow>): JSX.Element {
-	const rows = query.data?.pages.flat();
+	const pages = query.data?.pages;
+	const rows = useMemo(
+		() => (pages?.length === 1 ? pages[0] : pages?.flat()),
+		[pages],
+	);
 	return (
 		<>
 			{query.isPending && <LoadingNotice text={loadingText} />}
@@ -56,7 +60,7 @@ export function PagedQuery<TRow>({
 				/>
 			)}
 			{rows && !hideRows(query.error) && (
-				<div className="flex flex-col gap-4">
+				<div className="flex flex-col gap-3">
 					{children(rows)}
 					{query.hasNextPage && !query.isFetchNextPageError && (
 						<LoadMoreButton

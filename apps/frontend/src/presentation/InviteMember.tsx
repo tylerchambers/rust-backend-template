@@ -2,13 +2,6 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type JSX, useEffect, useId, useState } from "react";
 import { useInvitationManagement } from "../application/teamManagement";
 import { Button } from "../components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import {
 	Select,
@@ -21,6 +14,7 @@ import { type InvitationDraft, reviewInvitation } from "../domain/team";
 import { roleLabel } from "../domain/workspace";
 import { ConfirmAction } from "./ConfirmAction";
 import { FormField } from "./shared/FormField";
+import { PageHeader } from "./shared/PageHeader";
 
 export function InviteMember({
 	organizationId,
@@ -53,80 +47,67 @@ export function InviteMember({
 
 	return (
 		<>
-			<Card className="max-w-lg">
-				<CardHeader>
-					<CardTitle>
-						<h1 className="text-xl font-semibold tracking-tight">
-							Invite member
-						</h1>
-					</CardTitle>
-					<CardDescription>
-						Send an email invitation to join this organization.
-					</CardDescription>
-				</CardHeader>
-				<CardContent>
-					<form
-						className="space-y-4"
-						aria-label="Invite member"
-						onSubmit={(event) => {
-							event.preventDefault();
-							if (!draft && !sent && review.status === "ready")
-								setDraft(review.draft);
-						}}
+			<form
+				className="max-w-lg space-y-4"
+				aria-label="Invite member"
+				onSubmit={(event) => {
+					event.preventDefault();
+					if (!draft && !sent && review.status === "ready")
+						setDraft(review.draft);
+				}}
+			>
+				<PageHeader
+					title="Invite member"
+					description="Send an email invitation to join this organization."
+				/>
+				<FormField
+					id={emailId}
+					label="Recipient email"
+					required
+					error={emailError}
+				>
+					<Input
+						id={emailId}
+						type="email"
+						required
+						maxLength={254}
+						autoCapitalize="none"
+						spellCheck={false}
+						placeholder="member@example.com"
+						value={email}
+						aria-invalid={Boolean(emailError) || undefined}
+						aria-describedby={emailError ? `${emailId}-error` : undefined}
+						onChange={(event) => setEmail(event.currentTarget.value)}
+					/>
+				</FormField>
+				<FormField id={roleId} label="Invitation role">
+					<Select
+						value={isAdmin ? "admin" : "member"}
+						onValueChange={(value) => setIsAdmin(value === "admin")}
 					>
-						<FormField
-							id={emailId}
-							label="Recipient email"
-							required
-							error={emailError}
+						<SelectTrigger id={roleId}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="member">Member</SelectItem>
+							<SelectItem value="admin">Admin</SelectItem>
+						</SelectContent>
+					</Select>
+				</FormField>
+				<div className="flex flex-wrap items-center gap-2">
+					<Button type="submit" disabled={sent || review.status !== "ready"}>
+						Review invitation
+					</Button>
+					<Button asChild variant="outline">
+						<Link
+							to="/organizations/$organizationId/settings"
+							params={{ organizationId }}
 						>
-							<Input
-								id={emailId}
-								type="email"
-								required
-								maxLength={254}
-								autoCapitalize="none"
-								spellCheck={false}
-								placeholder="member@example.com"
-								value={email}
-								aria-invalid={Boolean(emailError) || undefined}
-								aria-describedby={emailError ? `${emailId}-error` : undefined}
-								onChange={(event) => setEmail(event.currentTarget.value)}
-							/>
-						</FormField>
-						<FormField id={roleId} label="Invitation role">
-							<Select
-								value={isAdmin ? "admin" : "member"}
-								onValueChange={(value) => setIsAdmin(value === "admin")}
-							>
-								<SelectTrigger id={roleId}>
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="member">Member</SelectItem>
-									<SelectItem value="admin">Admin</SelectItem>
-								</SelectContent>
-							</Select>
-						</FormField>
-						<div className="flex flex-wrap items-center gap-2 pt-1">
-							<Button
-								type="submit"
-								disabled={sent || review.status !== "ready"}
-							>
-								Review invitation
-							</Button>
-							<Button asChild variant="outline">
-								<Link
-									to="/organizations/$organizationId/settings"
-									params={{ organizationId }}
-								>
-									Cancel
-								</Link>
-							</Button>
-						</div>
-					</form>
-				</CardContent>
-			</Card>
+							Cancel
+						</Link>
+					</Button>
+				</div>
+			</form>
 			{draft && !sent && (
 				<ConfirmAction
 					label="Send invitation"

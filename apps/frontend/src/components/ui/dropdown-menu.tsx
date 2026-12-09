@@ -21,7 +21,7 @@ export function DropdownMenuTrigger({
 
 export function DropdownMenuContent({
 	className,
-	sideOffset = 6,
+	sideOffset = 4,
 	...props
 }: ComponentProps<typeof DropdownMenuPrimitive.Content>): JSX.Element {
 	return (
@@ -30,7 +30,7 @@ export function DropdownMenuContent({
 				data-slot="dropdown-menu-content"
 				sideOffset={sideOffset}
 				className={cn(
-					"z-50 min-w-52 max-w-[calc(100vw-1rem)] origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+					"z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-52 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-sm",
 					className,
 				)}
 				{...props}
@@ -51,9 +51,9 @@ export function DropdownMenuItem({
 			data-slot="dropdown-menu-item"
 			data-variant={variant}
 			className={cn(
-				"relative flex cursor-pointer select-none items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm outline-none transition-colors focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+				"relative flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1 text-sm focus:bg-accent focus:text-accent-foreground focus-visible:-outline-offset-2 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 pointer-coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
 				variant === "destructive" &&
-					"text-destructive focus:bg-destructive-subtle focus:text-destructive",
+					"text-destructive-text focus:bg-destructive-subtle focus:text-destructive-text",
 				className,
 			)}
 			{...props}
@@ -69,7 +69,7 @@ export function DropdownMenuLabel({
 		<DropdownMenuPrimitive.Label
 			data-slot="dropdown-menu-label"
 			className={cn(
-				"px-2.5 py-1.5 text-xs font-medium text-muted-foreground",
+				"px-2 py-1 text-xs font-semibold text-muted-foreground",
 				className,
 			)}
 			{...props}

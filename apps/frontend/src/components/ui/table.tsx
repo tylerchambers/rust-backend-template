@@ -3,15 +3,20 @@ import { cn } from "../../lib/utils";
 
 export function Table({
 	className,
+	narrowLayout = "table",
 	...props
-}: ComponentProps<"table">): JSX.Element {
+}: ComponentProps<"table"> & {
+	narrowLayout?: "table" | "stacked";
+}): JSX.Element {
 	return (
 		<div
 			data-slot="table-container"
-			className="relative w-full overflow-x-auto rounded-lg border bg-card"
+			className="collection-surface @container/table-frame relative w-full overflow-x-auto"
 		>
 			<table
 				data-slot="table"
+				data-narrow-layout={narrowLayout}
+				role={narrowLayout === "stacked" ? "table" : undefined}
 				className={cn("w-full caption-bottom text-sm", className)}
 				{...props}
 			/>
@@ -26,7 +31,7 @@ export function TableHeader({
 	return (
 		<thead
 			data-slot="table-header"
-			className={cn("bg-muted/60 [&_tr]:border-b", className)}
+			className={cn("bg-muted text-secondary-foreground", className)}
 			{...props}
 		/>
 	);
@@ -39,7 +44,7 @@ export function TableBody({
 	return (
 		<tbody
 			data-slot="table-body"
-			className={cn("[&_tr:last-child]:border-0", className)}
+			className={cn("collection-rows", className)}
 			{...props}
 		/>
 	);
@@ -52,7 +57,7 @@ export function TableRow({
 	return (
 		<tr
 			data-slot="table-row"
-			className={cn("border-b transition-colors hover:bg-muted/30", className)}
+			className={cn("in-[thead]:border-b", className)}
 			{...props}
 		/>
 	);
@@ -66,7 +71,7 @@ export function TableHead({
 		<th
 			data-slot="table-head"
 			className={cn(
-				"h-10 px-4 text-left align-middle text-xs font-medium uppercase tracking-wide text-muted-foreground whitespace-nowrap",
+				"h-9 whitespace-nowrap px-2 py-2 text-left align-middle text-sm font-semibold sm:px-3",
 				className,
 			)}
 			{...props}
@@ -76,13 +81,37 @@ export function TableHead({
 
 export function TableCell({
 	className,
+	mobileLabel,
+	children,
+	variant = "default",
 	...props
-}: ComponentProps<"td">): JSX.Element {
+}: ComponentProps<"td"> & {
+	mobileLabel?: string;
+	variant?: "default" | "empty" | "actions";
+}): JSX.Element {
 	return (
 		<td
 			data-slot="table-cell"
-			className={cn("px-4 py-3 align-middle", className)}
+			data-variant={variant}
+			className={cn(
+				variant === "empty"
+					? "collection-empty"
+					: "px-2 py-2 align-middle sm:px-3",
+				variant === "actions" && "w-px whitespace-nowrap text-right",
+				className,
+			)}
 			{...props}
-		/>
+		>
+			{mobileLabel && (
+				<span
+					data-slot="table-field-label"
+					className="hidden"
+					aria-hidden="true"
+				>
+					{mobileLabel}
+				</span>
+			)}
+			{children}
+		</td>
 	);
 }

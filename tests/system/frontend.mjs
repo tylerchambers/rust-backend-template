@@ -83,7 +83,6 @@ const state = {
 	},
 	sessionsMode: "pair",
 	sessionsPage2Fail: false,
-	projectConflictMode: false,
 	projectDetail503Once: false,
 	forceForbiddenOrg: false,
 	notifications: [
@@ -447,8 +446,11 @@ const server = Bun.serve({
 			pathname === `/v1/organizations/${ORG_A}/projects` &&
 			request.method === "GET"
 		) {
+			const term = url.searchParams.get("q")?.toLowerCase() ?? "";
 			return Response.json(
-				state.project.archived === (url.searchParams.get("archived") === "true")
+				state.project.archived ===
+					(url.searchParams.get("archived") === "true") &&
+					state.project.name.toLowerCase().includes(term)
 					? [state.project]
 					: [],
 			);
@@ -470,13 +472,7 @@ const server = Bun.serve({
 			request.method === "PATCH"
 		) {
 			const body = await request.json();
-			if (state.projectConflictMode) {
-				state.projectConflictMode = false;
-				state.project = {
-					...state.project,
-					name: "Server Updated",
-					version: 2,
-				};
+			if (body.version !== state.project.version) {
 				return Response.json({ code: "conflict" }, { status: 409 });
 			}
 			state.project = {
@@ -491,6 +487,29 @@ const server = Bun.serve({
 	},
 });
 
+async function assertTableFits(row, width) {
+	const overflow = await row.getByRole("cell").evaluateAll((cells) => {
+		const boxes = new Set();
+		for (const cell of cells) {
+			for (let box = cell; box && !boxes.has(box); box = box.parentElement) {
+				boxes.add(box);
+			}
+		}
+		for (const box of boxes) {
+			const bounds = box.getBoundingClientRect();
+			if (
+				box.scrollWidth > box.clientWidth + 1 ||
+				bounds.left < -1 ||
+				bounds.right > document.documentElement.clientWidth + 1
+			) {
+				return `${box.tagName} spans ${bounds.left}…${bounds.right}, content ${box.scrollWidth}, available ${box.clientWidth}`;
+			}
+		}
+		return null;
+	});
+	assert.equal(overflow, null, `${row} at ${width}px: ${overflow}`);
+}
+
 const origin = `http://127.0.0.1:${server.port}`;
 const browser = await chromium.launch({ headless: true });
 
@@ -498,8 +517,50 @@ try {
 	const context = await browser.newContext({ baseURL: origin });
 	const page = await context.newPage();
 
-	// 1. ProjectPage O(1) org breadcrumbs + inline rename Escape/Save focus + 409+503 conflict recovery
-	await page.goto(`/organizations/${ORG_A}/projects/${PROJ_A}`);
+	await page.goto(`/organizations/${ORG_A}`);
+	const projectFilter = page.getByRole("searchbox", {
+		name: "Filter projects",
+	});
+	const projectLink = page.getByRole("link", {
+		name: "Alpha Project",
+		exact: true,
+	});
+	await projectLink.waitFor();
+	const projectTable = page.getByRole("table", { name: "Projects" });
+	assert.doesNotMatch(await projectTable.textContent(), /\bversion\b/i);
+	const settingsCog = page.getByRole("link", { name: "Organization settings" });
+	await settingsCog.focus();
+	await page.getByRole("tooltip", { name: "Organization settings" }).waitFor();
+	await page.keyboard.press("Escape");
+	const newProject = page
+		.getByRole("region", { name: "Organization projects" })
+		.getByRole("link", { name: "New project" });
+	await newProject.focus();
+	await page.keyboard.press("Tab");
+	assert.ok(
+		await projectFilter.evaluate((input) => input === document.activeElement),
+	);
+	await projectFilter.pressSequentially("notfound");
+	await page.getByText("No matching projects.", { exact: true }).waitFor();
+	assert.deepEqual(
+		state.requestLog.filter((entry) => entry.includes("/projects?q=")),
+		[`GET /v1/organizations/${ORG_A}/projects?q=notfound`],
+	);
+	await projectFilter.press("Escape");
+	await projectLink.waitFor();
+	assert.equal(await projectFilter.inputValue(), "");
+	await projectFilter.fill("Alpha");
+	await page.getByText(/Results for “Alpha”/).waitFor();
+	await page.getByRole("button", { name: "Clear filter" }).click();
+	await projectLink.waitFor();
+	assert.ok(
+		await projectFilter.evaluate((input) => input === document.activeElement),
+	);
+
+	// The detail links to settings; a direct settings visit needs only the two resources.
+	const projectPath = `/organizations/${ORG_A}/projects/${PROJ_A}`;
+	const projectSettingsPath = `${projectPath}/settings`;
+	await page.goto(projectPath);
 	const breadcrumbs = page.getByRole("navigation", { name: "Breadcrumb" });
 	await breadcrumbs
 		.getByRole("link", { name: "Org Alpha", exact: true })
@@ -508,41 +569,126 @@ try {
 		.getByRole("heading", { name: "Alpha Project", exact: true })
 		.waitFor();
 
-	await page.getByRole("button", { name: "Rename project" }).click();
-	await page.getByLabel("New project name").waitFor();
-	await page.keyboard.press("Escape");
+	const main = page.getByRole("main");
+	assert.doesNotMatch(await main.textContent(), /\bversion\b/i);
 	assert.equal(
-		await page.evaluate(() =>
-			document.activeElement?.getAttribute("aria-label"),
-		),
-		"Rename project",
+		await main
+			.getByRole("button", { name: /rename|archive|restore|save changes/i })
+			.count(),
+		0,
 	);
-
-	state.projectConflictMode = true;
-	state.projectDetail503Once = true;
-	await page.getByRole("button", { name: "Rename project" }).click();
-	await page.getByLabel("New project name").fill("My Unsaved Draft");
-	await page.getByRole("button", { name: "Save name" }).click();
-	await page.getByRole("button", { name: "Retry loading version" }).waitFor();
-	assert.equal(
-		await page.getByLabel("New project name").inputValue(),
-		"My Unsaved Draft",
-	);
-	await page.getByRole("button", { name: "Retry loading version" }).click();
-	await page.getByRole("alert").getByText("Server Updated").waitFor();
-	await page
-		.getByRole("button", { name: "Continue with this version" })
-		.click();
-	await page.getByRole("button", { name: "Save name" }).click();
-	await page
-		.getByRole("heading", { name: "My Unsaved Draft", exact: true })
+	assert.equal(await main.getByRole("textbox").count(), 0);
+	const projectSettings = main.getByRole("link", {
+		name: "Project settings",
+		exact: true,
+	});
+	await projectSettings.focus();
+	await page.getByRole("tooltip", { name: "Project settings" }).waitFor();
+	await projectSettings.press("Enter");
+	await page.waitForURL(`${origin}${projectSettingsPath}`);
+	state.requestLog.length = 0;
+	await page.reload();
+	await main
+		.getByRole("heading", { name: "Alpha Project settings", level: 1 })
 		.waitFor();
+	await breadcrumbs.getByRole("link", { name: "Org Alpha" }).waitFor();
+	assert.deepEqual(await breadcrumbs.getByRole("listitem").allTextContents(), [
+		"Organizations",
+		"Org Alpha",
+		"Alpha Project",
+		"Settings",
+	]);
 	assert.equal(
-		await page.evaluate(() =>
-			document.activeElement?.getAttribute("aria-label"),
-		),
-		"Rename project",
+		await breadcrumbs.locator('[aria-current="page"]').textContent(),
+		"Settings",
 	);
+	assert.deepEqual(
+		new Set(
+			state.requestLog.filter((entry) => entry.includes("/v1/organizations")),
+		),
+		new Set([`GET /v1/organizations/${ORG_A}`, `GET /v1${projectPath}`]),
+	);
+	const general = main.getByRole("region", { name: "General", exact: true });
+	const projectName = general.getByLabel("Project name");
+	const saveProject = general.getByRole("button", { name: "Save changes" });
+	await main
+		.getByRole("region", { name: "Project lifecycle" })
+		.getByRole("button", { name: "Archive project" })
+		.waitFor();
+	assert.deepEqual(
+		await main.getByRole("heading", { level: 2 }).allTextContents(),
+		["General", "Project lifecycle"],
+	);
+	assert.doesNotMatch(await main.textContent(), /\bversion\b/i);
+	assert.equal(await projectName.inputValue(), "Alpha Project");
+	assert.ok(await saveProject.isDisabled());
+	await projectName.fill("   ");
+	assert.ok(await saveProject.isDisabled());
+
+	// A refetch must not replace a dirty field. Escape discards it for the latest name.
+	await projectName.fill("Discard this draft");
+	state.project = {
+		...state.project,
+		name: "Refreshed project",
+		version: state.project.version + 1,
+	};
+	state.requestLog.length = 0;
+	state.holdMe = Promise.withResolvers();
+	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+	await page.getByText("Checking your session…").waitFor();
+	assert.equal(await projectName.isVisible(), false);
+	assert.deepEqual(state.requestLog, ["GET /v1/me"]);
+	state.holdMe.resolve();
+	state.holdMe = null;
+	await main
+		.getByRole("heading", { name: "Refreshed project settings", level: 1 })
+		.waitFor();
+	assert.equal(await projectName.inputValue(), "Discard this draft");
+	await general.getByRole("button", { name: "Cancel" }).press("Escape");
+	await projectName.and(page.locator(":focus")).waitFor();
+	assert.equal(await projectName.inputValue(), "Refreshed project");
+	assert.ok(await saveProject.isDisabled());
+
+	state.project = {
+		...state.project,
+		name: "Server Updated",
+		version: state.project.version + 1,
+	};
+	state.projectDetail503Once = true;
+	await projectName.fill("My Unsaved Draft");
+	await saveProject.click();
+	const retryProject = general.getByRole("button", {
+		name: "Retry loading project",
+	});
+	await retryProject.waitFor();
+	assert.equal(await projectName.inputValue(), "My Unsaved Draft");
+	assert.ok(await saveProject.isDisabled());
+	await retryProject.click();
+	const conflict = general.getByRole("alert");
+	await conflict.getByText("Current name: Server Updated").waitFor();
+	assert.doesNotMatch(await conflict.textContent(), /\bversion\b/i);
+	assert.ok(await saveProject.isDisabled());
+	await conflict.getByRole("button", { name: "Keep my draft" }).click();
+	await conflict.waitFor({ state: "detached" });
+	assert.equal(await projectName.inputValue(), "My Unsaved Draft");
+	assert.equal(state.project.name, "Server Updated");
+	await saveProject.click();
+	await main
+		.getByRole("heading", { name: "My Unsaved Draft settings", level: 1 })
+		.waitFor();
+	await projectName.and(page.locator(":focus")).waitFor();
+	assert.equal(await projectName.inputValue(), "My Unsaved Draft");
+	assert.equal(new URL(page.url()).pathname, projectSettingsPath);
+	assert.equal(
+		state.requestLog.filter((entry) => entry === `PATCH /v1${projectPath}`)
+			.length,
+		2,
+	);
+	await breadcrumbs.getByRole("link", { name: "My Unsaved Draft" }).click();
+	await page.waitForURL(`${origin}${projectPath}`);
+	await main
+		.getByRole("heading", { name: "My Unsaved Draft", level: 1 })
+		.waitFor();
 
 	// 2. ConfirmAction portal hiding/focus, awaited invite revoke, direct role button, member removal refreshing invitations
 	await page.goto(`/organizations/${ORG_A}/settings`);
@@ -550,6 +696,40 @@ try {
 		name: "Revoke invitation for charlie@example.test",
 	});
 	await revokeCharlie.waitFor();
+	const desktop = page.viewportSize();
+	const historyTable = page.getByRole("table", {
+		name: "Invitations",
+		exact: true,
+	});
+	for (const name of ["Recipient", "Role", "Status", "Expires", "Actions"]) {
+		await historyTable
+			.getByRole("columnheader", { name, exact: true })
+			.waitFor();
+	}
+	const charlie = historyTable.getByRole("row").filter({ has: revokeCharlie });
+	const bob = page
+		.getByRole("table", { name: "Members", exact: true })
+		.getByRole("row")
+		.filter({ hasText: USER_B.email });
+	for (const width of [375, 320]) {
+		await page.setViewportSize({ width, height: 740 });
+		for (const name of [
+			/charlie@example\.test/,
+			/member/i,
+			/pending/i,
+			/2026/,
+		]) {
+			await charlie
+				.getByRole("cell", { name })
+				.filter({ hasNot: revokeCharlie })
+				.waitFor();
+		}
+		await assertTableFits(charlie, width);
+		await bob
+			.getByRole("button", { name: `Remove member ${USER_B.email}` })
+			.waitFor();
+		await assertTableFits(bob, width);
+	}
 	await revokeCharlie.focus();
 	await page.keyboard.press("Enter");
 	await page.getByRole("dialog", { name: "Revoke invitation" }).waitFor();
@@ -607,6 +787,8 @@ try {
 		.getByText("revoked")
 		.waitFor();
 
+	await page.setViewportSize(desktop);
+
 	// 3. Focus preservation across window focus + automatic CSRF bootstrap
 	await page.goto("/organizations/new");
 	const orgInput = page.getByLabel("Organization name");
@@ -636,6 +818,20 @@ try {
 		exact: true,
 	});
 	await sessionsSection.getByText("Current session", { exact: true }).waitFor();
+	const darkMode = page.getByRole("checkbox", { name: "Dark mode" });
+	await darkMode.focus();
+	await page.keyboard.press("Space");
+	assert.ok(await darkMode.isChecked());
+	await page.reload();
+	await darkMode.waitFor();
+	assert.ok(await darkMode.isChecked());
+	assert.equal(
+		await page.evaluate(
+			() => getComputedStyle(document.documentElement).colorScheme,
+		),
+		"dark",
+	);
+	await darkMode.uncheck();
 	await sessionsSection.getByText("Safari on iPad", { exact: true }).waitFor();
 	await sessionsSection.getByText(/Logged in from Canada/).waitFor();
 	await sessionsSection.getByText("Location unavailable").waitFor();
@@ -673,7 +869,11 @@ try {
 		.getByRole("button", { name: "Load more sessions" })
 		.click();
 	await sessionsSection.getByText("Could not load more sessions").waitFor();
-	assert.equal(await sessionsSection.getByRole("listitem").count(), 50);
+	const sessionRows = sessionsSection
+		.getByRole("table", { name: "Active sessions" })
+		.getByRole("row")
+		.filter({ has: page.getByRole("cell") });
+	assert.equal(await sessionRows.count(), 50);
 
 	// The bell counts invitations as well as activity; dismissing activity leaves the invitation.
 	const bell = page.getByRole("button", { name: "Notifications, 3 active" });
@@ -734,22 +934,30 @@ try {
 	assert.equal(await breadcrumbs.count(), 0);
 	const center = page.getByRole("region", { name: "Notifications" });
 	await center.getByText("New project: Alpha Project").waitFor();
-	assert.equal(await center.getByRole("listitem").count(), 2);
+	const notificationTable = center.getByRole("table", {
+		name: "Notifications",
+	});
+	const entries = notificationTable
+		.getByRole("row")
+		.filter({ has: page.getByRole("cell") });
+	assert.equal(await entries.count(), 2);
 	await center.getByRole("link", { name: invitationTitle }).waitFor();
 	await page.getByRole("tab", { name: "Dismissed", exact: true }).click();
-	await center.getByText("Org Beta", { exact: true }).waitFor();
-	await center.getByText("Dismissed", { exact: true }).waitFor();
-	assert.equal(await center.getByRole("listitem").count(), 1);
+	await notificationTable
+		.getByRole("cell", { name: "Org Beta", exact: true })
+		.waitFor();
+	await notificationTable
+		.getByRole("cell", { name: "Dismissed", exact: true })
+		.waitFor();
+	assert.equal(await entries.count(), 1);
 	assert.equal(
 		await center.getByRole("link", { name: invitationTitle }).count(),
 		0,
 	);
-	await page.getByRole("tab", { name: "Active + dismissed" }).click();
+	await page.getByRole("tab", { name: "All", exact: true }).click();
 	await center.getByText("New project: Alpha Project").waitFor();
-	assert.equal(await center.getByRole("listitem").count(), 3);
-	const orderedNotifications = await center
-		.getByRole("listitem")
-		.allTextContents();
+	assert.equal(await entries.count(), 3);
+	const orderedNotifications = await entries.allTextContents();
 	assert.ok(orderedNotifications[0].includes(invitationTitle));
 	assert.match(orderedNotifications[1], /accepted your invitation/);
 	assert.match(orderedNotifications[2], /New project: Alpha Project/);
@@ -757,6 +965,19 @@ try {
 		state.requestLog.includes("GET /v1/me/notifications?filter=dismissed"),
 	);
 	assert.ok(state.requestLog.includes("GET /v1/me/notifications?filter=all"));
+	const projectNotice = entries.filter({
+		hasText: "New project: Alpha Project",
+	});
+	await projectNotice
+		.getByRole("button", { name: /Dismiss notification/ })
+		.press("Enter");
+	await projectNotice
+		.getByRole("cell", { name: "Dismissed", exact: true })
+		.waitFor();
+	await page
+		.getByRole("tab", { name: "All", exact: true })
+		.and(page.locator(":focus"))
+		.waitFor();
 	await center.getByRole("link", { name: invitationTitle }).click();
 	await page.waitForURL(`${origin}/invites`);
 	await page
@@ -766,13 +987,16 @@ try {
 	// 6. External 403 hides stale breadcrumbs and transitions removed org to unavailable
 	state.forceForbiddenOrg = true;
 	state.orgs = [];
-	await page.goto(`/organizations/${ORG_A}/projects/${PROJ_A}`);
-	await page
-		.getByRole("alert")
-		.getByText("You don’t have permission")
-		.waitFor();
-	assert.equal(await breadcrumbs.getByText("Alpha Project").count(), 0);
-	assert.equal(await breadcrumbs.getByText("Org Alpha").count(), 0);
+	for (const path of [projectPath, projectSettingsPath]) {
+		await page.goto(path);
+		await page
+			.getByRole("alert")
+			.getByText("You don’t have permission")
+			.waitFor();
+		assert.equal(await breadcrumbs.getByText("My Unsaved Draft").count(), 0);
+		assert.equal(await breadcrumbs.getByText("Org Alpha").count(), 0);
+		assert.equal(await projectName.count(), 0);
+	}
 	state.forceForbiddenOrg = false;
 	state.orgs = [{ id: ORG_A, name: "Org Alpha", is_admin: true }];
 
@@ -855,6 +1079,46 @@ try {
 		.getByRole("dialog", { name: "Accept invitation" })
 		.getByRole("button", { name: "Accept invitation", exact: true });
 	await inviteTab.goto("/invites");
+	const offers = inviteTab.getByRole("table", {
+		name: "Invites",
+		exact: true,
+	});
+	for (const name of [
+		"Organization",
+		"Invited by",
+		"Role",
+		"Expires",
+		"Actions",
+	]) {
+		await offers.getByRole("columnheader", { name, exact: true }).waitFor();
+	}
+	const offer = offers.getByRole("row").filter({ has: joinOffer });
+	const decline = offer.getByRole("button", {
+		name: "Decline invitation from Design team",
+	});
+	for (const width of [375, 320]) {
+		await inviteTab.setViewportSize({ width, height: 740 });
+		for (const name of [
+			/Design team/,
+			/bob@example\.test/,
+			/member/i,
+			/2026/,
+		]) {
+			await offer
+				.getByRole("cell", { name })
+				.filter({ hasNot: joinOffer })
+				.waitFor();
+		}
+		await decline.waitFor();
+		await assertTableFits(offer, width);
+	}
+	await joinOffer.focus();
+	await inviteTab.keyboard.press("Tab");
+	await decline.and(inviteTab.locator(":focus")).waitFor();
+	await inviteTab.keyboard.press("Enter");
+	await inviteTab.getByRole("dialog", { name: "Decline invitation" }).waitFor();
+	await inviteTab.keyboard.press("Escape");
+	await decline.and(inviteTab.locator(":focus")).waitFor();
 	await joinOffer.click();
 	state.currentUser = null;
 	const expired = inviteTab.waitForResponse(
@@ -888,12 +1152,29 @@ try {
 		.waitFor();
 	await inviteTab.close();
 
+	state.notifications = [];
+	await page.goto("/notifications");
+	for (const [tab, message] of [
+		["Active", "No active notifications."],
+		["Dismissed", "No dismissed notifications."],
+		["All", "No notifications yet."],
+	]) {
+		await page.getByRole("tab", { name: tab, exact: true }).click();
+		await notificationTable
+			.getByRole("cell", { name: message, exact: true })
+			.waitFor();
+		assert.deepEqual(
+			await notificationTable.getByRole("columnheader").allTextContents(),
+			["Notification", "Organization", "Received", "Status", "Actions"],
+		);
+		assert.equal(await notificationTable.getByRole("button").count(), 0);
+	}
+
 	// 9. An email link exchanges once without a button; a new link recovers from rate limiting.
 	state.currentUser = USER_A;
 	state.orgs = [{ id: ORG_A, name: "Org Alpha", is_admin: true }];
-	await page.goto(`/organizations/${ORG_A}/projects/${PROJ_A}`);
-	await page.reload();
-	await page.getByRole("heading", { name: "My Unsaved Draft" }).waitFor();
+	await page.goto(projectSettingsPath);
+	await projectName.fill("Alice's private draft");
 
 	const tab2 = await context.newPage();
 	state.confirmCalls = 0;
@@ -912,6 +1193,8 @@ try {
 	assert.equal(state.confirmCalls, 1);
 
 	await page.getByText(USER_B.email, { exact: true }).waitFor();
+	assert.equal(await projectName.inputValue(), "My Unsaved Draft");
+	assert.ok(await saveProject.isDisabled());
 
 	await page.getByRole("button", { name: `Profile: ${USER_B.email}` }).click();
 	await page.getByRole("menuitem", { name: "Log out" }).click();
