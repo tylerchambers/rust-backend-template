@@ -223,10 +223,6 @@ impl MembershipRepository for AuthorizedWork {
 
 #[async_trait]
 impl TenantTransaction for AuthorizedWork {
-    async fn notify(&mut self, _: &domain::Notification) -> Result<(), Error> {
-        panic!("membership workflows do not publish notifications")
-    }
-
     async fn audit(&mut self, _: &Actor, action: &str, subject: Uuid) -> Result<(), Error> {
         self.state.events.push((action.into(), subject));
         Ok(())

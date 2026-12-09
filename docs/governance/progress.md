@@ -21,4 +21,8 @@
   - Deleted duplicate 6-digit code validation across customer and operator auth, removed `application::platform::audit_reason`, removed redundant `application::administration::InvitationStatus` re-export, and dropped unused `serde` dependency from `crates/application/Cargo.toml`.
   - Closed `PlatformAdministration::reads()` bypass with explicit service methods, replaced kitchen-sink `PlatformFilter` with validated `PlatformPage`, `TenantResourceFilter`, and `AuditLogFilter` (moving filter validation out of `crates/api/src/platform.rs`), and migrated all platform projections, queries, and `PlatformCommand` variants to typed domain IDs.
   - Migrated `postgres/platform_reads.rs` from manual `PgRow::try_get` to `#[derive(sqlx::FromRow)]` (removing file-level `#![expect]`), extracted `apply_command` in `postgres/platform_lifecycle.rs`, and added `min_length = 1, max_length = 500` OpenAPI schema bounds to platform lifecycle reasons (`openapi.json` regenerated).
-- **R3 — Application Port Cohesion**: `in_progress`
+- **R3 — Application Port Cohesion**: `done`
+  - Segregated `NotificationPublisher` and `NotifyingTenantTransaction` out of `TenantTransaction` so only notification-emitting workflows (`Projects`, `Invitations::accept`) require notification publishing; deleted dead `notify` stubs (including the `panic!` stub in `memberships` tests).
+  - Removed redundant `user: UserId` parameter from all 5 `NotificationTransaction` methods, introduced dedicated `NotificationWork` in `postgres/notifications.rs`, switched to `begin_postgres`, and used `NotificationState::is_visible()` in `Notifications::{mark_read, dismiss}`.
+  - Introduced typed `RateLimitKey` on `SecurityLimiter` (eliminating untyped string prefixes across `authentication`, `invitations`, and tests) and unified `IssuedSession::from_actor` across `confirm` and `rotate`.
+- **R4 — Infrastructure Pool, Lock, GUC, Crypto, Error Logging & Config Hardening**: `in_progress`

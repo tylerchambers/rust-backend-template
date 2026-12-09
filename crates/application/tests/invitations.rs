@@ -5,13 +5,13 @@
 
 use application::{
     Actor, Clock, IdGenerator,
-    authentication::SecurityLimiter,
+    authentication::{RateLimitKey, SecurityLimiter},
     authority::{OrganizationLockedAuthority, PrecheckedAuthority, UsersLockedAdminAuthority},
     invitations::{
         AcceptedInvitation, AuthorizedInvitationIssue, AuthorizedInvitationTransaction,
         InvitationTransaction, InvitationUnitOfWork, Invitations, ReceivedInvitation,
     },
-    transaction::TenantTransaction,
+    transaction::{NotificationPublisher, NotifyingTenantTransaction, TenantTransaction},
 };
 use async_trait::async_trait;
 use domain::{EmailAddress, Error, InvitationId, OrganizationId, ProjectId, UserId};
@@ -140,7 +140,7 @@ impl InvitationUnitOfWork for Memory {
         &self,
         actor: &Actor,
         id: InvitationId,
-    ) -> Result<(Box<dyn TenantTransaction>, AcceptedInvitation), Error> {
+    ) -> Result<(Box<dyn NotifyingTenantTransaction>, AcceptedInvitation), Error> {
         let mut state = self.0.lock().unwrap().clone();
         let email = state
             .emails
@@ -347,11 +347,6 @@ impl AuthorizedInvitationTransaction for AuthorizedAdminWork {
 
 #[async_trait]
 impl TenantTransaction for AuthorizedAdminWork {
-    async fn notify(&mut self, notification: &domain::Notification) -> Result<(), Error> {
-        self.state.notifications.push(notification.clone());
-        Ok(())
-    }
-
     async fn audit(&mut self, _: &Actor, action: &str, subject: Uuid) -> Result<(), Error> {
         self.state.events.push((action.into(), subject));
         Ok(())
@@ -364,12 +359,15 @@ impl TenantTransaction for AuthorizedAdminWork {
 }
 
 #[async_trait]
-impl TenantTransaction for PendingAudit {
+impl NotificationPublisher for PendingAudit {
     async fn notify(&mut self, notification: &domain::Notification) -> Result<(), Error> {
         self.state.notifications.push(notification.clone());
         Ok(())
     }
+}
 
+#[async_trait]
+impl TenantTransaction for PendingAudit {
     async fn audit(&mut self, _: &Actor, action: &str, subject: Uuid) -> Result<(), Error> {
         self.state.events.push((action.into(), subject));
         Ok(())
@@ -531,8 +529,8 @@ impl RecordingLimiter {
 }
 #[async_trait]
 impl SecurityLimiter for RecordingLimiter {
-    async fn admit(&self, key: &str) -> Result<(), Error> {
-        self.keys.lock().unwrap().push(key.into());
+    async fn admit(&self, key: RateLimitKey<'_>) -> Result<(), Error> {
+        self.keys.lock().unwrap().push(key.as_key().into_owned());
         *self.result.lock().unwrap()
     }
 }

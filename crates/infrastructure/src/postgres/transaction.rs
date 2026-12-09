@@ -1,6 +1,6 @@
 use super::{Database, errors};
 use application::Actor;
-use application::transaction::TenantTransaction;
+use application::transaction::{NotificationPublisher, TenantTransaction};
 use async_trait::async_trait;
 use domain::Error;
 use sqlx::{Postgres, Transaction};
@@ -119,7 +119,7 @@ impl application::memberships::MembershipUnitOfWork for Database {
     }
 }
 #[async_trait]
-impl TenantTransaction for TenantWork {
+impl NotificationPublisher for TenantWork {
     async fn notify(&mut self, notification: &domain::Notification) -> Result<(), Error> {
         sqlx::query(
             r"
@@ -149,7 +149,10 @@ impl TenantTransaction for TenantWork {
         .map_err(storage)?;
         Ok(())
     }
+}
 
+#[async_trait]
+impl TenantTransaction for TenantWork {
     async fn audit(&mut self, actor: &Actor, action: &str, subject: Uuid) -> Result<(), Error> {
         sqlx::query(
             r"

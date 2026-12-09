@@ -10,7 +10,7 @@ use application::invitations::{
     AcceptedInvitation, AuthorizedInvitationIssue, AuthorizedInvitationTransaction,
     InvitationDelivery, InvitationTransaction, InvitationUnitOfWork, ReceivedInvitation,
 };
-use application::transaction::TenantTransaction;
+use application::transaction::{NotifyingTenantTransaction, TenantTransaction};
 use domain::{EmailAddress, Error, InvitationId, InvitationOutcome, OrganizationId};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
@@ -173,7 +173,7 @@ impl InvitationUnitOfWork for Database {
         &self,
         actor: &Actor,
         id: InvitationId,
-    ) -> Result<(Box<dyn TenantTransaction>, AcceptedInvitation), Error> {
+    ) -> Result<(Box<dyn NotifyingTenantTransaction>, AcceptedInvitation), Error> {
         let (mut work, email) = self
             .claim_recipient_offer(actor, id, InvitationOutcome::Accepted)
             .await?;

@@ -1,8 +1,8 @@
 use crate::{
     Actor,
-    authentication::{LoginAudience, LoginChallenge, SecurityLimiter},
+    authentication::{LoginAudience, LoginChallenge, RateLimitKey, SecurityLimiter},
     authority::{PrecheckedAuthority, UsersLockedAdminAuthority, authorize_admin_mutation},
-    transaction::TenantTransaction,
+    transaction::{NotifyingTenantTransaction, TenantTransaction},
 };
 use async_trait::async_trait;
 use domain::{EmailAddress, Error, InvitationId, OrganizationId};
@@ -128,7 +128,7 @@ pub trait InvitationUnitOfWork: Send + Sync {
         &self,
         actor: &Actor,
         id: InvitationId,
-    ) -> Result<(Box<dyn TenantTransaction>, AcceptedInvitation), Error>;
+    ) -> Result<(Box<dyn NotifyingTenantTransaction>, AcceptedInvitation), Error>;
     /// Discover a matching offer without locks, serialize tenant writers, then
     /// revalidate the locked account, session and offer before the transition.
     /// Return its tenant transaction for atomic audit and commit.
@@ -182,7 +182,7 @@ impl Invitations {
             .authorize_issuance(actor, &email)
             .await?;
         if let Some(limiter) = &self.limiter {
-            limiter.admit(&format!("invite:{}", email.as_str())).await?;
+            limiter.admit(RateLimitKey::Invite(&email)).await?;
         }
         let id = self.ids.invitation();
         let mut tx = issuer

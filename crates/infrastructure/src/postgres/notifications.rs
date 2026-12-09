@@ -1,4 +1,4 @@
-use super::{Database, transaction::AuthorizedDiscoveryWork};
+use super::Database;
 use application::notifications::{
     NotificationCursor, NotificationTransaction, NotificationUnitOfWork, NotificationView,
 };
@@ -11,6 +11,12 @@ use uuid::Uuid;
 
 fn storage(error: sqlx::Error) -> Error {
     super::errors::unavailable(error, "notifications")
+}
+
+/// Account-scoped notification transaction bound to the validated caller.
+struct NotificationWork {
+    tx: Transaction<'static, Postgres>,
+    user_id: UserId,
 }
 
 #[derive(sqlx::FromRow)]
@@ -53,38 +59,15 @@ impl TryFrom<NotificationRow> for NotificationView {
     }
 }
 
-async fn visible_notification_state(
-    tx: &mut Transaction<'_, Postgres>,
-    user: UserId,
-    id: NotificationId,
-) -> Result<NotificationState, Error> {
-    let state: Option<(Option<jiff_sqlx::Timestamp>, Option<jiff_sqlx::Timestamp>)> =
-        sqlx::query_as(
-            r"
-            SELECT s.read_at,s.dismissed_at
-            FROM account_notifications n
-            LEFT JOIN notification_user_states s
-              ON s.notification_id=n.id AND s.user_id=$1
-            WHERE n.id=$2
-            ",
-        )
-        .bind(user.into_uuid())
-        .bind(id.into_uuid())
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(storage)?;
-    state
-        .map(|(read, dismissed)| NotificationState::resolve(read.is_some(), dismissed.is_some()))
-        .ok_or(Error::NotFound)
-}
-
 #[async_trait::async_trait]
 impl NotificationUnitOfWork for Database {
     async fn begin_notifications(
         &self,
         actor: &application::Actor,
     ) -> Result<Box<dyn NotificationTransaction>, Error> {
-        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let mut tx = riverqueue::database::begin_postgres(&self.pool)
+            .await
+            .map_err(storage)?;
         super::authority::lock_actor(&mut tx, actor).await?;
         let email = super::authority::live_email(&mut tx, actor)
             .await?
@@ -99,7 +82,7 @@ impl NotificationUnitOfWork for Database {
         .execute(&mut *tx)
         .await
         .map_err(storage)?;
-        Ok(Box::new(AuthorizedDiscoveryWork {
+        Ok(Box::new(NotificationWork {
             tx,
             user_id: actor.user_id,
         }))
@@ -107,10 +90,9 @@ impl NotificationUnitOfWork for Database {
 }
 
 #[async_trait::async_trait]
-impl NotificationTransaction for AuthorizedDiscoveryWork {
+impl NotificationTransaction for NotificationWork {
     async fn list_notifications(
         &mut self,
-        user: UserId,
         after: Option<NotificationCursor>,
         filter: NotificationFilter,
     ) -> Result<Vec<NotificationView>, Error> {
@@ -135,7 +117,7 @@ impl NotificationTransaction for AuthorizedDiscoveryWork {
             ORDER BY n.occurred_at DESC,n.id DESC LIMIT 50
             ",
         )
-        .bind(user.into_uuid())
+        .bind(self.user_id.into_uuid())
         .bind(after.map(|cursor| cursor.id.into_uuid()))
         .bind(filter.as_str())
         .bind(after.map(|cursor| jiff_sqlx::Timestamp::from(cursor.occurred_at)))
@@ -145,7 +127,7 @@ impl NotificationTransaction for AuthorizedDiscoveryWork {
         rows.into_iter().map(TryInto::try_into).collect()
     }
 
-    async fn active_notification_count(&mut self, user: UserId) -> Result<u64, Error> {
+    async fn active_notification_count(&mut self) -> Result<u64, Error> {
         let count: i64 = sqlx::query_scalar(
             r"
             SELECT count(*) FROM account_notifications n
@@ -154,26 +136,37 @@ impl NotificationTransaction for AuthorizedDiscoveryWork {
             WHERE s.dismissed_at IS NULL
             ",
         )
-        .bind(user.into_uuid())
+        .bind(self.user_id.into_uuid())
         .fetch_one(&mut *self.tx)
         .await
         .map_err(storage)?;
         u64::try_from(count).map_err(|_| Error::Unavailable)
     }
 
-    async fn notification_state(
-        &mut self,
-        user: UserId,
-        id: NotificationId,
-    ) -> Result<NotificationState, Error> {
-        visible_notification_state(&mut self.tx, user, id).await
+    async fn notification_state(&mut self, id: NotificationId) -> Result<NotificationState, Error> {
+        let state: Option<(Option<jiff_sqlx::Timestamp>, Option<jiff_sqlx::Timestamp>)> =
+            sqlx::query_as(
+                r"
+                SELECT s.read_at,s.dismissed_at
+                FROM account_notifications n
+                LEFT JOIN notification_user_states s
+                  ON s.notification_id=n.id AND s.user_id=$1
+                WHERE n.id=$2
+                ",
+            )
+            .bind(self.user_id.into_uuid())
+            .bind(id.into_uuid())
+            .fetch_optional(&mut *self.tx)
+            .await
+            .map_err(storage)?;
+        state
+            .map(|(read, dismissed)| {
+                NotificationState::resolve(read.is_some(), dismissed.is_some())
+            })
+            .ok_or(Error::NotFound)
     }
 
-    async fn mark_notification_read(
-        &mut self,
-        user: UserId,
-        id: NotificationId,
-    ) -> Result<(), Error> {
+    async fn mark_notification_read(&mut self, id: NotificationId) -> Result<(), Error> {
         let changed = sqlx::query(
             r"
             INSERT INTO notification_user_states(notification_id,user_id,read_at)
@@ -184,7 +177,7 @@ impl NotificationTransaction for AuthorizedDiscoveryWork {
             ",
         )
         .bind(id.into_uuid())
-        .bind(user.into_uuid())
+        .bind(self.user_id.into_uuid())
         .execute(&mut *self.tx)
         .await
         .map_err(storage)?
@@ -196,11 +189,7 @@ impl NotificationTransaction for AuthorizedDiscoveryWork {
         }
     }
 
-    async fn dismiss_notification(
-        &mut self,
-        user: UserId,
-        id: NotificationId,
-    ) -> Result<(), Error> {
+    async fn dismiss_notification(&mut self, id: NotificationId) -> Result<(), Error> {
         sqlx::query(
             r"
             INSERT INTO notification_user_states(notification_id,user_id,dismissed_at)
@@ -210,7 +199,7 @@ impl NotificationTransaction for AuthorizedDiscoveryWork {
             ",
         )
         .bind(id.into_uuid())
-        .bind(user.into_uuid())
+        .bind(self.user_id.into_uuid())
         .execute(&mut *self.tx)
         .await
         .map_err(storage)?;
