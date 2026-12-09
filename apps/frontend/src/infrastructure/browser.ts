@@ -1,21 +1,12 @@
+import { parseCsrfCookie } from "rust-backend-template-sdk";
+
+export { parseCsrfCookie };
+
 export type WriteHeaders = { Origin: string; "x-csrf-token": string };
 
 export interface SessionNotifier {
 	notify(): void;
 	subscribe(listener: () => void): () => void;
-}
-
-const CSRF_COOKIE_PREFIX = "__Host-csrf=";
-
-export function parseCsrfCookie(cookieHeader: string): string {
-	let token: string | undefined;
-	for (const part of cookieHeader.split(";")) {
-		const trimmed = part.trim();
-		if (!trimmed.startsWith(CSRF_COOKIE_PREFIX)) continue;
-		if (token !== undefined) return "";
-		token = trimmed.slice(CSRF_COOKIE_PREFIX.length);
-	}
-	return token ?? "";
 }
 
 export function csrfToken(): string {

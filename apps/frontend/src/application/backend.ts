@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { BackendClient } from "rust-backend-template-sdk";
+import type { CustomerClient } from "rust-backend-template-sdk";
 import type { Authentication } from "../infrastructure/authentication";
 import type { SessionNotifier } from "../infrastructure/browser";
 import type { WorkspaceServices } from "../infrastructure/workspaceClient";
@@ -12,7 +12,7 @@ function useBackendServices(): WorkspaceServices {
 	return backend;
 }
 
-export function useBackend(): BackendClient {
+export function useBackend(): CustomerClient {
 	return useBackendServices().client;
 }
 

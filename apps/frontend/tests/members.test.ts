@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { createBackendClient } from "rust-backend-template-sdk";
+import { createCustomerClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { applyMemberChange } from "../src/application/teamManagement";
 import { invitationListKey } from "../src/infrastructure/invitations";
@@ -21,7 +21,7 @@ const directoryRow = {
 };
 
 function serve(response: (url: URL) => Response) {
-	const client = createBackendClient("https://members.test", () => "");
+	const client = createCustomerClient("https://members.test", () => "");
 	client.use({ onRequest: ({ request }) => response(new URL(request.url)) });
 	return client;
 }
@@ -87,7 +87,7 @@ test("a manager's directory must supply an email and surface lost authorization"
 test("change and remove target one organization member with protected POSTs", async () => {
 	const origin = "https://members.test";
 	const header = { Origin: origin, "x-csrf-token": "csrf-value" };
-	const client = createBackendClient(origin, () => header["x-csrf-token"]);
+	const client = createCustomerClient(origin, () => header["x-csrf-token"]);
 	const writes: { path: string; body: unknown }[] = [];
 	client.use({
 		onRequest: async ({ request }) => {
@@ -114,7 +114,7 @@ test("change and remove target one organization member with protected POSTs", as
 test("self-demotion rechecks identity without firing doomed workspace refetches", async () => {
 	const origin = "https://members.test";
 	const header = { Origin: origin, "x-csrf-token": "a".repeat(64) };
-	const client = createBackendClient(origin, () => header["x-csrf-token"]);
+	const client = createCustomerClient(origin, () => header["x-csrf-token"]);
 	const requests: string[] = [];
 	client.use({
 		onRequest: ({ request }) => {
@@ -165,7 +165,7 @@ test("removing another member refreshes pending invitations", async () => {
 	const origin = "https://members.test";
 	const header = { Origin: origin, "x-csrf-token": "a".repeat(64) };
 	const otherUserId = "019d2fa2-99f8-7d09-87ba-12df307e99ee";
-	const client = createBackendClient(origin, () => header["x-csrf-token"]);
+	const client = createCustomerClient(origin, () => header["x-csrf-token"]);
 	client.use({ onRequest: () => new Response(null, { status: 204 }) });
 	const cache = new QueryClient();
 	cache.setQueryData(invitationListKey(organizationId), {

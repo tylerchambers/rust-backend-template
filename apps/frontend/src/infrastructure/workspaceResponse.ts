@@ -34,6 +34,15 @@ export class WorkspaceHttpError extends Error {
  */
 export class AuthenticationError extends Error {}
 
+export function requireStatus(
+	response: Response,
+	expected: number,
+	copy?: string | StatusCopy,
+): void {
+	if (response.status === expected) return;
+	throw new WorkspaceHttpError(response.status, copy);
+}
+
 export function workspaceBody(
 	result: {
 		response: Response;

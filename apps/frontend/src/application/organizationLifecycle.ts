@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { BackendClient } from "rust-backend-template-sdk";
+import type { CustomerClient } from "rust-backend-template-sdk";
 import type { WriteHeaders } from "../infrastructure/browser";
 import {
 	invitationListKey,
@@ -45,7 +45,7 @@ export async function refreshAfterMembershipLoss(
 }
 
 export async function applyOrganizationChange(
-	client: BackendClient,
+	client: CustomerClient,
 	cache: QueryClient,
 	organizationId: string,
 	action: OrganizationAction,

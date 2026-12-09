@@ -37,4 +37,8 @@
   - Added typed Axum `FromRequestParts<State>` extractors (`SessionToken`, `OperatorToken`, `CorrelationId`, `AuthenticatedActor`) in `crates/api/src/extractors.rs` and migrated all customer and admin handlers off raw `HeaderMap` extraction.
   - Tightened `/v1/admin` origin matching in `middleware/security.rs`.
   - Verified all Rust backend rounds (`R1`–`R5`) against disposable Postgres 19 + Redis + Mailpit (`cargo test --locked -p infrastructure -p api`: 100% pass across all unit, contract, HTTP, RLS, locking, jobs, Redis, and adapter suites).
-- **R6 — SDK Namespace Isolation & Shared Browser Protocol**: `in_progress`
+- **R6 — SDK Namespace Isolation & Shared Browser Protocol**: `done`
+  - Split SDK types and client factories into `CustomerPaths`/`CustomerClient`/`createCustomerClient` and `AdminPaths`/`AdminClient`/`createAdminClient` (retaining `BackendClient`/`createBackendClient` for full-contract tests); migrated `apps/frontend` and `apps/admin` exclusively onto their own narrowed clients and enforced via Biome `noRestrictedImports`.
+  - Consolidated `API_PAGE_SIZE`, `isValidCsrfToken`, `parseCsrfCookie` (64 lowercase hex + duplicate rejection), `nextPageCursor` (eliminating the unsafe `as keyof Row & string` cast), and ref-counted abort-aware `CsrfBootstrapper` into `sdk/src/index.ts`.
+  - Migrated both `apps/frontend` and `apps/admin` onto the shared helpers (fixing missing hex validation in `apps/frontend` and missing concurrent bootstrap deduplication in `apps/admin`, with new regression tests); consolidated `requireStatus` and removed duplicate `AuthenticationError` re-export in `apps/frontend`.
+- **R7 — Frontend Cache Boundaries, Shared `<Timestamp>`, `<SettingsSection>` & `@repo/ui` Hygiene**: `in_progress`

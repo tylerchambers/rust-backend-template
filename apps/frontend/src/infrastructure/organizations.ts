@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import type { BackendClient } from "rust-backend-template-sdk";
+import type { CustomerClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { workspaceName } from "../domain/workspace";
 import { type WriteHeaders, writeHeaders } from "./browser";
@@ -42,7 +42,7 @@ export function organizationDetailKey(organizationId: string) {
 }
 
 export function organizationDetail(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 ) {
 	return queryOptions({
@@ -64,7 +64,7 @@ export function organizationDetail(
 	});
 }
 
-export function organizationList(client: BackendClient, archived = false) {
+export function organizationList(client: CustomerClient, archived = false) {
 	return infiniteQueryOptions({
 		queryKey: [...organizationListKey, archived] as const,
 		initialPageParam: "",
@@ -90,7 +90,7 @@ export function organizationList(client: BackendClient, archived = false) {
 }
 
 export async function createOrganization(
-	client: BackendClient,
+	client: CustomerClient,
 	name: string,
 ): Promise<string> {
 	const result = await client.POST("/v1/organizations", {
@@ -102,7 +102,7 @@ export async function createOrganization(
 }
 
 export async function renameOrganization(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 	name: string,
 	header: WriteHeaders = writeHeaders(),
@@ -117,7 +117,7 @@ export async function renameOrganization(
 }
 
 export async function changeOrganizationArchive(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 	action: "archive" | "restore",
 	header: WriteHeaders = writeHeaders(),
@@ -131,7 +131,7 @@ export async function changeOrganizationArchive(
 }
 
 export async function leaveOrganization(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {

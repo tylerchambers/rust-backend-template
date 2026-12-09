@@ -1,4 +1,8 @@
-import type { BackendClient } from "rust-backend-template-sdk";
+import {
+	CsrfBootstrapper,
+	type CustomerClient,
+	isValidCsrfToken,
+} from "rust-backend-template-sdk";
 import { z } from "zod";
 import { type WriteHeaders, writeHeaders } from "./browser";
 import {
@@ -8,8 +12,6 @@ import {
 	workspaceBody,
 	workspaceError,
 } from "./workspaceResponse";
-
-export { AuthenticationError };
 
 export const identityQueryKey = ["identity"] as const;
 
@@ -69,23 +71,32 @@ export function authenticationMessage(
 	return fallback;
 }
 
-type CsrfBootstrap = {
-	controller: AbortController;
-	promise: Promise<void>;
-	waiters: number;
-};
-
 export class Authentication {
-	readonly #client: BackendClient;
+	readonly #client: CustomerClient;
 	readonly #headers: () => WriteHeaders;
-	#csrfBootstrap: CsrfBootstrap | null = null;
+	readonly #csrfBootstrap: CsrfBootstrapper;
 
 	constructor(
-		client: BackendClient,
+		client: CustomerClient,
 		headers: () => WriteHeaders = writeHeaders,
 	) {
 		this.#client = client;
 		this.#headers = headers;
+		this.#csrfBootstrap = new CsrfBootstrapper(async (signal) => {
+			// This GET sets a cookie. Its scanner-safe HTML is never rendered or executed here.
+			const { response } = await this.#client.GET("/v1/auth/confirmation", {
+				parseAs: "text",
+				cache: "no-store",
+				redirect: "error",
+				signal,
+			});
+			if (response.status !== 200) {
+				throw new WorkspaceHttpError(
+					response.status,
+					"The service could not prepare a secure request. Please try again.",
+				);
+			}
+		});
 	}
 
 	async currentAccount(signal: AbortSignal): Promise<Account | null> {
@@ -302,84 +313,13 @@ export class Authentication {
 	async prepareWrite(signal?: AbortSignal): Promise<WriteHeaders> {
 		signal?.throwIfAborted();
 		let header = this.#headers();
-		if (header["x-csrf-token"].length === 64) return header;
+		if (isValidCsrfToken(header["x-csrf-token"])) return header;
 
-		await this.#bootstrapCsrf(signal);
+		await this.#csrfBootstrap.run(signal);
 		header = this.#headers();
-		if (header["x-csrf-token"].length !== 64) {
+		if (!isValidCsrfToken(header["x-csrf-token"])) {
 			throw new AuthenticationError("Allow cookies for this site to continue.");
 		}
 		return header;
-	}
-
-	async #bootstrapCsrf(signal?: AbortSignal): Promise<void> {
-		let bootstrap = this.#csrfBootstrap;
-		if (!bootstrap) {
-			const controller = new AbortController();
-			const promise = (async () => {
-				// This GET sets a cookie. Its scanner-safe HTML is never rendered or executed here.
-				const { response } = await this.#client.GET("/v1/auth/confirmation", {
-					parseAs: "text",
-					cache: "no-store",
-					redirect: "error",
-					signal: controller.signal,
-				});
-				if (response.status !== 200) {
-					throw new WorkspaceHttpError(
-						response.status,
-						"The service could not prepare a secure request. Please try again.",
-					);
-				}
-			})().finally(() => {
-				if (this.#csrfBootstrap === bootstrap) {
-					this.#csrfBootstrap = null;
-				}
-			});
-			bootstrap = { controller, promise, waiters: 0 };
-			this.#csrfBootstrap = bootstrap;
-		}
-		bootstrap.waiters += 1;
-		let released = false;
-		const release = (reason?: unknown): void => {
-			if (released) return;
-			released = true;
-			bootstrap.waiters -= 1;
-			if (bootstrap.waiters === 0 && reason !== undefined) {
-				bootstrap.controller.abort(reason);
-			}
-		};
-		if (!signal) {
-			try {
-				await bootstrap.promise;
-			} finally {
-				release();
-			}
-			return;
-		}
-		await new Promise<void>((resolve, reject) => {
-			const onAbort = (): void => {
-				const reason: unknown =
-					signal.reason ?? new DOMException("Aborted", "AbortError");
-				release(reason);
-				reject(reason);
-			};
-			if (signal.aborted) {
-				onAbort();
-				return;
-			}
-			signal.addEventListener("abort", onAbort, { once: true });
-			bootstrap.promise.then(
-				() => {
-					signal.removeEventListener("abort", onAbort);
-					release();
-					resolve();
-				},
-				(error: unknown) => {
-					signal.removeEventListener("abort", onAbort);
-					release();
-					reject(error);
-				},
-			);
-		});
 	}
 }

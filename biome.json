@@ -53,6 +53,18 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
+								"paths": {
+									"rust-backend-template-sdk": {
+										"importNames": [
+											"AdminClient",
+											"AdminPaths",
+											"BackendClient",
+											"createAdminClient",
+											"createBackendClient"
+										],
+										"message": "apps/frontend must use CustomerClient / createCustomerClient so /v1/admin/* endpoints remain unreachable."
+									}
+								},
 								"patterns": [
 									{
 										"group": ["**/apps/admin/**", "admin"],
@@ -73,6 +85,18 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
+								"paths": {
+									"rust-backend-template-sdk": {
+										"importNames": [
+											"CustomerClient",
+											"CustomerPaths",
+											"BackendClient",
+											"createCustomerClient",
+											"createBackendClient"
+										],
+										"message": "apps/admin must use AdminClient / createAdminClient so customer /v1/* endpoints remain unreachable."
+									}
+								},
 								"patterns": [
 									{
 										"group": ["**/apps/frontend/**", "frontend"],

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { createBackendClient } from "rust-backend-template-sdk";
+import { createAdminClient } from "rust-backend-template-sdk";
 import { buildAuditFilter } from "../src/AuditFilter";
 import { AdminApi } from "../src/api";
 import { accountMemberships, invitations, projects } from "../src/catalog";
@@ -20,7 +20,7 @@ test("account memberships page by organization ID rather than repeatedly fetchin
 		is_admin: false,
 		email: "account@example.test",
 	}));
-	const client = createBackendClient(
+	const client = createAdminClient(
 		origin,
 		() => "",
 		async (request) => {
@@ -59,7 +59,7 @@ test("organization-scoped project searches do not reuse global or differently fi
 		archived: false,
 		version: 1,
 	};
-	const client = createBackendClient(
+	const client = createAdminClient(
 		origin,
 		() => "",
 		async (request) => {
@@ -95,7 +95,7 @@ test("an organization detail rejects another tenant’s project instead of offer
 		archived: false,
 		version: 1,
 	};
-	const client = createBackendClient(
+	const client = createAdminClient(
 		origin,
 		() => "",
 		async () => Response.json([row]),
@@ -113,7 +113,7 @@ test("an organization detail rejects another tenant’s project instead of offer
 
 test("a malformed lifecycle version or mismatched detail cannot become an actionable project", async () => {
 	for (const patch of [{ version: "7" }, { id: org }]) {
-		const client = createBackendClient(
+		const client = createAdminClient(
 			origin,
 			() => "",
 			async () =>

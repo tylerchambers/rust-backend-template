@@ -1,6 +1,6 @@
 import {
-	type BackendClient,
-	createBackendClient,
+	type CustomerClient,
+	createCustomerClient,
 } from "rust-backend-template-sdk";
 import { Authentication } from "./authentication";
 import {
@@ -11,7 +11,7 @@ import {
 } from "./browser";
 
 export type WorkspaceServices = {
-	client: BackendClient;
+	client: CustomerClient;
 	authentication: Authentication;
 	sessionNotifier: SessionNotifier;
 };
@@ -33,7 +33,7 @@ export function createWorkspaceServices({
 	fetch,
 	onUnauthenticated,
 }: CreateWorkspaceServicesOptions): WorkspaceServices {
-	const client = createBackendClient(baseUrl, readCsrf, fetch);
+	const client = createCustomerClient(baseUrl, readCsrf, fetch);
 	const headers =
 		readHeaders ?? (() => ({ Origin: baseUrl, "x-csrf-token": readCsrf() }));
 	const authentication = new Authentication(client, headers);

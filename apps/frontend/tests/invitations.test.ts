@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { createBackendClient } from "rust-backend-template-sdk";
+import { createCustomerClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { respondToInvitation } from "../src/application/teamManagement";
 import { canRevokeInvitation, reviewInvitation } from "../src/domain/team";
@@ -31,7 +31,7 @@ const row = {
 };
 
 function serve(handler: (request: Request) => Response | Promise<Response>) {
-	const client = createBackendClient(origin, () => header["x-csrf-token"]);
+	const client = createCustomerClient(origin, () => header["x-csrf-token"]);
 	client.use({ onRequest: ({ request }) => handler(request) });
 	return client;
 }

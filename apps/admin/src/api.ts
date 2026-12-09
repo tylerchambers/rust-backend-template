@@ -1,4 +1,10 @@
-import type { BackendClient } from "rust-backend-template-sdk";
+import {
+	type AdminClient,
+	API_PAGE_SIZE,
+	CsrfBootstrapper,
+	isValidCsrfToken,
+	parseCsrfCookie,
+} from "rust-backend-template-sdk";
 import { z } from "zod";
 import {
 	type AuditFilters,
@@ -9,6 +15,8 @@ import {
 	type Resource,
 	type Transition,
 } from "./models";
+
+export { parseCsrfCookie as csrfCookie };
 
 export class AdminError extends Error {
 	constructor(
@@ -36,18 +44,6 @@ export function errorMessage(error: unknown): string {
 	if (error instanceof z.ZodError)
 		return "The server returned unexpected administrative data.";
 	return "The service could not be reached. Check your connection and try again.";
-}
-
-export function csrfCookie(cookies: string): string {
-	let token = "";
-	for (const cookie of cookies.split(";")) {
-		const pair = cookie.trim();
-		if (!pair.startsWith("__Host-csrf=")) continue;
-		const value = pair.slice("__Host-csrf=".length);
-		if (token || !/^[a-f0-9]{64}$/.test(value)) return "";
-		token = value;
-	}
-	return token;
 }
 
 const statusMessages: Readonly<Record<number, string>> = {
@@ -79,11 +75,26 @@ export function conflictMessage(change: Transition): string {
 }
 
 export class AdminApi {
+	readonly #csrfBootstrap: CsrfBootstrapper;
+
 	constructor(
-		private readonly client: BackendClient,
+		private readonly client: AdminClient,
 		private readonly origin: string,
 		private readonly csrf: () => string,
-	) {}
+	) {
+		this.#csrfBootstrap = new CsrfBootstrapper(async (signal) => {
+			const { response } = await this.client.GET(
+				"/v1/admin/auth/confirmation",
+				{
+					parseAs: "text",
+					cache: "no-store",
+					redirect: "error",
+					signal,
+				},
+			);
+			this.check(response, 200);
+		});
+	}
 
 	private check(
 		response: Response,
@@ -99,20 +110,12 @@ export class AdminApi {
 			);
 	}
 
-	private async headers() {
-		if (!this.csrf()) {
-			const { response } = await this.client.GET(
-				"/v1/admin/auth/confirmation",
-				{
-					parseAs: "text",
-					cache: "no-store",
-					redirect: "error",
-				},
-			);
-			this.check(response, 200);
+	private async headers(signal?: AbortSignal) {
+		if (!isValidCsrfToken(this.csrf())) {
+			await this.#csrfBootstrap.run(signal);
 		}
 		const token = this.csrf();
-		if (!token)
+		if (!isValidCsrfToken(token))
 			throw new AdminError("Allow cookies for this site to continue.");
 		return { Origin: this.origin, "x-csrf-token": token };
 	}
@@ -186,7 +189,7 @@ export class AdminApi {
 						},
 					});
 		this.check(result.response, 200);
-		const page = schema.array().max(50).parse(result.data);
+		const page = schema.array().max(API_PAGE_SIZE).parse(result.data);
 		const expected =
 			"id" in scope
 				? scope.id

@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { createBackendClient } from "rust-backend-template-sdk";
-import { AuthenticationError } from "../src/infrastructure/authentication";
+import { createCustomerClient } from "rust-backend-template-sdk";
 import {
 	changeSession,
 	isSessionUnavailable,
 	sessionList,
 } from "../src/infrastructure/sessions";
 import {
+	AuthenticationError,
 	WorkspaceHttpError,
 	workspaceError,
 } from "../src/infrastructure/workspaceResponse";
@@ -30,7 +30,7 @@ function wireSession(id: string, isCurrent = false) {
 }
 
 function serve(response: (request: Request) => Response) {
-	const client = createBackendClient(origin, () => headers["x-csrf-token"]);
+	const client = createCustomerClient(origin, () => headers["x-csrf-token"]);
 	client.use({ onRequest: ({ request }) => response(request) });
 	return client;
 }
