@@ -4,7 +4,7 @@ import { buttonVariants } from "../components/ui/button";
 import { cn } from "../lib/utils";
 
 export function ProjectDesk({
-	homeHref = "#/",
+	homeHref = "/",
 	profile,
 	children,
 }: {
@@ -36,7 +36,7 @@ export function ProjectDesk({
 						<span>Project desk</span>
 					</a>
 					{profile && (
-						<div className="flex min-w-0 items-center">{profile}</div>
+						<div className="flex min-w-0 items-center gap-1">{profile}</div>
 					)}
 				</div>
 			</header>

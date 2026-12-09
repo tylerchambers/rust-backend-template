@@ -111,6 +111,36 @@ impl application::memberships::MembershipUnitOfWork for Database {
 }
 #[async_trait]
 impl TenantTransaction for TenantWork {
+    async fn notify(&mut self, notification: &domain::Notification) -> Result<(), Error> {
+        sqlx::query(
+            r"
+            INSERT INTO notifications(
+                id,organization_id,kind,audience,recipient_user_id,actor_id,
+                subject_id,payload,dedupe_key,occurred_at
+            ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+            ",
+        )
+        .bind(notification.id.into_uuid())
+        .bind(notification.organization_id.into_uuid())
+        .bind(notification.payload.kind())
+        .bind(notification.audience.as_str())
+        .bind(
+            notification
+                .audience
+                .recipient_user_id()
+                .map(domain::UserId::into_uuid),
+        )
+        .bind(notification.actor_id.into_uuid())
+        .bind(notification.subject_id)
+        .bind(notification.payload.snapshot())
+        .bind(notification.dedupe_key())
+        .bind(jiff_sqlx::Timestamp::from(notification.occurred_at))
+        .execute(&mut *self.tx)
+        .await
+        .map_err(storage)?;
+        Ok(())
+    }
+
     async fn audit(&mut self, actor: &Actor, action: &str, subject: Uuid) -> Result<(), Error> {
         sqlx::query(
             r"

@@ -24,7 +24,7 @@ impl ServerServices {
         let secrets = Arc::new(SystemSecrets);
         let mail = config.runtime.mail().map_err(|_| Failure::Configuration)?;
         let mut auth = Authentication::new(db.clone(), mail, secrets.clone());
-        let mut projects = Projects::new(db.clone(), Arc::new(SystemIds));
+        let mut projects = Projects::new(db.clone(), Arc::new(SystemIds), Arc::new(SystemClock));
         let mut invitations =
             Invitations::new(db.clone(), Arc::new(SystemIds), Arc::new(SystemClock));
         let mut redis_metrics = None;
@@ -43,6 +43,7 @@ impl ServerServices {
             Arc::new(auth),
             Arc::new(Organizations::new(db.clone(), Arc::new(SystemIds))),
             Arc::new(projects),
+            Arc::new(application::Notifications::new(db.clone())),
             secrets,
             config.runtime.origin().to_owned(),
             Arc::new(Memberships::new(db.clone())),

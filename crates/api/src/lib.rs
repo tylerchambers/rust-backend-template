@@ -6,6 +6,7 @@ mod invitations;
 mod memberships;
 mod metrics;
 mod middleware;
+mod notifications;
 mod openapi;
 mod organizations;
 mod pagination;

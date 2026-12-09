@@ -17,7 +17,15 @@ assert.ok(
 	"Expected PUBLIC_ORIGIN and FRONTEND_RELEASE_ROOT",
 );
 const baseline = "frontend-v0.0.1";
-const entries = ["/", "/sign-in", "/accept-invitation"];
+const entries = [
+	"/",
+	"/sign-in",
+	"/accept-invitation",
+	"/notifications",
+	"/account/settings",
+	"/organizations",
+	"/organizations/example",
+];
 
 function request(path, origin = PUBLIC_ORIGIN, method = "GET") {
 	return fetch(new URL(path, origin), {

@@ -46,7 +46,9 @@ fn test_app_with_mail(db: &Arc<Database>, mail: Arc<Mail>) -> axum::Router {
         Arc::new(Projects::new(
             db.clone(),
             std::sync::Arc::new(infrastructure::system::SystemIds),
+            std::sync::Arc::new(infrastructure::system::SystemClock),
         )),
+        Arc::new(application::Notifications::new(db.clone())),
         secrets,
         "http://localhost:58039".into(),
         Arc::new(application::memberships::Memberships::new(db.clone())),
@@ -630,8 +632,10 @@ async fn trusted_proxy_isolates_client_admission_buckets() {
         )),
         Arc::new(Projects::new(
             db.clone(),
-            Arc::new(infrastructure::system::SystemIds),
+            std::sync::Arc::new(infrastructure::system::SystemIds),
+            std::sync::Arc::new(infrastructure::system::SystemClock),
         )),
+        Arc::new(application::Notifications::new(db.clone())),
         secrets,
         "http://localhost:58039".into(),
         Arc::new(application::memberships::Memberships::new(db.clone())),
@@ -968,4 +972,134 @@ async fn verified_email_change_and_account_deletion_clear_the_session_cookie() {
         db.current_account(&session).await,
         Err(Error::Unauthenticated)
     ));
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "One ordered HTTP journey retains cookies and notification state across assertions"
+)]
+async fn notification_routes_expose_read_and_dismiss_state() {
+    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
+    let db = Arc::new(Database::new(pool).unwrap());
+    let app = test_app(&db);
+    let login = infrastructure::system::SystemSecrets.token();
+    let session = infrastructure::system::SystemSecrets.token();
+    db.issue_login(&format!("{}@example.test", uuid::Uuid::now_v7()), &login)
+        .await
+        .unwrap();
+    let actor = db.consume_login(&login, &session).await.unwrap();
+    let org = Organizations::new(db.clone(), Arc::new(infrastructure::system::SystemIds))
+        .create(&actor, "Notification HTTP".into())
+        .await
+        .unwrap();
+    Projects::new(
+        db,
+        Arc::new(infrastructure::system::SystemIds),
+        Arc::new(infrastructure::system::SystemClock),
+    )
+    .create(&actor, org, "Apollo".into())
+    .await
+    .unwrap();
+
+    let base = "/v1/me/notifications";
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get(base)
+                .header("cookie", format!("__Host-session={session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let bytes = axum::body::to_bytes(response.into_body(), 16_384)
+        .await
+        .unwrap();
+    let page: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(page[0]["kind"], "project.created");
+    assert_eq!(page[0]["audience"], "organization");
+    assert_eq!(page[0]["state"], "unread");
+    assert_eq!(
+        page[0]["payload"],
+        serde_json::json!({"project_name":"Apollo"})
+    );
+    let notification = page[0]["id"].as_str().unwrap();
+
+    let csrf = "n".repeat(64);
+    let mutate = |action: &str| {
+        Request::post(format!("{base}/{notification}/{action}"))
+            .header("origin", "http://localhost:58039")
+            .header(
+                "cookie",
+                format!("__Host-csrf={csrf}; __Host-session={session}"),
+            )
+            .header("x-csrf-token", &csrf)
+            .body(Body::empty())
+            .unwrap()
+    };
+    assert_eq!(
+        app.clone().oneshot(mutate("read")).await.unwrap().status(),
+        204
+    );
+    let count = app
+        .clone()
+        .oneshot(
+            Request::get(format!("{base}/active-count"))
+                .header("cookie", format!("__Host-session={session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let bytes = axum::body::to_bytes(count.into_body(), 1024).await.unwrap();
+    let count: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(count, serde_json::json!({"count":1}));
+    assert_eq!(
+        app.clone()
+            .oneshot(mutate("dismiss"))
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    assert_eq!(
+        app.clone().oneshot(mutate("read")).await.unwrap().status(),
+        409
+    );
+    let remaining = app
+        .clone()
+        .oneshot(
+            Request::get(base)
+                .header("cookie", format!("__Host-session={session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let bytes = axum::body::to_bytes(remaining.into_body(), 1024)
+        .await
+        .unwrap();
+    let page: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(page, serde_json::json!([]));
+    let dismissed = app
+        .oneshot(
+            Request::get(format!("{base}?filter=dismissed"))
+                .header("cookie", format!("__Host-session={session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let bytes = axum::body::to_bytes(dismissed.into_body(), 4096)
+        .await
+        .unwrap();
+    let page: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(page.as_array().unwrap().len(), 1);
+    assert_eq!(page[0]["state"], "dismissed");
+    assert_eq!(page[0]["organization_name"], "Notification HTTP");
 }

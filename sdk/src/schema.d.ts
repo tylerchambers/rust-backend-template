@@ -207,6 +207,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notifications/active-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["active_notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notifications/{notification}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["dismiss_notification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notifications/{notification}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["read_notification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations": {
         parameters: {
             query?: never;
@@ -438,6 +502,10 @@ export interface components {
         AcceptInvitationRequest: {
             token: string;
         };
+        ActiveCountResponse: {
+            /** Format: int64 */
+            count: number;
+        };
         AuditEventResponse: {
             action: string;
             /** Format: uuid */
@@ -509,6 +577,35 @@ export interface components {
             /** Format: uuid */
             user_id: string;
         };
+        /** @enum {string} */
+        NotificationAudienceResponse: "organization" | "user";
+        NotificationPayloadResponse: {
+            project_name: string;
+        } | {
+            invitee_email: string;
+            is_admin: boolean;
+        };
+        NotificationResponse: {
+            /** Format: uuid */
+            actor_id: string;
+            audience: components["schemas"]["NotificationAudienceResponse"];
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: uuid */
+            organization_id: string;
+            organization_name?: string | null;
+            payload: components["schemas"]["NotificationPayloadResponse"];
+            /** Format: uuid */
+            recipient_user_id?: string | null;
+            state: components["schemas"]["NotificationStateResponse"];
+            /** Format: uuid */
+            subject_id: string;
+        };
+        /** @enum {string} */
+        NotificationStateResponse: "unread" | "read" | "dismissed";
         OrganizationResponse: {
             /** Format: uuid */
             id: string;
@@ -1138,6 +1235,146 @@ export interface operations {
             };
             /** @description No matching pending invitation for this account */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Stable JSON error envelope, including transport, authentication and availability failures */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_notifications: {
+        parameters: {
+            query?: {
+                /** @description Last notification ID from the previous page. Returns up to 50 older notifications in descending issue-time order. */
+                after?: string;
+                /** @description Notification visibility: active (default), dismissed, or all. */
+                filter?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of account-wide notifications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationResponse"][];
+                };
+            };
+            /** @description Stable JSON error envelope, including transport, authentication and availability failures */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    active_notifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Number of non-dismissed notifications across the current account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveCountResponse"];
+                };
+            };
+            /** @description Stable JSON error envelope, including transport, authentication and availability failures */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dismiss_notification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exact configured public origin */
+                Origin: string;
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
+                "x-csrf-token": string;
+            };
+            path: {
+                notification: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notification dismissed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stable JSON error envelope, including transport, authentication and availability failures */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    read_notification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exact configured public origin */
+                Origin: string;
+                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
+                "x-csrf-token": string;
+            };
+            path: {
+                notification: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notification marked as read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Dismissed notifications cannot be marked as read */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

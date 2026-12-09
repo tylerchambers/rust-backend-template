@@ -1,7 +1,7 @@
 use crate::metrics::HttpMetrics;
 use application::{
-    Authentication, Organizations, Projects, Secrets, administration::Administration,
-    invitations::Invitations, memberships::Memberships,
+    Authentication, Notifications, Organizations, Projects, Secrets,
+    administration::Administration, invitations::Invitations, memberships::Memberships,
 };
 use domain::Error;
 use prometheus_client::registry::Registry;
@@ -78,6 +78,7 @@ pub struct State {
     pub(crate) auth: Arc<Authentication>,
     pub(crate) organizations: Arc<Organizations>,
     pub(crate) projects: Arc<Projects>,
+    pub(crate) notifications: Arc<Notifications>,
     pub(crate) secrets: Arc<dyn Secrets>,
     pub(crate) origin: String,
     pub(crate) trusted_proxies: Arc<[TrustedProxy]>,
@@ -105,6 +106,7 @@ impl State {
         auth: Arc<Authentication>,
         organizations: Arc<Organizations>,
         projects: Arc<Projects>,
+        notifications: Arc<Notifications>,
         secrets: Arc<dyn Secrets>,
         origin: String,
         memberships: Arc<Memberships>,
@@ -116,6 +118,7 @@ impl State {
             auth,
             organizations,
             projects,
+            notifications,
             secrets,
             origin,
             trusted_proxies: Arc::from([]),

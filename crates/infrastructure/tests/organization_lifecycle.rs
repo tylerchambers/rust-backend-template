@@ -36,7 +36,7 @@ async fn populate(pool: &PgPool, org: OrganizationId, email: &str) {
         .unwrap();
     sqlx::query("INSERT INTO project_index(project_id,organization_id,name,version) VALUES($1,$1,'Active',1)")
         .bind(id).execute(pool).await.unwrap();
-    sqlx::query("INSERT INTO invitations(id,organization_id,email,is_admin,expires_at) VALUES($1,$1,$2,false,clock_timestamp()+interval '1 day')")
+    sqlx::query("INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,expires_at) VALUES($1,$1,(SELECT user_id FROM memberships WHERE organization_id=$1 AND is_admin),$2,false,clock_timestamp()+interval '1 day')")
         .bind(id).bind(email).execute(pool).await.unwrap();
 }
 

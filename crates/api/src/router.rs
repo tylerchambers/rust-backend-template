@@ -1,6 +1,6 @@
 use crate::{
-    audit_events, authentication, invitations, memberships, metrics, middleware, openapi::openapi,
-    organizations, projects, sessions, state::State,
+    audit_events, authentication, invitations, memberships, metrics, middleware, notifications,
+    openapi::openapi, organizations, projects, sessions, state::State,
 };
 use axum::{
     Router,
@@ -121,5 +121,26 @@ pub(crate) fn routes() -> Router<State> {
         .route(
             "/v1/organizations/{organization}/projects/{project}/status",
             axum::routing::patch(projects::set_project_status),
+        )
+        .merge(notification_routes())
+}
+
+fn notification_routes() -> Router<State> {
+    Router::new()
+        .route(
+            "/v1/me/notifications",
+            get(notifications::list_notifications),
+        )
+        .route(
+            "/v1/me/notifications/active-count",
+            get(notifications::active_notifications),
+        )
+        .route(
+            "/v1/me/notifications/{notification}/read",
+            post(notifications::read_notification),
+        )
+        .route(
+            "/v1/me/notifications/{notification}/dismiss",
+            post(notifications::dismiss_notification),
         )
 }

@@ -34,6 +34,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
 import { authenticationMessage } from "../infrastructure/authentication";
+import { NotificationBell } from "./notifications/NotificationBell";
 import { ProjectDesk } from "./ProjectDesk";
 import { LoadingNotice, QueryErrorAlert, Spinner } from "./shared/Feedback";
 import { FormField } from "./shared/FormField";
@@ -229,10 +230,13 @@ function AccountWorkspace({
 			<ProjectDesk
 				profile={
 					!verifying && (
-						<ProfileMenu
-							email={account.email}
-							onLogout={() => logout.mutate()}
-						/>
+						<>
+							<NotificationBell />
+							<ProfileMenu
+								email={account.email}
+								onLogout={() => logout.mutate()}
+							/>
+						</>
 					)
 				}
 			>

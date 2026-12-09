@@ -73,13 +73,19 @@ pub trait ProjectUnitOfWork: Send + Sync {
 pub struct Projects {
     uow: Arc<dyn ProjectUnitOfWork>,
     ids: Arc<dyn crate::IdGenerator>,
+    clock: Arc<dyn crate::Clock>,
     cache: Option<Arc<dyn ProjectCache>>,
 }
 impl Projects {
-    pub fn new(uow: Arc<dyn ProjectUnitOfWork>, ids: Arc<dyn crate::IdGenerator>) -> Self {
+    pub fn new(
+        uow: Arc<dyn ProjectUnitOfWork>,
+        ids: Arc<dyn crate::IdGenerator>,
+        clock: Arc<dyn crate::Clock>,
+    ) -> Self {
         Self {
             uow,
             ids,
+            clock,
             cache: None,
         }
     }
@@ -108,8 +114,20 @@ impl Projects {
         name: String,
     ) -> Result<Project, Error> {
         let project = Project::new(self.ids.project(), org, name)?;
+        let notification = domain::Notification::new(
+            self.ids.notification(),
+            org,
+            domain::NotificationAudience::Organization,
+            actor.user_id,
+            project.id.into_uuid(),
+            domain::NotificationPayload::ProjectCreated {
+                project_name: project.name.clone(),
+            },
+            self.clock.now(),
+        );
         let mut tx = self.authorized(actor, org).await?;
         tx.insert_project(&project).await?;
+        tx.notify(&notification).await?;
         self.publish_change(tx, actor, &project, "project.created")
             .await?;
         Ok(project)

@@ -74,6 +74,34 @@ const state = {
 	projectConflictMode: false,
 	projectDetail503Once: false,
 	forceForbiddenOrg: false,
+	notifications: [
+		{
+			id: "0199cf64-3983-790b-8f65-1c61039eb7a1",
+			organization_id: ORG_A,
+			organization_name: "Org Alpha",
+			kind: "project.created",
+			audience: "organization",
+			recipient_user_id: null,
+			actor_id: USER_A.user_id,
+			subject_id: PROJ_A,
+			payload: { project_name: "Alpha Project" },
+			state: "unread",
+			occurred_at: "2026-12-09T10:00:00Z",
+		},
+		{
+			id: "0199cf64-3983-790b-8f65-1c61039eb7a2",
+			organization_id: "0199cf64-3983-790b-8f65-1c61039eb762",
+			organization_name: "Org Beta",
+			kind: "invitation.accepted",
+			audience: "user",
+			recipient_user_id: USER_A.user_id,
+			actor_id: USER_B.user_id,
+			subject_id: INV_BOB,
+			payload: { invitee_email: USER_B.email, is_admin: false },
+			state: "read",
+			occurred_at: "2026-12-09T11:00:00Z",
+		},
+	],
 };
 
 function csrfCookieHeader() {
@@ -91,7 +119,11 @@ const server = Bun.serve({
 		if (
 			pathname === "/" ||
 			pathname === "/sign-in" ||
-			pathname === "/accept-invitation"
+			pathname === "/accept-invitation" ||
+			pathname === "/notifications" ||
+			pathname === "/account/settings" ||
+			pathname === "/organizations" ||
+			pathname.startsWith("/organizations/")
 		) {
 			return new Response(Bun.file(path.join(DIST, "index.html")), {
 				headers: { "content-type": "text/html; charset=utf-8" },
@@ -185,6 +217,41 @@ const server = Bun.serve({
 
 		if (!state.currentUser) {
 			return Response.json({ code: "unauthenticated" }, { status: 401 });
+		}
+
+		if (
+			pathname === "/v1/me/notifications/active-count" &&
+			request.method === "GET"
+		) {
+			return Response.json({
+				count: state.notifications.filter((row) => row.state !== "dismissed")
+					.length,
+			});
+		}
+
+		if (pathname === "/v1/me/notifications" && request.method === "GET") {
+			const filter = url.searchParams.get("filter") ?? "active";
+			return Response.json(
+				state.notifications
+					.filter((row) =>
+						filter === "all"
+							? true
+							: filter === "dismissed"
+								? row.state === "dismissed"
+								: row.state !== "dismissed",
+					)
+					.toSorted((a, b) => b.occurred_at.localeCompare(a.occurred_at)),
+			);
+		}
+
+		const dismissal = /^\/v1\/me\/notifications\/([0-9a-f-]+)\/dismiss$/.exec(
+			pathname,
+		);
+		if (dismissal && request.method === "POST") {
+			state.notifications = state.notifications.map((row) =>
+				row.id === dismissal[1] ? { ...row, state: "dismissed" } : row,
+			);
+			return new Response(null, { status: 204 });
 		}
 
 		if (pathname === "/v1/me/invitations" && request.method === "GET") {
@@ -382,7 +449,7 @@ try {
 	const page = await context.newPage();
 
 	// 1. ProjectPage O(1) org breadcrumbs + inline rename Escape/Save focus + 409+503 conflict recovery
-	await page.goto(`/#/organizations/${ORG_A}/projects/${PROJ_A}`);
+	await page.goto(`/organizations/${ORG_A}/projects/${PROJ_A}`);
 	const breadcrumbs = page.getByRole("navigation", { name: "Breadcrumb" });
 	await breadcrumbs
 		.getByRole("link", { name: "Org Alpha", exact: true })
@@ -428,7 +495,7 @@ try {
 	);
 
 	// 2. ConfirmAction portal hiding/focus, awaited invite revoke, direct role button, member removal refreshing invitations
-	await page.goto(`/#/organizations/${ORG_A}/settings`);
+	await page.goto(`/organizations/${ORG_A}/settings`);
 	const revokeCharlie = page.getByRole("button", {
 		name: "Revoke invitation for charlie@example.test",
 	});
@@ -491,7 +558,7 @@ try {
 		.waitFor();
 
 	// 3. Focus preservation across window focus + automatic CSRF bootstrap
-	await page.goto("/#/organizations/new");
+	await page.goto("/organizations/new");
 	const orgInput = page.getByLabel("Organization name");
 	await orgInput.waitFor();
 	await orgInput.focus();
@@ -507,12 +574,13 @@ try {
 	await context.clearCookies({ name: "__Host-csrf" });
 	state.requestLog.length = 0;
 	await page.getByRole("button", { name: "Create organization" }).click();
-	await page.waitForURL(`${origin}/#/`);
+	await page.waitForURL(`${origin}/`);
 	assert.ok(state.requestLog.includes("GET /v1/auth/confirmation"));
 	assert.ok(state.requestLog.includes("POST /v1/organizations"));
 
 	// 4. Sessions: Current session badge, tailored revoke copy, no dead Load more, keyboard Escape/focus, page-2 503 recovery
-	await page.goto("/#/account/settings");
+	await page.goto("/account/settings");
+	assert.equal(await breadcrumbs.count(), 0);
 	const sessionsSection = page.getByRole("region", {
 		name: "Sessions",
 		exact: true,
@@ -547,10 +615,74 @@ try {
 	await sessionsSection.getByText("Could not load more sessions").waitFor();
 	assert.equal(await sessionsSection.getByRole("listitem").count(), 50);
 
-	// 5. External 403 hides stale breadcrumbs and transitions removed org to unavailable
+	// 5. Account-wide notification bell, popover dismissal, center filters, and issue-time ordering
+	const bell = page.getByRole("button", { name: "Notifications, 2 active" });
+	await bell.waitFor();
+	const profile = page.getByRole("button", {
+		name: `Profile: ${USER_A.email}`,
+	});
+	assert.ok(
+		await bell.evaluate(
+			(element, profileElement) =>
+				Boolean(
+					element.compareDocumentPosition(profileElement) &
+						Node.DOCUMENT_POSITION_FOLLOWING,
+				),
+			await profile.elementHandle(),
+		),
+	);
+	await bell.click();
+	assert.equal(await page.getByText("Recent active notifications").count(), 0);
+	const recent = page.getByRole("list", { name: "Recent notifications" });
+	await recent.getByText("Org Beta", { exact: true }).waitFor();
+	assert.equal(await recent.getByRole("listitem").count(), 2);
+	const dismissButton = page.getByRole("button", {
+		name: `Dismiss notification: ${USER_B.email} accepted your invitation`,
+	});
+	await dismissButton.hover();
+	await page.getByRole("tooltip", { name: "Dismiss", exact: true }).waitFor();
+	const itemBox = await recent.getByRole("listitem").first().boundingBox();
+	const dismissBox = await dismissButton.boundingBox();
+	assert.ok(
+		itemBox && dismissBox && dismissBox.height >= itemBox.height - 1,
+		JSON.stringify({ itemBox, dismissBox }),
+	);
+	assert.ok(
+		itemBox &&
+			dismissBox &&
+			itemBox.x + itemBox.width - (dismissBox.x + dismissBox.width) >= 8,
+	);
+	assert.equal((await dismissButton.locator("svg").boundingBox())?.height, 20);
+	await dismissButton.click();
+	await page.getByRole("button", { name: "Notifications, 1 active" }).waitFor();
+	assert.equal(await recent.getByRole("listitem").count(), 1);
+	await page.getByRole("link", { name: "View all notifications" }).click();
+	await page.waitForURL(`${origin}/notifications`);
+	assert.equal(await breadcrumbs.count(), 0);
+	const center = page.getByRole("region", { name: "Notifications" });
+	await center.getByText("New project: Alpha Project").waitFor();
+	assert.equal(await center.getByRole("listitem").count(), 1);
+	await page.getByRole("tab", { name: "Dismissed", exact: true }).click();
+	await center.getByText("Org Beta", { exact: true }).waitFor();
+	await center.getByText("Dismissed", { exact: true }).waitFor();
+	assert.equal(await center.getByRole("listitem").count(), 1);
+	await page.getByRole("tab", { name: "Active + dismissed" }).click();
+	await center.getByText("New project: Alpha Project").waitFor();
+	assert.equal(await center.getByRole("listitem").count(), 2);
+	const orderedNotifications = await center
+		.getByRole("listitem")
+		.allTextContents();
+	assert.match(orderedNotifications[0], /accepted your invitation/);
+	assert.match(orderedNotifications[1], /New project: Alpha Project/);
+	assert.ok(
+		state.requestLog.includes("GET /v1/me/notifications?filter=dismissed"),
+	);
+	assert.ok(state.requestLog.includes("GET /v1/me/notifications?filter=all"));
+
+	// 6. External 403 hides stale breadcrumbs and transitions removed org to unavailable
 	state.forceForbiddenOrg = true;
 	state.orgs = [];
-	await page.goto(`/#/organizations/${ORG_A}/projects/${PROJ_A}`);
+	await page.goto(`/organizations/${ORG_A}/projects/${PROJ_A}`);
 	await page
 		.getByRole("alert")
 		.getByText("You don’t have permission")
@@ -560,7 +692,7 @@ try {
 	state.forceForbiddenOrg = false;
 	state.orgs = [{ id: ORG_A, name: "Org Alpha", is_admin: true }];
 
-	await page.goto(`/#/organizations/${ORG_A}/settings`);
+	await page.goto(`/organizations/${ORG_A}/settings`);
 	await page.getByRole("tab", { name: "Audit events" }).waitFor();
 	state.forceForbiddenOrg = true;
 	state.orgs = [];
@@ -571,12 +703,12 @@ try {
 	state.forceForbiddenOrg = false;
 	state.orgs = [{ id: ORG_A, name: "Org Alpha", is_admin: true }];
 
-	// 6. Self-removal and self-demotion (via direct role button)
+	// 7. Self-removal and self-demotion (via direct role button)
 	state.members = [
 		{ user_id: USER_A.user_id, email: USER_A.email, is_admin: true },
 		{ user_id: USER_B.user_id, email: USER_B.email, is_admin: true },
 	];
-	await page.goto(`/#/organizations/${ORG_A}/settings`);
+	await page.goto(`/organizations/${ORG_A}/settings`);
 	await page.reload();
 	await page
 		.getByRole("button", { name: `Remove member ${USER_A.email}` })
@@ -612,13 +744,13 @@ try {
 		.getByRole("button", { name: "Change role", exact: true })
 		.click();
 	await page.getByLabel("Email address").waitFor();
-	assert.equal(new URL(page.url()).hash, "#/");
+	assert.equal(new URL(page.url()).pathname, "/");
 	assert.deepEqual(state.requestLog, [
 		`POST /v1/organizations/${ORG_A}/members/${USER_A.user_id}/role`,
 		"GET /v1/me",
 	]);
 
-	// 7. AcceptInvitation frontend route: 401 message, double-submit guard, accepted state disables re-submit and links to org
+	// 8. AcceptInvitation frontend route: 401 message, double-submit guard, accepted state disables re-submit and links to org
 	const inviteTab = await context.newPage();
 	await inviteTab.goto(
 		`/accept-invitation#${ORG_A}:${INV_BOB}:${"c".repeat(64)}`,
@@ -654,10 +786,10 @@ try {
 	);
 	await inviteTab.close();
 
-	// 8. Cross-tab BroadcastChannel sign-in switch, logout URL reset, SignIn keyboard/error recovery, ConfirmSignIn 429 & double-click guard
+	// 9. Cross-tab BroadcastChannel sign-in switch, logout URL reset, SignIn keyboard/error recovery, ConfirmSignIn 429 & double-click guard
 	state.currentUser = USER_A;
 	state.orgs = [{ id: ORG_A, name: "Org Alpha", is_admin: true }];
-	await page.goto(`/#/organizations/${ORG_A}/projects/${PROJ_A}`);
+	await page.goto(`/organizations/${ORG_A}/projects/${PROJ_A}`);
 	await page.reload();
 	await page.getByRole("heading", { name: "My Unsaved Draft" }).waitFor();
 
@@ -686,7 +818,7 @@ try {
 	await page.getByRole("button", { name: `Profile: ${USER_B.email}` }).click();
 	await page.getByRole("menuitem", { name: "Log out" }).click();
 	await page.getByLabel("Email address").waitFor();
-	assert.equal(new URL(page.url()).hash, "#/");
+	assert.equal(new URL(page.url()).pathname, "/");
 	await tab2.getByLabel("Email address").waitFor();
 
 	await page.getByLabel("Email address").fill("bad@invalid");

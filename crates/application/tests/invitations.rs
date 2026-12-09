@@ -33,6 +33,7 @@ enum RecordStatus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Record {
     organization_id: OrganizationId,
+    invited_by: UserId,
     expires_at: Timestamp,
     email: String,
     is_admin: bool,
@@ -49,6 +50,7 @@ struct State {
     enqueued: Vec<(InvitationId, Uuid)>,
     members: BTreeMap<UserId, bool>,
     events: Vec<(String, Uuid)>,
+    notifications: Vec<domain::Notification>,
     locks_acquired: usize,
     admit_error: Option<Error>,
 }
@@ -310,6 +312,7 @@ impl AuthorizedInvitationIssue for LockedIssue<'_> {
     async fn publish(
         self: Box<Self>,
         id: InvitationId,
+        inviter: UserId,
         is_admin: bool,
         expires_at: Timestamp,
         correlation_id: Uuid,
@@ -323,6 +326,7 @@ impl AuthorizedInvitationIssue for LockedIssue<'_> {
             id,
             Record {
                 organization_id,
+                invited_by: inviter,
                 expires_at,
                 email: recipient.as_str().into(),
                 is_admin,
@@ -352,6 +356,11 @@ impl AuthorizedInvitationTransaction for AuthorizedAdminWork {
 
 #[async_trait]
 impl TenantTransaction for AuthorizedAdminWork {
+    async fn notify(&mut self, notification: &domain::Notification) -> Result<(), Error> {
+        self.state.notifications.push(notification.clone());
+        Ok(())
+    }
+
     async fn audit(&mut self, _: &Actor, action: &str, subject: Uuid) -> Result<(), Error> {
         self.state.events.push((action.into(), subject));
         Ok(())
@@ -399,7 +408,13 @@ impl UsersLockedInvitationAcceptance for UsersLockedAcceptWork {
         actor: &Actor,
         id: InvitationId,
         token: &str,
-    ) -> Result<Box<dyn TenantTransaction>, Error> {
+    ) -> Result<
+        (
+            Box<dyn TenantTransaction>,
+            application::invitations::AcceptedInvitation,
+        ),
+        Error,
+    > {
         assert!(self.users.contains(&actor.user_id));
         let email = self
             .state
@@ -419,19 +434,32 @@ impl UsersLockedInvitationAcceptance for UsersLockedAcceptWork {
             return Err(Error::Forbidden);
         }
         record.status = RecordStatus::Accepted;
+        let accepted = application::invitations::AcceptedInvitation {
+            invited_by: record.invited_by,
+            invitee_email: record.email.clone(),
+            is_admin: record.is_admin,
+        };
         self.state
             .members
             .entry(actor.user_id)
             .or_insert(record.is_admin);
-        Ok(Box::new(PendingAudit {
-            memory: self.memory,
-            state: self.state,
-        }))
+        Ok((
+            Box::new(PendingAudit {
+                memory: self.memory,
+                state: self.state,
+            }),
+            accepted,
+        ))
     }
 }
 
 #[async_trait]
 impl TenantTransaction for PendingAudit {
+    async fn notify(&mut self, notification: &domain::Notification) -> Result<(), Error> {
+        self.state.notifications.push(notification.clone());
+        Ok(())
+    }
+
     async fn audit(&mut self, _: &Actor, action: &str, subject: Uuid) -> Result<(), Error> {
         self.state.events.push((action.into(), subject));
         Ok(())
@@ -456,6 +484,9 @@ impl IdGenerator for SequenceIds {
         *next += 1;
         Uuid::from_u128(*next).into()
     }
+    fn notification(&self) -> domain::NotificationId {
+        Uuid::now_v7().into()
+    }
 }
 
 struct FixedClock;
@@ -474,6 +505,10 @@ fn actor() -> Actor {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "One ordered invitation journey retains shared state across lifecycle assertions"
+)]
 async fn invitation_workflows_enforce_precheck_locking_and_terminal_transitions() {
     let memory = Memory::default();
     let admin = actor();
@@ -569,6 +604,18 @@ async fn invitation_workflows_enforce_precheck_locking_and_terminal_transitions(
     assert_eq!(
         final_state.invitations[&revoked_id].status,
         RecordStatus::Revoked
+    );
+    assert_eq!(final_state.notifications.len(), 1);
+    assert_eq!(
+        final_state.notifications[0].audience,
+        domain::NotificationAudience::User(admin.user_id)
+    );
+    assert_eq!(
+        final_state.notifications[0].payload,
+        domain::NotificationPayload::InvitationAccepted {
+            invitee_email: "invitee@example.test".into(),
+            is_admin: true,
+        }
     );
     assert_eq!(
         final_state.events,

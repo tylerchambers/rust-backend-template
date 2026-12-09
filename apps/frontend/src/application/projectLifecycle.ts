@@ -7,6 +7,7 @@ import {
 import { useCallback } from "react";
 import type { BackendClient } from "rust-backend-template-sdk";
 import { auditEventsKey } from "../infrastructure/audit";
+import { notificationPrefix } from "../infrastructure/notifications";
 import {
 	createOrganization,
 	organizationListKey,
@@ -84,7 +85,10 @@ export async function applyProjectCreation(
 	name: string,
 ): Promise<Project> {
 	const created = await createProject(client, organizationId, name);
-	await cache.invalidateQueries({ queryKey: projectListKey(organizationId) });
+	await Promise.all([
+		cache.invalidateQueries({ queryKey: projectListKey(organizationId) }),
+		cache.invalidateQueries({ queryKey: notificationPrefix }),
+	]);
 	return created;
 }
 

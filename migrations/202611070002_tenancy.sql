@@ -33,6 +33,7 @@ CREATE TABLE audit_events (
 CREATE TABLE invitations (
  id uuid PRIMARY KEY,
  organization_id uuid NOT NULL REFERENCES organizations(id),
+ invited_by_user_id uuid NOT NULL REFERENCES users(id),
  email text NOT NULL,
  role text NOT NULL CHECK(role IN ('owner','admin','member','viewer')),
  token_hash bytea NOT NULL UNIQUE,

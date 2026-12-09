@@ -27,6 +27,7 @@ pub trait AuthorizedInvitationIssue: Send {
     async fn publish(
         self: Box<Self>,
         id: InvitationId,
+        inviter: domain::UserId,
         is_admin: bool,
         expires_at: jiff::Timestamp,
         correlation_id: Uuid,
@@ -45,7 +46,14 @@ pub trait UsersLockedInvitationAcceptance: Send {
         actor: &Actor,
         id: InvitationId,
         token: &str,
-    ) -> Result<Box<dyn TenantTransaction>, Error>;
+    ) -> Result<(Box<dyn TenantTransaction>, AcceptedInvitation), Error>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcceptedInvitation {
+    pub invited_by: domain::UserId,
+    pub invitee_email: String,
+    pub is_admin: bool,
 }
 
 /// Unchecked invitation transaction entry state. Callers must pass either an
@@ -194,6 +202,7 @@ impl Invitations {
         let mut tx = issuer
             .publish(
                 id,
+                actor.user_id,
                 is_admin,
                 self.clock.now() + jiff::SignedDuration::from_hours(24),
                 actor.correlation_id,
@@ -216,7 +225,7 @@ impl Invitations {
         id: InvitationId,
         token: &str,
     ) -> Result<(), Error> {
-        let mut tx = self
+        let (mut tx, accepted) = self
             .uow
             .begin_invitations(org)
             .await?
@@ -228,6 +237,19 @@ impl Invitations {
             .await?
             .accept_invitation(actor, id, token)
             .await?;
+        let notification = domain::Notification::new(
+            self.ids.notification(),
+            org,
+            domain::NotificationAudience::User(accepted.invited_by),
+            actor.user_id,
+            id.into_uuid(),
+            domain::NotificationPayload::InvitationAccepted {
+                invitee_email: accepted.invitee_email,
+                is_admin: accepted.is_admin,
+            },
+            self.clock.now(),
+        );
+        tx.notify(&notification).await?;
         tx.audit(actor, "invitation.accepted", id.into_uuid())
             .await?;
         tx.commit().await

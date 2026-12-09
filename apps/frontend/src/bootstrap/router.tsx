@@ -1,5 +1,5 @@
 import {
-	createHashHistory,
+	createBrowserHistory,
 	createRootRoute,
 	createRoute,
 	createRouter,
@@ -19,6 +19,7 @@ import {
 } from "../components/ui/card";
 import { AccountSettings } from "../presentation/AccountSettings";
 import { CreateOrganization } from "../presentation/CreateOrganization";
+import { NotificationCenter } from "../presentation/notifications/NotificationCenter";
 import { Organizations } from "../presentation/Organizations";
 import { OrganizationWorkspace } from "../presentation/OrganizationWorkspace";
 import { ProjectPage } from "../presentation/projects/ProjectPage";
@@ -72,13 +73,26 @@ const accountSettings = createRoute({
 	path: "/account/settings",
 	component: () => (
 		<div className="space-y-6">
-			<WorkspaceBreadcrumbs current="Account settings" />
 			<PageHeader
 				title="Account settings"
 				description="Manage your email, invitations and browser sessions."
 			/>
 			<AccountSettings />
 			<Sessions />
+		</div>
+	),
+});
+
+const notifications = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/notifications",
+	validateSearch: (search): { filter?: "dismissed" | "all" } =>
+		search.filter === "dismissed" || search.filter === "all"
+			? { filter: search.filter }
+			: {},
+	component: () => (
+		<div className="space-y-6">
+			<NotificationCenter />
 		</div>
 	),
 });
@@ -166,6 +180,7 @@ const newInvitation = createRoute({
 const routeTree = rootRoute.addChildren([
 	home,
 	accountSettings,
+	notifications,
 	newOrganization,
 	organization,
 	organizationSettings,
@@ -176,7 +191,7 @@ const routeTree = rootRoute.addChildren([
 type WorkspaceRouter = Router<typeof routeTree>;
 
 export function createWorkspaceRouter(): WorkspaceRouter {
-	return createRouter({ routeTree, history: createHashHistory() });
+	return createRouter({ routeTree, history: createBrowserHistory() });
 }
 
 declare module "@tanstack/react-router" {

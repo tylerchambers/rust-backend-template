@@ -218,6 +218,7 @@ impl AuthorizedInvitationIssue for LockedIssue<'_> {
     async fn publish(
         self: Box<Self>,
         id: InvitationId,
+        inviter: domain::UserId,
         is_admin: bool,
         expires_at: jiff::Timestamp,
         correlation_id: Uuid,
@@ -230,12 +231,14 @@ impl AuthorizedInvitationIssue for LockedIssue<'_> {
         admit_budget(&work.db.pool, &format!("invite-email:{email}"), 5).await?;
         sqlx::query(
             r"
-            INSERT INTO invitations(id,organization_id,email,is_admin,token_hash,expires_at)
-            VALUES($1,$2,$3,$4,NULL,$5)
+            INSERT INTO invitations(
+                id,organization_id,invited_by_user_id,email,is_admin,token_hash,expires_at
+            ) VALUES($1,$2,$3,$4,$5,NULL,$6)
             ",
         )
         .bind(id.into_uuid())
         .bind(work.organization)
+        .bind(inviter.into_uuid())
         .bind(email)
         .bind(is_admin)
         .bind(jiff_sqlx::Timestamp::from(expires_at))
@@ -341,16 +344,22 @@ impl UsersLockedInvitationAcceptance for StagedTenantWork<UsersLocked> {
         actor: &Actor,
         id: InvitationId,
         token: &str,
-    ) -> Result<Box<dyn TenantTransaction>, Error> {
+    ) -> Result<
+        (
+            Box<dyn TenantTransaction>,
+            application::invitations::AcceptedInvitation,
+        ),
+        Error,
+    > {
         super::authority::lock_actor(&mut self.work.tx, actor).await?;
         let email = super::authority::live_email(&mut self.work.tx, actor)
             .await?
             .ok_or(Error::Unauthenticated)?;
-        let is_admin: Option<bool> = sqlx::query_scalar(concat!(
+        let accepted: Option<(bool, Uuid, String)> = sqlx::query_as(concat!(
             "UPDATE invitations SET accepted_at=clock_timestamp() ",
             "WHERE id=$1 AND organization_id=$2 AND email=$3 AND token_hash=$4 AND ",
             pending_invitation_predicate!(),
-            " RETURNING is_admin",
+            " RETURNING is_admin,invited_by_user_id,email",
         ))
         .bind(id.into_uuid())
         .bind(self.work.organization)
@@ -359,6 +368,7 @@ impl UsersLockedInvitationAcceptance for StagedTenantWork<UsersLocked> {
         .fetch_optional(&mut *self.work.tx)
         .await
         .map_err(storage)?;
+        let (is_admin, invited_by, invitee_email) = accepted.ok_or(Error::Forbidden)?;
         sqlx::query(
             r"
             INSERT INTO memberships(organization_id,user_id,is_admin)
@@ -368,11 +378,18 @@ impl UsersLockedInvitationAcceptance for StagedTenantWork<UsersLocked> {
         )
         .bind(self.work.organization)
         .bind(actor.user_id.into_uuid())
-        .bind(is_admin.ok_or(Error::Forbidden)?)
+        .bind(is_admin)
         .execute(&mut *self.work.tx)
         .await
         .map_err(storage)?;
-        Ok(Box::new(self.work))
+        Ok((
+            Box::new(self.work),
+            application::invitations::AcceptedInvitation {
+                invited_by: invited_by.into(),
+                invitee_email,
+                is_admin,
+            },
+        ))
     }
 }
 

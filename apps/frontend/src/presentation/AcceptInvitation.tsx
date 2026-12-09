@@ -106,7 +106,7 @@ export function AcceptInvitation(): JSX.Element {
 							<Button asChild>
 								<a
 									ref={openOrganizationRef}
-									href={`/#/organizations/${state.organizationId}`}
+									href={`/organizations/${state.organizationId}`}
 								>
 									Open organization
 								</a>

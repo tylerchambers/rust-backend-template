@@ -75,8 +75,8 @@ async fn seed(pool: &PgPool, tenant: &Tenant) {
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO invitations(id,organization_id,email,is_admin,token_hash,expires_at,accepted_at,revoked_at)
-         SELECT id,$1,id::text || '@example.test',n%2=1,sha256(uuid_send(id)),
+        "INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,token_hash,expires_at,accepted_at,revoked_at)
+         SELECT id,$1,$3,id::text || '@example.test',n%2=1,sha256(uuid_send(id)),
                 CASE WHEN n<=3 THEN now()-interval '1 day' ELSE now()+interval '1 day' END,
                 CASE WHEN n=1 THEN now()-interval '2 days' END,
                 CASE WHEN n=2 THEN now()-interval '2 days' END
@@ -84,6 +84,7 @@ async fn seed(pool: &PgPool, tenant: &Tenant) {
     )
     .bind(org)
     .bind(&tenant.invitations)
+    .bind(tenant.users[0])
     .execute(&mut *tx)
     .await
     .unwrap();

@@ -13,6 +13,9 @@ impl application::IdGenerator for SystemIds {
     fn invitation(&self) -> domain::InvitationId {
         Uuid::now_v7().into()
     }
+    fn notification(&self) -> domain::NotificationId {
+        Uuid::now_v7().into()
+    }
 }
 pub struct SystemClock;
 impl application::Clock for SystemClock {

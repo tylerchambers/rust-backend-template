@@ -8,6 +8,7 @@ mod errors;
 pub(crate) mod invitations;
 mod memberships;
 mod metrics;
+mod notifications;
 mod organizations;
 mod projects;
 mod sessions;

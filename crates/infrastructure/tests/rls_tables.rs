@@ -48,7 +48,8 @@ async fn every_tenant_table_hides_other_tenants_and_discovery_is_read_only_local
             .unwrap();
         sqlx::query("INSERT INTO project_index(project_id,organization_id,name,version) VALUES($1,$1,'RLS',1)").bind(org).execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO audit_events(id,organization_id,actor_id,action,subject) VALUES($1,$1,$2,'test',$1)").bind(org).bind(u).execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO invitations(id,organization_id,email,is_admin,token_hash,expires_at) VALUES($1,$1,'rls@example.test',false,$2,clock_timestamp()+interval '1 hour')").bind(org).bind(infrastructure::postgres::token_hash(&org.to_string())).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,token_hash,expires_at) VALUES($1,$1,$2,'rls@example.test',false,$3,clock_timestamp()+interval '1 hour')").bind(org).bind(u).bind(infrastructure::postgres::token_hash(&org.to_string())).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO notifications(id,organization_id,kind,audience,actor_id,subject_id,payload,dedupe_key) VALUES($1,$1,'project.created','organization',$2,$1,'{\"project_name\":\"RLS\"}',$3)").bind(org).bind(u).bind(format!("project.created:{org}")).execute(&pool).await.unwrap();
     }
     let tables = [
         ("organizations", "id"),
@@ -56,6 +57,7 @@ async fn every_tenant_table_hides_other_tenants_and_discovery_is_read_only_local
         ("projects", "organization_id"),
         ("project_index", "organization_id"),
         ("invitations", "organization_id"),
+        ("notifications", "organization_id"),
         ("audit_events", "organization_id"),
     ];
     let mut c = pool.acquire().await.unwrap();
@@ -72,8 +74,9 @@ async fn every_tenant_table_hides_other_tenants_and_discovery_is_read_only_local
         assert_eq!(n, 0, "unscoped {table}");
     }
     sqlx::query("BEGIN").execute(&mut *c).await.unwrap();
-    sqlx::query("SELECT set_config('app.organization_id',$1,true)")
+    sqlx::query("SELECT set_config('app.organization_id',$1,true),set_config('app.notification_user_id',$2,true)")
         .bind(a.to_string())
+        .bind(user.to_string())
         .execute(&mut *c)
         .await
         .unwrap();

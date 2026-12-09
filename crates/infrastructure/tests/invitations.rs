@@ -427,15 +427,15 @@ async fn inbox_pages_only_addressed_live_offers_and_grants_no_tenant_write_acces
     // 51 pending for this mailbox across two tenants. The hidden tenant has
     // only expired, accepted, revoked, declined, or differently addressed offers.
     sqlx::query(
-        "INSERT INTO invitations(id,organization_id,email,is_admin,expires_at,token_hash,accepted_at,revoked_at,declined_at)
-         SELECT id,CASE WHEN n>51 THEN $3::uuid WHEN n%2=1 THEN $1::uuid ELSE $2::uuid END,
+        "INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,expires_at,token_hash,accepted_at,revoked_at,declined_at)
+         SELECT id,CASE WHEN n>51 THEN $3::uuid WHEN n%2=1 THEN $1::uuid ELSE $2::uuid END,$6,
              CASE WHEN n=56 THEN id::text||'@example.test' ELSE $4 END,n%2=1,
              CASE WHEN n=52 THEN now()-interval '1 day' ELSE now()+interval '1 day' END,
              CASE WHEN n=53 THEN sha256(uuid_send(id)) END,CASE WHEN n=53 THEN now() END,
              CASE WHEN n=54 THEN now() END,CASE WHEN n=55 THEN now() END
          FROM unnest($5::uuid[]) WITH ORDINALITY AS seed(id,n) ORDER BY n DESC"
     ).bind(a.into_uuid()).bind(b.into_uuid()).bind(hidden.into_uuid()).bind(&f.email).bind(&ids)
-        .execute(&f.setup).await.unwrap();
+        .bind(f.sender.user_id.into_uuid()).execute(&f.setup).await.unwrap();
     let page = f
         .offers
         .received_invitations(&f.recipient, None)

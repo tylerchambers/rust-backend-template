@@ -90,6 +90,22 @@ const OPERATIONS: &[(&str, &str, &str)] = &[
         "/v1/organizations/{organization}/invitations/{invitation}/revoke",
         "revoke_invitation",
     ),
+    ("get", "/v1/me/notifications", "list_notifications"),
+    (
+        "get",
+        "/v1/me/notifications/active-count",
+        "active_notifications",
+    ),
+    (
+        "post",
+        "/v1/me/notifications/{notification}/read",
+        "read_notification",
+    ),
+    (
+        "post",
+        "/v1/me/notifications/{notification}/dismiss",
+        "dismiss_notification",
+    ),
     (
         "get",
         "/v1/organizations/{organization}/projects",

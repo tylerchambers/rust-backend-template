@@ -11,6 +11,7 @@ BEGIN
         RAISE EXCEPTION 'terminal invitation cannot transition' USING ERRCODE = '23514';
     END IF;
     IF NEW.email IS DISTINCT FROM OLD.email
+       OR NEW.invited_by_user_id IS DISTINCT FROM OLD.invited_by_user_id
        OR NEW.is_admin IS DISTINCT FROM OLD.is_admin
        OR NEW.organization_id IS DISTINCT FROM OLD.organization_id THEN
         RAISE EXCEPTION 'invitation terms are immutable' USING ERRCODE = '23514';

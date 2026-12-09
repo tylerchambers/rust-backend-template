@@ -45,7 +45,11 @@ async fn postgres_obeys_shared_project_contract() {
         .await
         .unwrap();
     contract::project_contract(
-        &Projects::new(db, Arc::new(SystemIds)),
+        &Projects::new(
+            db,
+            Arc::new(SystemIds),
+            Arc::new(infrastructure::system::SystemClock),
+        ),
         &actors[1],
         &actors[2],
         org,

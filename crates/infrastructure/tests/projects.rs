@@ -11,7 +11,7 @@ use application::projects::ProjectCache;
 use application::{Projects, Secrets};
 use domain::{Error, OrganizationId, Project};
 use infrastructure::postgres::Database;
-use infrastructure::system::{SystemIds, SystemSecrets};
+use infrastructure::system::{SystemClock, SystemIds, SystemSecrets};
 use std::sync::Arc;
 use uuid::Uuid;
 struct FixedIds {
@@ -26,6 +26,9 @@ impl application::IdGenerator for FixedIds {
         self.project
     }
     fn invitation(&self) -> domain::InvitationId {
+        Uuid::now_v7().into()
+    }
+    fn notification(&self) -> domain::NotificationId {
         Uuid::now_v7().into()
     }
 }
@@ -63,7 +66,7 @@ async fn project_policy_concurrency_and_organization_atomicity() {
         .create(&actor, "Organization".into())
         .await
         .unwrap();
-    let projects = Projects::new(db.clone(), ids.clone());
+    let projects = Projects::new(db.clone(), ids.clone(), Arc::new(SystemClock));
     let p = projects
         .create(&actor, org, "Project".into())
         .await
@@ -95,7 +98,7 @@ async fn project_policy_concurrency_and_organization_atomicity() {
         .execute(&pool)
         .await
         .unwrap();
-    let projects = Projects::new(db, Arc::new(SystemIds));
+    let projects = Projects::new(db, Arc::new(SystemIds), Arc::new(SystemClock));
     let created = projects
         .create(&member, org, "Member project".into())
         .await
@@ -150,7 +153,7 @@ async fn project_workspace() -> (sqlx::PgPool, Arc<Database>, Projects, Actor, O
         .create(&actor, "Lifecycle".into())
         .await
         .unwrap();
-    let projects = Projects::new(db.clone(), Arc::new(SystemIds));
+    let projects = Projects::new(db.clone(), Arc::new(SystemIds), Arc::new(SystemClock));
     (pool, db, projects, actor, org)
 }
 

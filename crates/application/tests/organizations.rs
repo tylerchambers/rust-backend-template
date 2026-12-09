@@ -97,6 +97,9 @@ impl IdGenerator for UnusedIds {
     fn invitation(&self) -> InvitationId {
         Uuid::nil().into()
     }
+    fn notification(&self) -> domain::NotificationId {
+        Uuid::nil().into()
+    }
 }
 
 fn actor() -> Actor {

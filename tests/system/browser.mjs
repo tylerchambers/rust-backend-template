@@ -126,7 +126,7 @@ try {
 	const table = page.getByRole("table", { name: "Active organizations" });
 	await table.getByText("No organizations yet.").waitFor();
 	await page.getByRole("link", { name: "New organization" }).click();
-	await page.waitForURL(`${origin}/#/organizations/new`);
+	await page.waitForURL(`${origin}/organizations/new`);
 	await page.getByLabel("Organization name").fill("Browser tenant");
 	const organization = page.waitForResponse(
 		(response) =>
@@ -141,7 +141,7 @@ try {
 		tab
 			.getByRole("navigation", { name: "Breadcrumb" })
 			.locator(`a[href$="/organizations/${org}"]`);
-	await page.waitForURL(`${origin}/#/`);
+	await page.waitForURL(`${origin}/`);
 	await table.getByRole("row", { name: /Browser tenant Admin/i }).waitFor();
 	await table
 		.getByRole("link", { name: "Browser tenant", exact: true })
@@ -149,7 +149,7 @@ try {
 	const projectsTable = page.getByRole("table", { name: "Projects" });
 	await projectsTable.getByText("No projects yet.").waitFor();
 	await page.getByRole("link", { name: "New project" }).click();
-	await page.waitForURL(`${origin}/#/organizations/${org}/projects/new`);
+	await page.waitForURL(`${origin}/organizations/${org}/projects/new`);
 	await page.getByRole("link", { name: "Cancel" }).click();
 	await projectsTable.waitFor();
 	await page.getByRole("link", { name: "New project" }).click();
@@ -163,7 +163,7 @@ try {
 	const projectResponse = await firstProject;
 	assert.equal(projectResponse.status(), 201);
 	const { id: projectId } = await projectResponse.json();
-	await page.waitForURL(`${origin}/#/organizations/${org}`);
+	await page.waitForURL(`${origin}/organizations/${org}`);
 	await projectsTable.getByRole("link", { name: "First project" }).click();
 	await page.getByRole("button", { name: "Rename project" }).click();
 	const otherTab = await context.newPage();
@@ -214,9 +214,7 @@ try {
 	await renameRoute.continue();
 	const renamed = { name: "Renamed project", exact: true };
 	await projectsTable.getByRole("link", renamed).click();
-	await page.waitForURL(
-		`${origin}/#/organizations/${org}/projects/${projectId}`,
-	);
+	await page.waitForURL(`${origin}/organizations/${org}/projects/${projectId}`);
 	await page.reload();
 	await page.getByRole("heading", renamed).waitFor();
 	await organizationCrumb(page).click();
@@ -229,11 +227,11 @@ try {
 	);
 	const settingsLink = { name: "Organization settings", exact: true };
 	await page.getByRole("link", settingsLink).click();
-	await page.waitForURL(`${origin}/#/organizations/${org}/settings`);
+	await page.waitForURL(`${origin}/organizations/${org}/settings`);
 	await page.reload();
 	const inviteMember = page.getByRole("link", { name: "Invite member" });
 	await inviteMember.click();
-	await page.waitForURL(`${origin}/#/organizations/${org}/invitations/new`);
+	await page.waitForURL(`${origin}/organizations/${org}/invitations/new`);
 	await page.getByRole("link", { name: "Cancel" }).click();
 	await page.getByRole("table", { name: "Members", exact: true }).waitFor();
 	await inviteMember.click();
@@ -367,7 +365,7 @@ try {
 	await page
 		.getByRole("link", { name: "Open organization", exact: true })
 		.click();
-	await page.waitForURL(`${origin}/#/organizations/${org}`);
+	await page.waitForURL(`${origin}/organizations/${org}`);
 	const memberships = await (
 		await page.request.get("/v1/organizations")
 	).json();
@@ -377,9 +375,7 @@ try {
 		),
 	);
 	await projectsTable.getByRole("link", renamed).click();
-	await page.waitForURL(
-		`${origin}/#/organizations/${org}/projects/${projectId}`,
-	);
+	await page.waitForURL(`${origin}/organizations/${org}/projects/${projectId}`);
 	await page.getByRole("heading", renamed).waitFor();
 	await organizationCrumb(page).click();
 	await page.getByRole("link", { name: "New project" }).click();
@@ -406,7 +402,7 @@ try {
 		await page.getByRole("tab", { name: "Audit events" }).count(),
 		0,
 	);
-	await page.goto(`/#/organizations/${org}/invitations/new`);
+	await page.goto(`/organizations/${org}/invitations/new`);
 	await page
 		.getByRole("navigation", { name: "Breadcrumb" })
 		.getByRole("link", { name: "Settings" })
@@ -423,7 +419,7 @@ try {
 		projectId,
 	});
 	const adminPage = await adminContext.newPage();
-	await adminPage.goto(`/#/organizations/${org}`);
+	await adminPage.goto(`/organizations/${org}`);
 	const projectLinks = adminPage
 		.getByRole("table", { name: "Projects" })
 		.getByRole("link");
@@ -463,7 +459,7 @@ try {
 	assert.equal(await sessions.count(), 0);
 	await profile.click();
 	await menu.getByRole("menuitem", { name: "Account settings" }).click();
-	await adminPage.waitForURL(`${origin}/#/account/settings`);
+	await adminPage.waitForURL(`${origin}/account/settings`);
 	await adminPage.reload();
 	await adminPage
 		.getByRole("heading", { level: 1, name: "Account settings" })

@@ -76,7 +76,7 @@ async fn river_worker_updates_projection_and_runs_scheduled_cleanup() {
     );
     assert_cleanup_sessions(&pool, user, stale_revoked, recent_live).await;
     crash_and_recover(&pool, org, project).await;
-    retries_reach_terminal_state(&pool, org).await;
+    retries_reach_terminal_state(&pool, org, user).await;
 }
 
 async fn seed_cleanup_sessions(pool: &sqlx::PgPool) -> (Uuid, Uuid, Uuid) {
@@ -266,10 +266,14 @@ impl application::invitations::InvitationMailer for FailingMail {
         Err(domain::Error::Unavailable)
     }
 }
-async fn retries_reach_terminal_state(pool: &sqlx::PgPool, organization_id: Uuid) {
+async fn retries_reach_terminal_state(
+    pool: &sqlx::PgPool,
+    organization_id: Uuid,
+    invited_by: Uuid,
+) {
     let invitation_id = Uuid::now_v7();
-    sqlx::query("INSERT INTO invitations(id,organization_id,email,is_admin,token_hash,expires_at) VALUES($1,$2,'poison@example.test',false,$3,clock_timestamp()+interval '1 hour')")
-        .bind(invitation_id).bind(organization_id).bind(vec![0_u8;32]).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,token_hash,expires_at) VALUES($1,$2,$3,'poison@example.test',false,$4,clock_timestamp()+interval '1 hour')")
+        .bind(invitation_id).bind(organization_id).bind(invited_by).bind(vec![0_u8;32]).execute(pool).await.unwrap();
     let client = infrastructure::river::client::worker_client(
         Database::new(pool.clone()).unwrap(),
         std::sync::Arc::new(FailingMail),

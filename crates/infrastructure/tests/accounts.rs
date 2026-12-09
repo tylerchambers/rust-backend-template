@@ -468,8 +468,8 @@ async fn deletion_relationships(f: &Fixture, actor: &Actor, email: &str) -> (Act
     sqlx::query("INSERT INTO memberships(organization_id,user_id,is_admin) VALUES($1,$2,false),($3,$4,true)")
         .bind(first).bind(actor.user_id.into_uuid()).bind(sole).bind(other.user_id.into_uuid()).execute(&f.admin).await.unwrap();
     let invitation = Uuid::now_v7();
-    sqlx::query("INSERT INTO invitations(id,organization_id,email,is_admin,expires_at) VALUES($1,$2,$3,false,clock_timestamp()+interval '1 hour')")
-        .bind(invitation).bind(invitation_org).bind(email).execute(&f.admin).await.unwrap();
+    sqlx::query("INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,expires_at) VALUES($1,$2,$3,$4,false,clock_timestamp()+interval '1 hour')")
+        .bind(invitation).bind(invitation_org).bind(other.user_id.into_uuid()).bind(email).execute(&f.admin).await.unwrap();
     assert_eq!(
         f.db.prepare_invitation_delivery(invitation_org, invitation, &SystemSecrets.token())
             .await

@@ -28,6 +28,7 @@ struct State {
     index: BTreeMap<Uuid, Project>,
     jobs: Vec<ProjectId>,
     audits: Vec<String>,
+    notifications: Vec<domain::Notification>,
     list_reads: usize,
 }
 fn state_with_sessions(actors: &[&Actor]) -> Arc<Mutex<State>> {
@@ -53,6 +54,12 @@ struct Work {
     requested: OrganizationId,
     fail_audit: bool,
 }
+struct TestClock;
+impl application::Clock for TestClock {
+    fn now(&self) -> jiff::Timestamp {
+        jiff::Timestamp::from_second(0).unwrap()
+    }
+}
 struct Ids;
 impl IdGenerator for Ids {
     fn organization(&self) -> OrganizationId {
@@ -62,6 +69,9 @@ impl IdGenerator for Ids {
         Uuid::now_v7().into()
     }
     fn invitation(&self) -> InvitationId {
+        Uuid::now_v7().into()
+    }
+    fn notification(&self) -> domain::NotificationId {
         Uuid::now_v7().into()
     }
 }
@@ -173,6 +183,11 @@ impl ProjectTransaction for Work {
 }
 #[async_trait]
 impl TenantTransaction for Work {
+    async fn notify(&mut self, notification: &domain::Notification) -> Result<(), Error> {
+        self.state.notifications.push(notification.clone());
+        Ok(())
+    }
+
     async fn audit(&mut self, _: &Actor, action: &str, _: Uuid) -> Result<(), Error> {
         if self.fail_audit {
             return Err(Error::Unavailable);
@@ -204,7 +219,7 @@ async fn memory_obeys_shared_project_contract() {
         fail_audit: false,
     });
     contract::project_contract(
-        &Projects::new(memory.clone(), Arc::new(Ids)),
+        &Projects::new(memory.clone(), Arc::new(Ids), Arc::new(TestClock)),
         &member,
         &stranger,
         org,
@@ -212,6 +227,15 @@ async fn memory_obeys_shared_project_contract() {
     .await;
     let state = memory.state.lock().unwrap();
     assert_eq!(state.jobs.len(), 4);
+    assert_eq!(state.notifications.len(), 1);
+    assert_eq!(
+        state.notifications[0].subject_id,
+        state.projects.values().next().unwrap().id.into_uuid()
+    );
+    assert_eq!(
+        state.notifications[0].audience,
+        domain::NotificationAudience::Organization
+    );
     assert_eq!(
         state.audits,
         [
@@ -232,13 +256,14 @@ async fn audit_failure_publishes_neither_project_nor_job() {
         org,
         fail_audit: true,
     });
-    let service = Projects::new(memory.clone(), Arc::new(Ids));
+    let service = Projects::new(memory.clone(), Arc::new(Ids), Arc::new(TestClock));
     assert!(matches!(
         service.create(&member, org, "Rollback".into()).await,
         Err(Error::Unavailable)
     ));
     let state = memory.state.lock().unwrap();
     assert!(state.projects.is_empty());
+    assert_eq!(state.notifications, [] as [domain::Notification; 0]);
     assert_eq!(state.jobs, [] as [domain::ProjectId; 0]);
     assert_eq!(state.audits, [] as [std::string::String; 0]);
 }
@@ -271,7 +296,7 @@ async fn authorized_first_page_hits_skip_storage_and_other_reads_bypass_the_cach
         org,
         fail_audit: false,
     });
-    let service = Projects::new(memory.clone(), Arc::new(Ids));
+    let service = Projects::new(memory.clone(), Arc::new(Ids), Arc::new(TestClock));
     let project = service
         .create(&member, org, "Indexed".into())
         .await

@@ -76,7 +76,12 @@ fn test_state() -> State {
     State::new(
         Arc::new(Authentication::new(db.clone(), mail, secrets.clone())),
         Arc::new(Organizations::new(db.clone(), ids.clone())),
-        Arc::new(Projects::new(db.clone(), ids.clone())),
+        Arc::new(Projects::new(
+            db.clone(),
+            ids.clone(),
+            Arc::new(infrastructure::system::SystemClock),
+        )),
+        Arc::new(application::Notifications::new(db.clone())),
         secrets,
         "http://localhost".into(),
         Arc::new(Memberships::new(db.clone())),

@@ -78,7 +78,7 @@ try {
 
 	// The recipient has no tenant access. Decline from Account settings also retires the emailed link.
 	const first = await invitation();
-	await member.goto("/#/account/settings");
+	await member.goto("/account/settings");
 	await confirm(
 		member,
 		"Decline invitation from Lifecycle workspace",
@@ -89,7 +89,7 @@ try {
 	const next = await invitation();
 	await post(member, next.path, { token: next.token }, 204);
 
-	await member.goto(`/#/organizations/${org}`);
+	await member.goto(`/organizations/${org}`);
 	await member.getByLabel("Project name starts with").fill("INDEX NE");
 	const search = member.waitForResponse(
 		(response) =>
@@ -108,7 +108,7 @@ try {
 		0,
 	);
 	const detail = `${projects}/${project}`;
-	await admin.goto(`/#/organizations/${org}/projects/${project}`);
+	await admin.goto(`/organizations/${org}/projects/${project}`);
 	let renameRequests = 0;
 	admin.on("request", (request) => {
 		const path = new URL(request.url()).pathname;
@@ -165,30 +165,30 @@ try {
 		await admin.reload();
 	}
 	await confirm(admin, "Delete project");
-	await admin.waitForURL(`${origin}/#/organizations/${org}`);
+	await admin.waitForURL(`${origin}/organizations/${org}`);
 	assert.equal(
 		(await member.request.get(`${projects}/${project}`)).status(),
 		404,
 	);
 
-	await admin.goto(`/#/organizations/${org}/settings`);
+	await admin.goto(`/organizations/${org}/settings`);
 	await admin.getByLabel("Organization name").fill("Renamed workspace");
 	await confirm(admin, "Rename organization");
 	await admin
 		.getByRole("heading", { name: "Renamed workspace settings" })
 		.waitFor();
-	await member.goto(`/#/organizations/${org}/settings`);
+	await member.goto(`/organizations/${org}/settings`);
 	await confirm(member, "Leave organization");
-	await member.waitForURL(`${origin}/#/`);
+	await member.waitForURL(`${origin}/`);
 	assert.equal((await member.request.get(base)).status(), 403);
 	await confirm(admin, "Delete organization");
-	await admin.waitForURL(`${origin}/#/`);
+	await admin.waitForURL(`${origin}/`);
 	assert.deepEqual(
 		await (await admin.request.get("/v1/organizations")).json(),
 		[],
 	);
 
-	await member.goto("/#/account/settings");
+	await member.goto("/account/settings");
 	const newEmail = `${crypto.randomUUID()}@example.test`;
 	await member.getByLabel("New sign-in email").fill(newEmail);
 	await member.getByRole("button", { name: "Send confirmation code" }).click();
@@ -204,7 +204,7 @@ try {
 		user_id: memberId,
 		email: newEmail,
 	});
-	await member.goto("/#/account/settings");
+	await member.goto("/account/settings");
 	await confirm(member, "Delete account", "Permanently delete account");
 	await member.getByLabel("Email address").waitFor();
 	assert.equal((await member.request.get("/v1/me")).status(), 401);

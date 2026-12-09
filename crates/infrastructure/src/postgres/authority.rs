@@ -240,7 +240,13 @@ impl TenantWork {
         super::authority::live_email(&mut self.tx, actor)
             .await?
             .ok_or(Error::Unauthenticated)?;
-        is_admin.ok_or(Error::Forbidden)
+        let is_admin = is_admin.ok_or(Error::Forbidden)?;
+        sqlx::query("SELECT set_config('app.notification_user_id',$1,true)")
+            .bind(actor.user_id.into_uuid().to_string())
+            .execute(&mut *self.tx)
+            .await
+            .map_err(storage)?;
+        Ok(is_admin)
     }
 }
 

@@ -155,7 +155,7 @@ export async function checkTenantAccess({
 	);
 
 	const team = await adminContext.newPage();
-	await team.goto(`/#/organizations/${org}/settings`);
+	await team.goto(`/organizations/${org}/settings`);
 	await team
 		.getByText("The organization must keep at least one admin.")
 		.waitFor();

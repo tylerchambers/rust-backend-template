@@ -30,6 +30,7 @@ identifier!(SessionId);
 identifier!(OrganizationId);
 identifier!(ProjectId);
 identifier!(InvitationId);
+identifier!(NotificationId);
 
 /// Tenant and resource identities are not interchangeable.
 /// ```compile_fail

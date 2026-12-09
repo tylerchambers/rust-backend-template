@@ -837,6 +837,224 @@
         ]
       }
     },
+    "/v1/me/notifications": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "list_notifications",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Last notification ID from the previous page. Returns up to 50 older notifications in descending issue-time order.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "description": "Notification visibility: active (default), dismissed, or all.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of account-wide notifications",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NotificationResponse"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Stable JSON error envelope, including transport, authentication and availability failures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/me/notifications/active-count": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "active_notifications",
+        "responses": {
+          "200": {
+            "description": "Number of non-dismissed notifications across the current account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveCountResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Stable JSON error envelope, including transport, authentication and availability failures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/me/notifications/{notification}/dismiss": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "dismiss_notification",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact configured public origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "notification",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Notification dismissed"
+          },
+          "default": {
+            "description": "Stable JSON error envelope, including transport, authentication and availability failures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/me/notifications/{notification}/read": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "read_notification",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact configured public origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "notification",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Notification marked as read"
+          },
+          "409": {
+            "description": "Dismissed notifications cannot be marked as read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Stable JSON error envelope, including transport, authentication and availability failures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/organizations": {
       "get": {
         "tags": [
@@ -2283,6 +2501,19 @@
         },
         "additionalProperties": false
       },
+      "ActiveCountResponse": {
+        "type": "object",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "AuditEventResponse": {
         "type": "object",
         "required": [
@@ -2527,6 +2758,112 @@
             "format": "uuid"
           }
         }
+      },
+      "NotificationAudienceResponse": {
+        "type": "string",
+        "enum": [
+          "organization",
+          "user"
+        ]
+      },
+      "NotificationPayloadResponse": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "project_name"
+            ],
+            "properties": {
+              "project_name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "invitee_email",
+              "is_admin"
+            ],
+            "properties": {
+              "invitee_email": {
+                "type": "string"
+              },
+              "is_admin": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      },
+      "NotificationResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "organization_id",
+          "kind",
+          "audience",
+          "actor_id",
+          "subject_id",
+          "payload",
+          "state",
+          "occurred_at"
+        ],
+        "properties": {
+          "actor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "audience": {
+            "$ref": "#/components/schemas/NotificationAudienceResponse"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/NotificationPayloadResponse"
+          },
+          "recipient_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/NotificationStateResponse"
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "NotificationStateResponse": {
+        "type": "string",
+        "enum": [
+          "unread",
+          "read",
+          "dismissed"
+        ]
       },
       "OrganizationResponse": {
         "type": "object",
