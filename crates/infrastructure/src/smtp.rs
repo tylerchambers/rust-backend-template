@@ -22,10 +22,10 @@ impl SmtpMailer {
             .subject(subject)
             .body(body)
             .map_err(|_| Error::Invalid)?;
-        self.transport
-            .send(message)
-            .await
-            .map_err(|_| Error::Unavailable)?;
+        self.transport.send(message).await.map_err(|_| {
+            tracing::error!(operation = "smtp.send", "mail delivery failed");
+            Error::Unavailable
+        })?;
         Ok(())
     }
     /// Plain SMTP is restricted to an explicitly selected loopback capture endpoint.

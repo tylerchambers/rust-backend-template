@@ -1,4 +1,4 @@
-use crate::postgres::token_hash;
+use crate::crypto::token_hash_bytes;
 use application::authentication::{RateLimitKey, SecurityLimiter};
 use application::projects::ProjectCache;
 use async_trait::async_trait;
@@ -143,7 +143,11 @@ impl SecurityLimiter for RedisAdapters {
     async fn admit(&self, key: RateLimitKey<'_>) -> Result<(), Error> {
         let key = key.as_key();
         self.observe(async {
-            let key = format!("{}:auth:{}", self.namespace, hex::encode(token_hash(&key)));
+            let key = format!(
+                "{}:auth:{}",
+                self.namespace,
+                hex::encode(token_hash_bytes(&key))
+            );
             let mut connection = self.connection.clone();
             let count: i64 = tokio::time::timeout(Duration::from_millis(300), redis::Script::new("local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],900) end; return n").key(key).invoke_async(&mut connection))
                 .await.map_err(|_| Error::Unavailable)?.map_err(|_| Error::Unavailable)?;

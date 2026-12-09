@@ -1,10 +1,10 @@
-use super::Database;
+use super::{Database, transaction::set_notification_scope};
 use application::notifications::{
     NotificationCursor, NotificationTransaction, NotificationUnitOfWork, NotificationView,
 };
 use domain::{
-    Error, Notification, NotificationAudience, NotificationFilter, NotificationId,
-    NotificationPayload, NotificationState, UserId,
+    Error, InvitationId, InvitationOutcome, Notification, NotificationAudience, NotificationFilter,
+    NotificationId, NotificationPayload, NotificationState, UserId,
 };
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
@@ -59,29 +59,54 @@ impl TryFrom<NotificationRow> for NotificationView {
     }
 }
 
+/// Claim and dismiss an invitation's mailbox-addressed notification for the
+/// responding user inside the invitation transition transaction.
+pub(super) async fn claim_invitation_notice(
+    tx: &mut Transaction<'_, Postgres>,
+    invitation_id: InvitationId,
+    organization: Uuid,
+    user_id: UserId,
+    outcome: InvitationOutcome,
+) -> Result<(), Error> {
+    let claimed = sqlx::query(
+        "WITH claimed AS (
+             UPDATE notifications n SET audience='user', recipient_user_id=$3,
+                 payload=n.payload || jsonb_build_object('organization_name',o.name,'outcome',$4::text)
+             FROM organizations o WHERE o.id=$2 AND n.organization_id=o.id
+                 AND n.id=$1 AND n.audience='mailbox'
+             RETURNING n.id
+         ) INSERT INTO notification_user_states(notification_id,user_id,dismissed_at)
+           SELECT id,$3,clock_timestamp() FROM claimed
+           ON CONFLICT(notification_id,user_id) DO UPDATE SET
+               dismissed_at=coalesce(notification_user_states.dismissed_at,clock_timestamp())",
+    )
+    .bind(invitation_id.into_uuid())
+    .bind(organization)
+    .bind(user_id.into_uuid())
+    .bind(outcome.as_str())
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if claimed.rows_affected() != 1 {
+        return Err(Error::NotFound);
+    }
+    Ok(())
+}
+
 #[async_trait::async_trait]
 impl NotificationUnitOfWork for Database {
     async fn begin_notifications(
         &self,
         actor: &application::Actor,
     ) -> Result<Box<dyn NotificationTransaction>, Error> {
-        let mut tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let mut tx = self.begin("notifications").await?;
         super::authority::lock_actor(&mut tx, actor).await?;
         let email = super::authority::live_email(&mut tx, actor)
             .await?
             .ok_or(Error::Unauthenticated)?;
-        sqlx::query(
-            "SELECT set_config('app.notification_user_id',$1,true),\
-                    set_config('app.discovery_user_id',$1,true),\
-                    set_config('app.invitation_recipient',$2,true)",
-        )
-        .bind(actor.user_id.to_string())
-        .bind(email)
-        .execute(&mut *tx)
-        .await
-        .map_err(storage)?;
+        set_notification_scope(&mut tx, actor.user_id.into_uuid(), &email)
+            .await
+            .map_err(storage)?;
         Ok(Box::new(NotificationWork {
             tx,
             user_id: actor.user_id,

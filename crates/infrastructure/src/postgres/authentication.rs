@@ -1,4 +1,5 @@
 use super::Database;
+use crate::crypto::{code_mac, token_hash_bytes};
 use application::authentication::{
     CurrentAccount, IdentityRepository, LoginAudience, LoginChallenge, LoginProof,
     PendingEmailChange, SessionSummary, SignInDetails,
@@ -6,7 +7,6 @@ use application::authentication::{
 use application::{Actor, Secrets};
 use async_trait::async_trait;
 use domain::{Error, SessionId};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 // Callers retain their own executor and commit boundary.
 const ADMIT_ATTEMPT: &str = r"
@@ -23,10 +23,6 @@ const ADMIT_ATTEMPT: &str = r"
         END
     RETURNING attempts
 ";
-#[must_use]
-pub fn token_hash(value: &str) -> Vec<u8> {
-    Sha256::digest(value.as_bytes()).to_vec()
-}
 fn storage(error: sqlx::Error) -> Error {
     super::errors::unavailable(error, "auth")
 }
@@ -36,8 +32,9 @@ pub(super) async fn charge_budget<'e>(
     key: &str,
     limit: i32,
 ) -> Result<bool, Error> {
+    let key_hash = token_hash_bytes(key);
     let attempts: i32 = sqlx::query_scalar(ADMIT_ATTEMPT)
-        .bind(token_hash(key))
+        .bind(&key_hash[..])
         .fetch_one(executor)
         .await
         .map_err(storage)?;
@@ -79,12 +76,7 @@ impl Database {
     // A database dump must not permit brute-forcing a million short codes.
     // Domain separation and the normalized mailbox bind each tag to its purpose.
     fn login_code_tag(&self, email: &str, code: &str) -> ring::hmac::Tag {
-        let mut ctx = ring::hmac::Context::with_key(&self.login_code_key);
-        ctx.update(b"login-code-v1\0");
-        ctx.update(email.as_bytes());
-        ctx.update(&[0]);
-        ctx.update(code.as_bytes());
-        ctx.sign()
+        code_mac(&self.login_code_key, b"login-code-v1\0", email, code)
     }
 
     /// Caller holds the mailbox lock and commits the debit even on `Error::RateLimited`.
@@ -122,8 +114,9 @@ impl Database {
             .await
             .map_err(storage)?;
         let token = secrets.token();
+        let token_digest = token_hash_bytes(&token);
         sqlx::query("INSERT INTO magic_links(token_hash,email,code_mac) VALUES($1,$2,$3)")
-            .bind(token_hash(&token))
+            .bind(&token_digest[..])
             .bind(email)
             .bind(tag.as_ref())
             .execute(&mut **tx)
@@ -185,7 +178,7 @@ impl IdentityRepository for Database {
                 {
                     return Err(Error::Unauthenticated);
                 }
-                link_hash = Sha256::digest(token.as_bytes());
+                link_hash = token_hash_bytes(token);
                 let email: String =
                     sqlx::query_scalar("SELECT email FROM magic_links WHERE token_hash=$1")
                         .bind(&link_hash[..])

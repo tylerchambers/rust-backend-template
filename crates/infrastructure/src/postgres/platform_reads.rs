@@ -12,15 +12,7 @@ use jiff_sqlx::Timestamp;
 use uuid::Uuid;
 
 fn storage(error: sqlx::Error) -> Error {
-    if error
-        .as_database_error()
-        .and_then(sqlx::error::DatabaseError::code)
-        .as_deref()
-        == Some("OP401")
-    {
-        return Error::Unauthenticated;
-    }
-    super::errors::unavailable(error, "platform_read")
+    super::errors::operator(error, "platform_read")
 }
 
 #[derive(sqlx::FromRow)]

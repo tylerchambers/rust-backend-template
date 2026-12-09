@@ -53,8 +53,11 @@ fn test_app(db: &Arc<Database>) -> axum::Router {
 
 fn test_state(db: &Arc<Database>, mail: Arc<Mail>) -> api::State {
     let secrets = Arc::new(infrastructure::system::SystemSecrets);
-    let operator_auth = application::operator_auth::OperatorAuthentication::new(
-        db.clone(),
+    let operator_auth = application::OperatorAuthentication::new(
+        Arc::new(infrastructure::postgres::OperatorIdentity::new(
+            db.as_ref().clone(),
+            Some(db.pool.clone()),
+        )),
         Arc::new(OperatorMailQueue::start(mail.clone())),
         secrets.clone(),
     );
@@ -102,11 +105,7 @@ async fn customer_and_operator_mutations_require_their_own_exact_origin() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(
-        Database::new(pool.clone(), &[17; 32])
-            .unwrap()
-            .with_operator_issuer(pool),
-    );
+    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
     let app = test_app(&db);
     let csrf = "a".repeat(64);
     let email = format!("{}@example.test", uuid::Uuid::now_v7());

@@ -73,8 +73,11 @@ fn test_state() -> State {
         infrastructure::smtp::SmtpMailer::local_capture("127.0.0.1", 1, "http://localhost")
             .unwrap(),
     );
-    let operator_auth = application::operator_auth::OperatorAuthentication::new(
-        db.clone(),
+    let operator_auth = application::OperatorAuthentication::new(
+        Arc::new(infrastructure::postgres::OperatorIdentity::new(
+            db.as_ref().clone(),
+            None,
+        )),
         Arc::new(infrastructure::smtp::operator::OperatorMailQueue::start(
             mail.clone(),
         )),

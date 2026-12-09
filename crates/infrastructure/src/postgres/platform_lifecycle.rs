@@ -3,7 +3,7 @@ use super::{
     authentication::lock_mailboxes,
     operator_auth::{append_operator_audit, authorize_operator},
     sessions::retire_user_sessions,
-    transaction::{TenantWork, select_tenant},
+    transaction::{TenantWork, lock_organizations, select_tenant},
 };
 use application::{
     invitations::AuthorizedInvitationTransaction,
@@ -16,15 +16,7 @@ use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 fn storage(error: sqlx::Error) -> Error {
-    if error
-        .as_database_error()
-        .and_then(sqlx::error::DatabaseError::code)
-        .as_deref()
-        == Some("OP401")
-    {
-        return Error::Unauthenticated;
-    }
-    super::errors::unavailable(error, "platform_lifecycle")
+    super::errors::operator(error, "platform_lifecycle")
 }
 
 #[derive(Clone, Copy)]
@@ -102,14 +94,7 @@ async fn lock_admin_organizations(
     .fetch_all(&mut **tx)
     .await
     .map_err(storage)?;
-    for &org in &orgs {
-        select_tenant(tx, org).await.map_err(storage)?;
-        sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR NO KEY UPDATE")
-            .bind(org)
-            .execute(&mut **tx)
-            .await
-            .map_err(storage)?;
-    }
+    lock_organizations(tx, &orgs).await.map_err(storage)?;
     Ok(orgs)
 }
 

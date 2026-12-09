@@ -40,6 +40,7 @@ async fn server() -> Result<(), Failure> {
         .await
         .map_err(|_| Failure::ListenerBind)?;
     tracing::info!(operation = "server.ready");
+    let operator_issuer = services.operator_issuer;
     let router = monitored_router(state, services.db, services.redis);
     axum::serve(
         listener,
@@ -48,6 +49,9 @@ async fn server() -> Result<(), Failure> {
     .with_graceful_shutdown(shutdown())
     .await
     .map_err(|_| Failure::Serve)?;
+    if let Some(issuer) = operator_issuer {
+        issuer.close().await;
+    }
     pool.close().await;
     Ok(())
 }

@@ -1,4 +1,4 @@
-use bootstrap::Config;
+use bootstrap::{Config, optional_env};
 use infrastructure::InfraResult;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -50,40 +50,29 @@ impl ServerConfig {
         }))
     }
 
-    fn optional_env(name: &str) -> InfraResult<Option<String>> {
-        match std::env::var(name) {
-            Ok(value) => Ok(Some(value)),
-            Err(std::env::VarError::NotPresent) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
-    }
-
     pub(crate) fn load() -> InfraResult<Self> {
-        let trusted_proxies = Self::optional_env("TRUSTED_PROXIES")?
+        let trusted_proxies = optional_env("TRUSTED_PROXIES")?
             .as_deref()
             .map_or_else(|| Ok(Vec::new()), Self::parse_trusted_proxies)?;
-        let environment = Self::optional_env("ENVIRONMENT")?;
-        let redis = Self::parse_redis(
-            Self::optional_env("REDIS_URL")?.as_deref(),
-            environment.as_deref(),
-        )?;
         let runtime = Config::load()?;
+        let redis =
+            Self::parse_redis(optional_env("REDIS_URL")?.as_deref(), runtime.environment())?;
         let admin_origin = std::env::var("ADMIN_ORIGIN")?;
         Config::validate_admin_origin(
             runtime.origin(),
             &admin_origin,
-            environment.as_deref() == Some("development"),
+            runtime.environment() == Some("development"),
         )?;
         Ok(Self {
             runtime,
             admin_origin,
-            bind: Self::optional_env("BIND_ADDRESS")?.unwrap_or_else(|| "127.0.0.1:8080".into()),
+            bind: optional_env("BIND_ADDRESS")?.unwrap_or_else(|| "127.0.0.1:8080".into()),
             trusted_proxies,
-            session_country_db: Self::optional_env("SESSION_COUNTRY_DB")?
+            session_country_db: optional_env("SESSION_COUNTRY_DB")?
                 .filter(|value| !value.is_empty())
                 .map(Into::into),
             redis,
-            operator_issuer_password: Self::optional_env("OPERATOR_ISSUER_PASSWORD")?
+            operator_issuer_password: optional_env("OPERATOR_ISSUER_PASSWORD")?
                 .filter(|password| !password.is_empty()),
         })
     }

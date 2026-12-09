@@ -25,4 +25,10 @@
   - Segregated `NotificationPublisher` and `NotifyingTenantTransaction` out of `TenantTransaction` so only notification-emitting workflows (`Projects`, `Invitations::accept`) require notification publishing; deleted dead `notify` stubs (including the `panic!` stub in `memberships` tests).
   - Removed redundant `user: UserId` parameter from all 5 `NotificationTransaction` methods, introduced dedicated `NotificationWork` in `postgres/notifications.rs`, switched to `begin_postgres`, and used `NotificationState::is_visible()` in `Notifications::{mark_read, dismiss}`.
   - Introduced typed `RateLimitKey` on `SecurityLimiter` (eliminating untyped string prefixes across `authentication`, `invitations`, and tests) and unified `IssuedSession::from_actor` across `confirm` and `rotate`.
-- **R4 — Infrastructure Pool, Lock, GUC, Crypto, Error Logging & Config Hardening**: `in_progress`
+- **R4 — Infrastructure Pool, Lock, GUC, Crypto, Error Logging & Config Hardening**: `done`
+  - Eliminated dual-connection pool self-deadlock hazard in `postgres/invitations.rs` (`authorize_issuance`, `LockedIssue::publish`) by charging budgets inside the open transaction via `charge_budget` (committing only the debit on `RateLimited`).
+  - Centralized cancellation-safe transaction startup (`Database::begin`), typed RLS GUC setters, and deterministic multi-tenant `lock_organizations` in `postgres/transaction.rs`; migrated remaining raw `pool.begin()` and `set_config` sites; moved invitation notice claim/dismiss SQL to `postgres/notifications.rs`.
+  - Split `OperatorIdentity` out of `Database` so `Database` no longer carries divergent `Option<PgPool>` clones; explicitly closed `operator_issuer` pool on server shutdown (`apps/server/src/main.rs`).
+  - Extracted `infrastructure::crypto` (`token_hash_bytes`, `token_hash`, `code_mac`), decoupling `redis.rs` from `postgres` and deduplicating HMAC code tagging.
+  - Unified operator SQLSTATE error mapping (`errors::operator`), added sanitized adapter logging to River enqueue failures, `SmtpMailer::send_message`, and unconfigured operator issuer; collapsed double `river_job` scan in `postgres/metrics.rs` into one query; unified `bootstrap::optional_env` and `Config::environment()` across `bootstrap` and `apps/server`.
+- **R5 — API Adapter Cohesion**: `in_progress`

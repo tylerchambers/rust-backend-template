@@ -1,4 +1,5 @@
-use super::{Database, authentication::token_hash};
+use super::Database;
+use crate::crypto::token_hash;
 use application::Actor;
 use application::authentication::{CurrentAccount, SessionSummary, SignInDetails};
 use domain::{Error, SessionId};
