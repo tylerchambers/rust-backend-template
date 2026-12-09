@@ -168,6 +168,26 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": ["apps/frontend/src/presentation/**/*.{ts,tsx}"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"@tanstack/react-query": {
+										"importNames": ["useQueryClient"],
+										"message": "Route cache invalidation and mutations through apps/frontend/src/application/* hooks instead of touching QueryClient from presentation components."
+									}
+								}
+							}
+						}
+					}
+				}
+			}
 		}
 	],
 	"css": {

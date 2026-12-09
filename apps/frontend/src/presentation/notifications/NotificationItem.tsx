@@ -1,3 +1,4 @@
+import { Timestamp } from "@repo/ui/components/timestamp";
 import { Button } from "@repo/ui/components/ui/button";
 import {
 	Tooltip,
@@ -55,11 +56,7 @@ export function NotificationTime({
 }: {
 	notification: Notification;
 }): JSX.Element {
-	return (
-		<time dateTime={notification.occurredAt} className="tabular-nums">
-			{new Date(notification.occurredAt).toLocaleString()}
-		</time>
-	);
+	return <Timestamp value={notification.occurredAt} className="tabular-nums" />;
 }
 
 export function DismissNotification({

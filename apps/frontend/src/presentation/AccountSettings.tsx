@@ -1,7 +1,7 @@
 import { LoadingNotice, QueryErrorAlert } from "@repo/ui/components/feedback";
 import { FormField } from "@repo/ui/components/form-field";
 import { StackedForm } from "@repo/ui/components/form-layout";
-import { PageSection, SectionHeader } from "@repo/ui/components/page-header";
+import { SettingsSection } from "@repo/ui/components/page-header";
 import { Alert, AlertDescription } from "@repo/ui/components/ui/alert";
 import { Button } from "@repo/ui/components/ui/button";
 import { Input } from "@repo/ui/components/ui/input";
@@ -94,11 +94,10 @@ export function AccountSettings(): JSX.Element {
 	const verifying = useSessionVerifying();
 	const disabled = verifying || request.isPending || confirm.isPending;
 	return (
-		<PageSection aria-label="Sign-in email">
-			<SectionHeader
-				title="Sign-in email"
-				description={`Current verified address: ${account.email}`}
-			/>
+		<SettingsSection
+			title="Sign-in email"
+			description={`Current verified address: ${account.email}`}
+		>
 			{changeState.isError ? (
 				<QueryErrorAlert
 					title="Couldn't check for a pending email change"
@@ -156,6 +155,6 @@ export function AccountSettings(): JSX.Element {
 					message={authenticationMessage(confirm.error)}
 				/>
 			)}
-		</PageSection>
+		</SettingsSection>
 	);
 }

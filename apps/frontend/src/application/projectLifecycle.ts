@@ -8,10 +8,6 @@ import { useCallback } from "react";
 import type { CustomerClient } from "rust-backend-template-sdk";
 import { notificationPrefix } from "../infrastructure/notifications";
 import {
-	createOrganization,
-	organizationListKey,
-} from "../infrastructure/organizations";
-import {
 	createProject,
 	type Project,
 	projectDetailKey,
@@ -26,8 +22,8 @@ import {
 } from "../infrastructure/workspaceResponse";
 import { useBackend } from "./backend";
 
-// Workspace lifecycle writes. Organization creation and every project mutation
-// run through this module so presentation components never touch the cache.
+// Project lifecycle writes run through this module so presentation components
+// never touch the cache directly.
 
 type ProjectPages = InfiniteData<Project[], string>;
 type ProjectIdentity = Pick<Project, "organizationId" | "id" | "version">;
@@ -117,31 +113,12 @@ export async function applyProjectChange(
 	}
 }
 
-export async function applyOrganizationCreation(
-	client: CustomerClient,
-	cache: QueryClient,
-	name: string,
-): Promise<string> {
-	const id = await createOrganization(client, name);
-	await cache.invalidateQueries({ queryKey: organizationListKey });
-	return id;
-}
-
 export function useProjectCreation(organizationId: string) {
 	const client = useBackend();
 	const cache = useQueryClient();
 	return useMutation({
 		mutationFn: (name: string) =>
 			applyProjectCreation(client, cache, organizationId, name),
-	});
-}
-
-export function useOrganizationCreation() {
-	const client = useBackend();
-	const cache = useQueryClient();
-	return useMutation({
-		mutationFn: (name: string) =>
-			applyOrganizationCreation(client, cache, name),
 	});
 }
 

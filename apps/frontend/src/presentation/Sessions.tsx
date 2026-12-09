@@ -1,6 +1,7 @@
 import { type DataColumn, DataTable } from "@repo/ui/components/data-table";
 import { QueryErrorAlert, StatusNotice } from "@repo/ui/components/feedback";
-import { PageSection, SectionHeader } from "@repo/ui/components/page-header";
+import { SettingsSection } from "@repo/ui/components/page-header";
+import { Timestamp } from "@repo/ui/components/timestamp";
 import { Badge } from "@repo/ui/components/ui/badge";
 import { Button } from "@repo/ui/components/ui/button";
 import { createContext, type JSX, useContext, useRef, useState } from "react";
@@ -77,9 +78,7 @@ const columns: DataColumn<SessionSummary>[] = [
 		header: "Last active",
 		meta: { kind: "numeric", mobileLabel: "Last active" },
 		cell: ({ row: { original: session } }) => (
-			<time dateTime={session.lastSeenAt}>
-				{new Date(session.lastSeenAt).toLocaleString()}
-			</time>
+			<Timestamp value={session.lastSeenAt} />
 		),
 	},
 	{
@@ -87,9 +86,7 @@ const columns: DataColumn<SessionSummary>[] = [
 		header: "Expires",
 		meta: { kind: "numeric", mobileLabel: "Expires" },
 		cell: ({ row: { original: session } }) => (
-			<time dateTime={session.expiresAt}>
-				{new Date(session.expiresAt).toLocaleString()}
-			</time>
+			<Timestamp value={session.expiresAt} />
 		),
 	},
 	{
@@ -123,25 +120,21 @@ export function Sessions(): JSX.Element {
 	}
 
 	return (
-		<PageSection
-			aria-labelledby="sessions-title"
-			aria-busy={sessions.isFetching}
+		<SettingsSection
+			title="Sessions"
+			busy={sessions.isFetching}
+			actions={
+				<Button
+					ref={signOutRef}
+					variant="destructiveGhost"
+					size="sm"
+					disabled={locked}
+					onClick={() => beginChange({ kind: "revokeAll" })}
+				>
+					Sign out everywhere
+				</Button>
+			}
 		>
-			<SectionHeader
-				id="sessions-title"
-				title="Sessions"
-				actions={
-					<Button
-						ref={signOutRef}
-						variant="destructiveGhost"
-						size="sm"
-						disabled={locked}
-						onClick={() => beginChange({ kind: "revokeAll" })}
-					>
-						Sign out everywhere
-					</Button>
-				}
-			/>
 			{selected && (
 				<ConfirmAction
 					destructive
@@ -192,6 +185,6 @@ export function Sessions(): JSX.Element {
 					</SessionActions.Provider>
 				)}
 			</PagedQuery>
-		</PageSection>
+		</SettingsSection>
 	);
 }

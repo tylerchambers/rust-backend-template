@@ -68,11 +68,17 @@ export function SettingsPage({
 
 export function SettingsSection({
 	children,
+	busy,
+	className,
 	...heading
-}: HeadingProps & { children: ReactNode }): JSX.Element {
+}: HeadingProps & {
+	children: ReactNode;
+	busy?: boolean;
+	className?: string;
+}): JSX.Element {
 	const id = useId();
 	return (
-		<PageSection aria-labelledby={id}>
+		<PageSection aria-labelledby={id} aria-busy={busy} className={className}>
 			<SectionHeader id={id} {...heading} />
 			{children}
 		</PageSection>

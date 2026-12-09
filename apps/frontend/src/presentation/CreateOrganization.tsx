@@ -6,7 +6,7 @@ import { Button } from "@repo/ui/components/ui/button";
 import { Input } from "@repo/ui/components/ui/input";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type JSX, useId, useState } from "react";
-import { useOrganizationCreation } from "../application/projectLifecycle";
+import { useOrganizationCreation } from "../application/organizationLifecycle";
 import { workspaceName } from "../domain/workspace";
 import { workspaceError } from "../infrastructure/workspaceResponse";
 

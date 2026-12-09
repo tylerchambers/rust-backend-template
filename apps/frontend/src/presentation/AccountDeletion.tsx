@@ -1,5 +1,5 @@
 import { LoadingNotice, QueryErrorAlert } from "@repo/ui/components/feedback";
-import { PageSection, SectionHeader } from "@repo/ui/components/page-header";
+import { SettingsSection } from "@repo/ui/components/page-header";
 import { Button } from "@repo/ui/components/ui/button";
 import {
 	Dialog,
@@ -246,8 +246,7 @@ export function AccountDeletion(): JSX.Element {
 		requestAnimationFrame(() => opener.current?.focus());
 	}
 	return (
-		<PageSection aria-label="Account deletion" className="space-y-3">
-			<SectionHeader title="Delete account" />
+		<SettingsSection title="Delete account" className="space-y-3">
 			<Button
 				ref={opener}
 				variant="destructive"
@@ -257,6 +256,6 @@ export function AccountDeletion(): JSX.Element {
 				Delete account
 			</Button>
 			{reviewing && <DeletionReview onClose={close} />}
-		</PageSection>
+		</SettingsSection>
 	);
 }

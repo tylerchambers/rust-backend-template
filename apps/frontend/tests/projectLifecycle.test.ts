@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { createCustomerClient } from "rust-backend-template-sdk";
+import { applyOrganizationCreation } from "../src/application/organizationLifecycle";
 import {
-	applyOrganizationCreation,
 	applyProjectChange,
 	applyProjectCreation,
 	applyProjectRename,

@@ -1,13 +1,14 @@
 import { type DataColumn, DataTable } from "@repo/ui/components/data-table";
 import { StatusNotice } from "@repo/ui/components/feedback";
 import { PageHeader, PageSection } from "@repo/ui/components/page-header";
+import { Timestamp } from "@repo/ui/components/timestamp";
 import { Button } from "@repo/ui/components/ui/button";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type JSX, useMemo, useRef, useState } from "react";
 import { useAccountSession } from "../application/accountSession";
 import { useBackend } from "../application/backend";
-import { respondToInvitation } from "../application/teamManagement";
+import { useRespondToInvitation } from "../application/teamManagement";
 import { roleLabel } from "../domain/workspace";
 import { receivedInvitations } from "../infrastructure/invitations";
 import { ConfirmAction } from "./ConfirmAction";
@@ -16,7 +17,7 @@ import { RoleBadge } from "./shared/StatusBadge";
 
 export function RecipientInvitations(): JSX.Element {
 	const client = useBackend();
-	const cache = useQueryClient();
+	const respond = useRespondToInvitation();
 	const { account } = useAccountSession();
 	const inbox = useInfiniteQuery(receivedInvitations(client, account.email));
 	const section = useRef<HTMLElement>(null);
@@ -51,9 +52,7 @@ export function RecipientInvitations(): JSX.Element {
 				header: "Expires",
 				meta: { kind: "numeric", mobileLabel: "Expires" },
 				cell: ({ row: { original: offer } }) => (
-					<time dateTime={offer.expiresAt}>
-						{new Date(offer.expiresAt).toLocaleString()}
-					</time>
+					<Timestamp value={offer.expiresAt} />
 				),
 			},
 			{
@@ -149,14 +148,7 @@ export function RecipientInvitations(): JSX.Element {
 											? `Join ${selected.organizationName} as ${roleLabel(selected.isAdmin)}?`
 											: `Decline the invitation from ${selected.organizationName}? You will not be able to accept it later.`
 									}
-									submit={() =>
-										respondToInvitation(
-											client,
-											cache,
-											selection.action,
-											selected,
-										)
-									}
+									submit={() => respond(selection.action, selected)}
 									onCancel={() => setSelection(null)}
 									onSuccess={() => {
 										if (selection.action === "join") {

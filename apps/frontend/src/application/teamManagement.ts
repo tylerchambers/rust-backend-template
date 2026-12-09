@@ -164,3 +164,12 @@ export async function respondToInvitation(
 		);
 	}
 }
+
+export function useRespondToInvitation() {
+	const client = useBackend();
+	const cache = useQueryClient();
+	return (
+		action: "join" | "decline",
+		offer: { id: string; organizationId: string },
+	): Promise<void> => respondToInvitation(client, cache, action, offer);
+}

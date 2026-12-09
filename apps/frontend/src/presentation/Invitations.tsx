@@ -1,6 +1,7 @@
 import { type DataColumn, DataTable } from "@repo/ui/components/data-table";
 import { StatusNotice } from "@repo/ui/components/feedback";
 import { PageSection, SectionHeader } from "@repo/ui/components/page-header";
+import { Timestamp } from "@repo/ui/components/timestamp";
 import { Button } from "@repo/ui/components/ui/button";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -55,9 +56,7 @@ export function Invitations({
 				header: "Expires",
 				meta: { kind: "numeric", mobileLabel: "Expires" },
 				cell: ({ row: { original: invite } }) => (
-					<time dateTime={invite.expiresAt}>
-						{new Date(invite.expiresAt).toLocaleString()}
-					</time>
+					<Timestamp value={invite.expiresAt} />
 				),
 			},
 			{

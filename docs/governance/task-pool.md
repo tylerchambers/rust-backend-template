@@ -12,8 +12,8 @@ Each round executes a closed loop: baseline verification → full migration of c
 | **R4** | **Infrastructure Pool, Lock, GUC, Crypto, Error Logging & Config Hardening** | P0 | `done` | `crates/infrastructure/src/{crypto.rs,redis.rs,smtp.rs,postgres/*}`, `crates/bootstrap/src/{config,services}.rs`, `apps/server/src/{config,services,main}.rs`, `crates/infrastructure/tests/*` |
 | **R5** | **API Adapter Cohesion (Cookies, Extractors, Single Header, GeoIP Port, Admin Admission Tests)** | P1 | `done` | `crates/api/src/{cookies,authentication,sessions,operator_auth,platform,middleware/*,session_details,state,pagination,openapi,router}.rs`, `crates/infrastructure/src/system.rs`, `apps/server/src/main.rs`, `crates/api/tests/http.rs`, `tests/workspace.test.mjs` |
 | **R6** | **SDK Namespace Isolation & Shared Browser CSRF/Cursor/Error Protocol** | P0 | `done` | `sdk/src/*`, `apps/frontend/src/infrastructure/{browser,authentication,workspaceClient,workspaceResponse,workspacePage,sessions}.ts`, `apps/admin/src/{api,resourcePages,main}.ts`, frontend/admin tests |
-| **R7** | **`apps/frontend` Cache Boundary Normalization, Shared `<Timestamp>`, `<SettingsSection>`, `@repo/ui` Hygiene** | P1 | `in_progress` | `packages/ui/*`, `apps/frontend/src/{application/*,presentation/*}`, `biome.json`, frontend tests |
-| **R8** | **`apps/admin` Boundary Decomposition, Query Key Authority, Typed Scope Guard & Unmount Teardown** | P1 | `pending` | `apps/admin/src/*`, `apps/admin/tests/*`, `biome.json`, `docs/adr-001.md` |
+| **R7** | **`apps/frontend` Cache Boundary Normalization, Shared `<Timestamp>`, `<SettingsSection>`, `@repo/ui` Hygiene** | P1 | `done` | `packages/ui/*`, `apps/frontend/src/{application/*,presentation/*}`, `biome.json`, frontend tests |
+| **R8** | **`apps/admin` Boundary Decomposition, Query Key Authority, Typed Scope Guard & Unmount Teardown** | P1 | `in_progress` | `apps/admin/src/*`, `apps/admin/tests/*`, `biome.json`, `docs/adr-001.md` |
 
 ## Pending Confirmation (Requires Product Decision, Schema Migration, or Breaking Tradeoff)
 

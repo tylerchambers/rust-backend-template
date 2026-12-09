@@ -5,7 +5,6 @@
 	"exports": {
 		"./components/*": "./src/components/*.tsx",
 		"./lib/*": "./src/lib/*.ts",
-		"./hooks/*": "./src/hooks/*.ts",
 		"./styles.css": "./src/styles.css",
 		"./theme": "./src/theme.ts"
 	},
