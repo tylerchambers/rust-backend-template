@@ -34,11 +34,15 @@ export class WorkspaceHttpError extends Error {
  */
 export class AuthenticationError extends Error {}
 
-export function workspaceBody(result: {
-	response: Response;
-	data?: unknown;
-}): unknown {
-	if (!result.response.ok) throw new WorkspaceHttpError(result.response.status);
+export function workspaceBody(
+	result: {
+		response: Response;
+		data?: unknown;
+	},
+	copy?: string | StatusCopy,
+): unknown {
+	if (!result.response.ok)
+		throw new WorkspaceHttpError(result.response.status, copy);
 	return result.data;
 }
 

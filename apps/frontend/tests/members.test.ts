@@ -3,7 +3,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { createBackendClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { applyMemberChange } from "../src/application/teamManagement";
-import { hasMultipleAdmins } from "../src/domain/team";
+import { canLeaveOrganization, hasMultipleAdmins } from "../src/domain/team";
 import { auditEventsKey } from "../src/infrastructure/audit";
 import { invitationListKey } from "../src/infrastructure/invitations";
 import {
@@ -41,6 +41,18 @@ test("admin edits require two distinct admins in the loaded roster", () => {
 	expect(
 		hasMultipleAdmins([...firstPage, { userId: "next", isAdmin: true }]),
 	).toBe(true);
+});
+
+test("leaving requires another admin only when the caller is an admin", () => {
+	const soleAdmin = [{ userId, isAdmin: true }];
+	expect(canLeaveOrganization(true, soleAdmin)).toBe(false);
+	expect(
+		canLeaveOrganization(true, [
+			...soleAdmin,
+			{ userId: "other", isAdmin: true },
+		]),
+	).toBe(true);
+	expect(canLeaveOrganization(false, [{ userId, isAdmin: false }])).toBe(true);
 });
 
 test("changing to a nonmanager role never reuses directory emails or requests the directory", async () => {

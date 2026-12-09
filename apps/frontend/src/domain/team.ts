@@ -13,6 +13,13 @@ export function hasMultipleAdmins(members: readonly Member[]): boolean {
 	return false;
 }
 
+export function canLeaveOrganization(
+	isAdmin: boolean,
+	members: readonly Member[],
+): boolean {
+	return !isAdmin || hasMultipleAdmins(members);
+}
+
 export type InvitationDraft = { email: string; isAdmin: boolean };
 
 export const invitationStatus = z.enum([

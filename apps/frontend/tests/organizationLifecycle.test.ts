@@ -16,6 +16,7 @@ import {
 	projectDetailKey,
 	projectListKey,
 } from "../src/infrastructure/projects";
+import { workspaceError } from "../src/infrastructure/workspaceResponse";
 
 const org = "b340a05b-bcaf-4bcb-bfe2-e2300ccf32af";
 const other = "019d2fa2-99f8-7d09-87ba-12df307e99ed";
@@ -107,12 +108,22 @@ for (const kind of ["leave", "delete"] as const) {
 	});
 }
 
-test("last-admin conflict does not discard the organization or simulate a departure", async () => {
+test("last-admin conflict explains the rule without discarding organization state", async () => {
 	const { client } = respond(409);
 	const cache = seededCache();
-	await expect(
-		applyOrganizationChange(client, cache, org, { kind: "leave" }, header),
-	).rejects.toThrow();
+	const error = await applyOrganizationChange(
+		client,
+		cache,
+		org,
+		{ kind: "leave" },
+		header,
+	).then(
+		() => null,
+		(cause: unknown) => cause,
+	);
+	expect(workspaceError(error)).toBe(
+		"You can’t leave because you’re the only active administrator. Invite or promote another member to admin first.",
+	);
 	for (const key of contents) expect(cache.getQueryData(key)).toBe("existing");
 	expect(cache.getQueryState(organizationListKey)?.isInvalidated).toBe(false);
 });

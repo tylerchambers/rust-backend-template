@@ -4,7 +4,11 @@ import { z } from "zod";
 import { workspaceName } from "../domain/workspace";
 import { type WriteHeaders, writeHeaders } from "./browser";
 import { nextIdCursor, workspacePageSize } from "./workspacePage";
-import { workspaceBody } from "./workspaceResponse";
+import { type StatusCopy, workspaceBody } from "./workspaceResponse";
+
+const leaveOrganizationCopy: StatusCopy = {
+	409: "You can’t leave because you’re the only active administrator. Invite or promote another member to admin first.",
+};
 
 const createdOrganization = z.object({ id: z.uuid() });
 const organizationSchema = createdOrganization
@@ -113,5 +117,6 @@ export async function leaveOrganization(
 			params: { path: { organization: organizationId }, header },
 			redirect: "error",
 		}),
+		leaveOrganizationCopy,
 	);
 }
