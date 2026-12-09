@@ -30,6 +30,10 @@ async fn every_tenant_table_hides_other_tenants_and_discovery_is_read_only_local
     let a = Uuid::now_v7();
     let b = Uuid::now_v7();
     for (org, u) in [(a, user), (b, other_user)] {
+        let project = Uuid::now_v7();
+        let audit = Uuid::now_v7();
+        let invitation = Uuid::now_v7();
+        let notification = Uuid::now_v7();
         sqlx::query("INSERT INTO organizations(id,name) VALUES($1,'RLS')")
             .bind(org)
             .execute(&pool)
@@ -41,15 +45,42 @@ async fn every_tenant_table_hides_other_tenants_and_discovery_is_read_only_local
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO projects(id,organization_id,name) VALUES($1,$1,'RLS')")
+        sqlx::query("INSERT INTO projects(id,organization_id,name) VALUES($1,$2,'RLS')")
+            .bind(project)
             .bind(org)
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO project_index(project_id,organization_id,name,version) VALUES($1,$1,'RLS',1)").bind(org).execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO audit_events(id,organization_id,actor_id,action,subject) VALUES($1,$1,$2,'test',$1)").bind(org).bind(u).execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,expires_at) VALUES($1,$1,$2,'rls@example.test',false,clock_timestamp()+interval '1 hour')").bind(org).bind(u).execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO notifications(id,organization_id,kind,audience,actor_id,subject_id,payload,dedupe_key) VALUES($1,$1,'project.created','organization',$2,$1,'{\"project_name\":\"RLS\"}',$3)").bind(org).bind(u).bind(format!("project.created:{org}")).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO project_index(project_id,organization_id,name,version) VALUES($1,$2,'RLS',1)")
+            .bind(project)
+            .bind(org)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO audit_events(id,organization_id,actor_id,action,subject) VALUES($1,$2,$3,'test',$4)")
+            .bind(audit)
+            .bind(org)
+            .bind(u)
+            .bind(project)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,expires_at) VALUES($1,$2,$3,'rls@example.test',false,clock_timestamp()+interval '1 hour')")
+            .bind(invitation)
+            .bind(org)
+            .bind(u)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO notifications(id,organization_id,kind,audience,actor_id,subject_id,payload,dedupe_key) VALUES($1,$2,'project.created','organization',$3,$4,'{\"project_name\":\"RLS\"}',$5)")
+            .bind(notification)
+            .bind(org)
+            .bind(u)
+            .bind(project)
+            .bind(format!("project.created:{project}"))
+            .execute(&pool)
+            .await
+            .unwrap();
     }
     let tables = [
         ("organizations", "id"),
