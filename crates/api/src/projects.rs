@@ -1,12 +1,12 @@
 use crate::{
-    authentication::actor,
     error::{ApiError, ErrorBody},
+    extractors::AuthenticatedActor,
     state::State,
 };
 use axum::{
     Json,
     extract::{Path, Query, State as Extract},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -73,10 +73,9 @@ impl From<domain::Project> for ProjectResponse {
 pub(crate) async fn create_project(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
     Json(input): Json<CreateProjectRequest>,
 ) -> Result<(StatusCode, Json<ProjectResponse>), ApiError> {
-    let actor = actor(&state, &headers).await?;
     Ok((
         StatusCode::CREATED,
         Json(
@@ -108,9 +107,8 @@ pub(crate) async fn list_projects(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
     Query(page): Query<ProjectPage>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<Json<Vec<ProjectResponse>>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     let after = page.after.map(Into::into);
     let projects = if let Some(term) = page.q {
         state
@@ -142,9 +140,8 @@ pub(crate) async fn list_projects(
 pub(crate) async fn get_project(
     Extract(state): Extract<State>,
     Path((org, id)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<Json<ProjectResponse>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     let project = state.projects.get(&actor, org.into(), id.into()).await?;
     Ok(Json(project.into()))
 }
@@ -169,10 +166,9 @@ pub(crate) async fn get_project(
 pub(crate) async fn rename_project(
     Extract(state): Extract<State>,
     Path((org, id)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
     Json(input): Json<RenameProjectRequest>,
 ) -> Result<Json<ProjectResponse>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     Ok(Json(
         state
             .projects
@@ -202,10 +198,9 @@ pub(crate) async fn rename_project(
 pub(crate) async fn set_project_status(
     Extract(state): Extract<State>,
     Path((org, id)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
     Json(input): Json<ProjectStatusRequest>,
 ) -> Result<Json<ProjectResponse>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     let project = state
         .projects
         .set_archived(&actor, org.into(), id.into(), input.version, input.archived)

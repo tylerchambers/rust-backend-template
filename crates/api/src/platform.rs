@@ -1,8 +1,7 @@
 use crate::{
     State,
-    authentication::request_id,
-    cookies::cookie,
     error::{ApiError, ErrorBody},
+    extractors::{CorrelationId, OperatorToken},
     invitations::InvitationStatusResponse,
 };
 use application::platform::{
@@ -11,7 +10,7 @@ use application::platform::{
 use axum::{
     Json, Router,
     extract::{Path, Query, State as Extract},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     routing::{get, post},
 };
 use domain::{Error, InvitationId, OperatorId, OrganizationId, ProjectId, UserId};
@@ -19,10 +18,6 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
-
-pub(crate) fn operator_token(headers: &HeaderMap) -> Result<String, Error> {
-    cookie(headers, "__Host-operator").ok_or(Error::Unauthenticated)
-}
 
 // Response fields are allowlists, not serialized database rows. The HTTP schema and
 // conversion share one declaration; changes to the source projections are checked here.
@@ -172,8 +167,7 @@ macro_rules! collection {
     ($handler:ident, $method:ident, $path:literal, $query:ident, $row:ident) => {
         #[utoipa::path(get, path=$path, tag="Platform administration", security(("operator"=[])), params($query),
             responses((status=200, description="Page of up to 50 resources", body=Vec<$row>), (status="default",description="Request rejected or unavailable",body=ErrorBody)))]
-        pub(crate) async fn $handler(Extract(state): Extract<State>, headers: HeaderMap, Query(page): Query<$query>) -> Result<Json<Vec<$row>>, ApiError> {
-            let token = operator_token(&headers)?;
+        pub(crate) async fn $handler(Extract(state): Extract<State>, OperatorToken(token): OperatorToken, Query(page): Query<$query>) -> Result<Json<Vec<$row>>, ApiError> {
             let rows = state.platform.$method(&token, &page.filter()?).await?;
             Ok(Json(rows.into_iter().map(Into::into).collect()))
         }
@@ -226,8 +220,8 @@ macro_rules! detail {
     ($handler:ident, $method:ident, $path:literal, $id:ty, $row:ident) => {
         #[utoipa::path(get, path=$path, tag="Platform administration", security(("operator"=[])), params(("id"=Uuid, Path)),
             responses((status=200,description="Current resource",body=$row),(status="default",description="Request rejected or unavailable",body=ErrorBody)))]
-        pub(crate) async fn $handler(Extract(state): Extract<State>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<$row>, ApiError> {
-            Ok(Json(state.platform.$method(&operator_token(&headers)?, <$id>::from(id)).await?.into()))
+        pub(crate) async fn $handler(Extract(state): Extract<State>, OperatorToken(token): OperatorToken, Path(id): Path<Uuid>) -> Result<Json<$row>, ApiError> {
+            Ok(Json(state.platform.$method(&token, <$id>::from(id)).await?.into()))
         }
     };
 }
@@ -271,8 +265,8 @@ macro_rules! memberships {
     ($method:ident, $path:literal, $id:ty) => {
         #[utoipa::path(get, path=$path, tag="Platform administration", security(("operator"=[])), params(("id"=Uuid,Path), Page),
             responses((status=200,description="Memberships of the specified resource",body=Vec<PlatformMembership>),(status="default",description="Request rejected or unavailable",body=ErrorBody)))]
-        pub(crate) async fn $method(Extract(state): Extract<State>, headers: HeaderMap, Path(id): Path<Uuid>, Query(page): Query<Page>) -> Result<Json<Vec<PlatformMembership>>, ApiError> {
-            let rows = state.platform.$method(&operator_token(&headers)?, <$id>::from(id), &page.filter()?).await?;
+        pub(crate) async fn $method(Extract(state): Extract<State>, OperatorToken(token): OperatorToken, Path(id): Path<Uuid>, Query(page): Query<Page>) -> Result<Json<Vec<PlatformMembership>>, ApiError> {
+            let rows = state.platform.$method(&token, <$id>::from(id), &page.filter()?).await?;
             Ok(Json(rows.into_iter().map(Into::into).collect()))
         }
     };
@@ -306,18 +300,18 @@ macro_rules! lifecycle {
     ($handler:ident, $path:literal, $body:ident, $id:ty, $command:ident) => {
         #[utoipa::path(post, path=$path, tag="Platform administration", security(("operator"=[])), params(("id"=Uuid,Path), ("Origin"=String,Header,description="Exact configured admin origin"), ("x-csrf-token"=String,Header,description="Must match the CSRF cookie")), request_body=$body,
             responses((status=204,description="Transition and administrative audit event committed"),(status="default",description="Request rejected or unavailable",body=ErrorBody)))]
-        pub(crate) async fn $handler(Extract(state): Extract<State>, Path(id): Path<Uuid>, headers: HeaderMap, Json(body): Json<$body>) -> Result<StatusCode, ApiError> {
+        pub(crate) async fn $handler(Extract(state): Extract<State>, Path(id): Path<Uuid>, OperatorToken(token): OperatorToken, CorrelationId(correlation): CorrelationId, Json(body): Json<$body>) -> Result<StatusCode, ApiError> {
             let command = PlatformCommand::$command(<$id>::from(id));
-            state.platform.change(&operator_token(&headers)?, command, request_id(&headers)?, &body.reason).await?;
+            state.platform.change(&token, command, correlation, &body.reason).await?;
             Ok(StatusCode::NO_CONTENT)
         }
     };
     ($handler:ident, $path:literal, $body:ident, $id:ty, $command:ident, version) => {
         #[utoipa::path(post, path=$path, tag="Platform administration", security(("operator"=[])), params(("id"=Uuid,Path), ("Origin"=String,Header,description="Exact configured admin origin"), ("x-csrf-token"=String,Header,description="Must match the CSRF cookie")), request_body=$body,
             responses((status=204,description="Transition and administrative audit event committed"),(status="default",description="Request rejected or unavailable",body=ErrorBody)))]
-        pub(crate) async fn $handler(Extract(state): Extract<State>, Path(id): Path<Uuid>, headers: HeaderMap, Json(body): Json<$body>) -> Result<StatusCode, ApiError> {
+        pub(crate) async fn $handler(Extract(state): Extract<State>, Path(id): Path<Uuid>, OperatorToken(token): OperatorToken, CorrelationId(correlation): CorrelationId, Json(body): Json<$body>) -> Result<StatusCode, ApiError> {
             let command = PlatformCommand::$command { id: <$id>::from(id), version: body.version };
-            state.platform.change(&operator_token(&headers)?, command, request_id(&headers)?, &body.reason).await?;
+            state.platform.change(&token, command, correlation, &body.reason).await?;
             Ok(StatusCode::NO_CONTENT)
         }
     };

@@ -1,13 +1,13 @@
 use crate::{
-    authentication::actor,
     error::{ApiError, ErrorBody},
+    extractors::AuthenticatedActor,
     pagination::UuidCursor,
     state::State,
 };
 use axum::{
     Json,
     extract::{Path, Query, State as Extract},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -38,9 +38,8 @@ pub struct MemberSummaryResponse {
 pub(crate) async fn remove_member(
     Extract(state): Extract<State>,
     Path((org, user)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<StatusCode, ApiError> {
-    let actor = actor(&state, &headers).await?;
     state
         .memberships
         .remove(&actor, org.into(), user.into())
@@ -71,10 +70,9 @@ pub struct ChangeMemberRoleRequest {
 pub(crate) async fn change_role(
     Extract(state): Extract<State>,
     Path((org, user)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
     Json(input): Json<ChangeMemberRoleRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let actor = actor(&state, &headers).await?;
     state
         .memberships
         .change_role(&actor, org.into(), user.into(), input.is_admin)
@@ -99,9 +97,8 @@ pub(crate) async fn list_members(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
     Query(page): Query<UuidCursor>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<Json<Vec<MemberSummaryResponse>>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     Ok(Json(
         state
             .organizations
@@ -140,9 +137,8 @@ pub(crate) async fn list_member_directory(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
     Query(page): Query<UuidCursor>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<Json<Vec<DirectoryMemberResponse>>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     Ok(Json(
         state
             .administration
@@ -175,9 +171,8 @@ pub(crate) async fn list_member_directory(
 pub(crate) async fn leave_organization(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<StatusCode, ApiError> {
-    let actor = actor(&state, &headers).await?;
     state.memberships.leave(&actor, org.into()).await?;
     Ok(StatusCode::NO_CONTENT)
 }

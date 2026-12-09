@@ -26,7 +26,7 @@ const coreForbiddenDeps = [
 
 const httpAdapterDeps = ["axum", "tower", "tower-http", "utoipa", "cookie"];
 const persistenceDeps = ["sqlx", "riverqueue", "redis"];
-const apiForbiddenDeps = [...persistenceDeps, "lettre", "reqwest"];
+const apiForbiddenDeps = [...persistenceDeps, "lettre", "reqwest", "maxminddb"];
 
 test("workspace crates inherit lint policy and depend only on permitted layers", async () => {
 	const { packages } =

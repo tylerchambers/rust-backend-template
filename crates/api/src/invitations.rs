@@ -1,13 +1,13 @@
 use crate::{
-    authentication::actor,
     error::{ApiError, ErrorBody},
+    extractors::AuthenticatedActor,
     pagination::UuidCursor,
     state::State,
 };
 use axum::{
     Json,
     extract::{Path, Query, State as Extract},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
 };
 use domain::InvitationStatus;
 use jiff::Timestamp;
@@ -63,9 +63,8 @@ pub(crate) async fn list_invitations(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
     Query(page): Query<UuidCursor>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<Json<Vec<InvitationSummaryResponse>>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     Ok(Json(
         state
             .administration
@@ -106,9 +105,8 @@ pub struct ReceivedInvitationResponse {
 pub(crate) async fn list_received_invitations(
     Extract(state): Extract<State>,
     Query(page): Query<UuidCursor>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<Json<Vec<ReceivedInvitationResponse>>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     let rows = state
         .invitations
         .received_invitations(&actor, page.after.map(Into::into))
@@ -145,9 +143,8 @@ pub(crate) async fn list_received_invitations(
 pub(crate) async fn decline_invitation(
     Extract(state): Extract<State>,
     Path(id): Path<Uuid>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<StatusCode, ApiError> {
-    let actor = actor(&state, &headers).await?;
     state
         .invitations
         .decline_invitation(&actor, id.into())
@@ -180,9 +177,8 @@ pub struct InvitationRequest {
 pub(crate) async fn revoke_invitation(
     Extract(state): Extract<State>,
     Path((org, id)): Path<(Uuid, Uuid)>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<StatusCode, ApiError> {
-    let actor = actor(&state, &headers).await?;
     state
         .invitations
         .revoke_invitation(&actor, org.into(), id.into())
@@ -209,10 +205,9 @@ pub(crate) async fn revoke_invitation(
 pub(crate) async fn invite(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
     Json(input): Json<InvitationRequest>,
 ) -> Result<(StatusCode, Json<InvitationResponse>), ApiError> {
-    let actor = actor(&state, &headers).await?;
     let id = state
         .invitations
         .invite(&actor, org.into(), &input.email, input.is_admin)
@@ -241,9 +236,8 @@ pub(crate) async fn invite(
 pub(crate) async fn accept(
     Extract(state): Extract<State>,
     Path(id): Path<Uuid>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<StatusCode, ApiError> {
-    let actor = actor(&state, &headers).await?;
     state.invitations.accept(&actor, id.into()).await?;
     Ok(StatusCode::NO_CONTENT)
 }

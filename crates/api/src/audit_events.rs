@@ -1,13 +1,12 @@
 use crate::{
-    authentication::actor,
     error::{ApiError, ErrorBody},
+    extractors::AuthenticatedActor,
     pagination::UuidCursor,
     state::State,
 };
 use axum::{
     Json,
     extract::{Path, Query, State as Extract},
-    http::HeaderMap,
 };
 use jiff::Timestamp;
 use serde::Serialize;
@@ -40,9 +39,8 @@ pub(crate) async fn list_audit_events(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
     Query(page): Query<UuidCursor>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<Json<Vec<AuditEventResponse>>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     Ok(Json(
         state
             .administration

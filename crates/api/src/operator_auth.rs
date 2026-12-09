@@ -1,17 +1,17 @@
 use crate::{
-    authentication::request_id,
+    cookies::{operator_cookie, operator_signed_out_response},
     error::{ApiError, ErrorBody},
-    platform::{PlatformOperator, operator_token},
+    extractors::{CorrelationId, OperatorToken},
+    platform::PlatformOperator,
     state::State,
 };
 use axum::{
     Json, Router,
     extract::{Path, State as Extract},
-    http::{HeaderMap, StatusCode, header},
+    http::{StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use cookie::{Cookie, SameSite, time::Duration};
 use domain::OperatorId;
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -89,17 +89,6 @@ pub(crate) async fn operator_request(
     Ok(StatusCode::ACCEPTED)
 }
 
-fn operator_cookie(token: String, max_age: Duration) -> String {
-    Cookie::build(("__Host-operator", token))
-        .secure(true)
-        .http_only(true)
-        .same_site(SameSite::Strict)
-        .path("/")
-        .max_age(max_age)
-        .build()
-        .to_string()
-}
-
 #[utoipa::path(
     post, path="/v1/admin/auth/confirm", request_body=OperatorLoginConfirmation,
     params(
@@ -123,10 +112,7 @@ pub(crate) async fn operator_confirm(
         .await?;
     Ok((
         StatusCode::NO_CONTENT,
-        [(
-            header::SET_COOKIE,
-            operator_cookie(token, Duration::hours(8)),
-        )],
+        [(header::SET_COOKIE, operator_cookie(token).to_string())],
     )
         .into_response())
 }
@@ -144,20 +130,10 @@ pub(crate) async fn operator_confirm(
 )]
 pub(crate) async fn operator_logout(
     Extract(state): Extract<State>,
-    headers: HeaderMap,
+    OperatorToken(token): OperatorToken,
 ) -> Result<Response, ApiError> {
-    state
-        .operator_auth
-        .logout(&operator_token(&headers)?)
-        .await?;
-    Ok((
-        StatusCode::NO_CONTENT,
-        [(
-            header::SET_COOKIE,
-            operator_cookie(String::new(), Duration::ZERO),
-        )],
-    )
-        .into_response())
+    state.operator_auth.logout(&token).await?;
+    Ok(operator_signed_out_response())
 }
 
 #[utoipa::path(
@@ -169,15 +145,9 @@ pub(crate) async fn operator_logout(
 )]
 pub(crate) async fn operator_me(
     Extract(state): Extract<State>,
-    headers: HeaderMap,
+    OperatorToken(token): OperatorToken,
 ) -> Result<Json<PlatformOperator>, ApiError> {
-    Ok(Json(
-        state
-            .operator_auth
-            .me(&operator_token(&headers)?)
-            .await?
-            .into(),
-    ))
+    Ok(Json(state.operator_auth.me(&token).await?.into()))
 }
 
 #[utoipa::path(
@@ -194,17 +164,13 @@ pub(crate) async fn operator_me(
 )]
 pub(crate) async fn provision_operator(
     Extract(state): Extract<State>,
-    headers: HeaderMap,
+    OperatorToken(token): OperatorToken,
+    CorrelationId(correlation): CorrelationId,
     Json(input): Json<OperatorProvisionRequest>,
 ) -> Result<StatusCode, ApiError> {
     state
         .operator_auth
-        .provision(
-            &operator_token(&headers)?,
-            &input.email,
-            request_id(&headers)?,
-            &input.reason,
-        )
+        .provision(&token, &input.email, correlation, &input.reason)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -226,17 +192,13 @@ pub(crate) async fn provision_operator(
 pub(crate) async fn revoke_operator(
     Extract(state): Extract<State>,
     Path(id): Path<Uuid>,
-    headers: HeaderMap,
+    OperatorToken(token): OperatorToken,
+    CorrelationId(correlation): CorrelationId,
     Json(input): Json<OperatorRevokeRequest>,
 ) -> Result<StatusCode, ApiError> {
     state
         .operator_auth
-        .revoke(
-            &operator_token(&headers)?,
-            OperatorId::from(id),
-            request_id(&headers)?,
-            &input.reason,
-        )
+        .revoke(&token, OperatorId::from(id), correlation, &input.reason)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

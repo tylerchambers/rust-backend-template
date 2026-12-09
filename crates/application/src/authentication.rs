@@ -88,6 +88,11 @@ impl<'a> RateLimitKey<'a> {
     }
 }
 
+/// Optional local IP-to-country lookup used to enrich sign-in session metadata.
+pub trait SessionCountryLookup: Send + Sync {
+    fn country_code(&self, source: std::net::IpAddr) -> Option<String>;
+}
+
 /// Supplemental fail-closed admission, not a replacement for durable budgets.
 #[async_trait]
 pub trait SecurityLimiter: Send + Sync {

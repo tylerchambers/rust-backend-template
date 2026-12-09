@@ -1,13 +1,13 @@
 use crate::{
-    authentication::actor,
     error::{ApiError, ErrorBody},
+    extractors::AuthenticatedActor,
     state::State,
 };
 use application::notifications::{NotificationCursor, NotificationView};
 use axum::{
     Json,
     extract::{Path, Query, State as Extract},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
 };
 use domain::{
     InvitationOutcome, NotificationAudience, NotificationFilter, NotificationPayload,
@@ -195,9 +195,8 @@ fn notification_cursor(value: &str) -> Result<NotificationCursor, domain::Error>
 pub(crate) async fn list_notifications(
     Extract(state): Extract<State>,
     Query(page): Query<NotificationPage>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<Json<Vec<NotificationResponse>>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     let filter = page.filter.map_or(NotificationFilter::Active, Into::into);
     let after = page.after.as_deref().map(notification_cursor).transpose()?;
     Ok(Json(
@@ -222,9 +221,8 @@ pub(crate) async fn list_notifications(
 )]
 pub(crate) async fn active_notifications(
     Extract(state): Extract<State>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<Json<ActiveCountResponse>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     let count = state.notifications.active_count(&actor).await?;
     Ok(Json(ActiveCountResponse { count }))
 }
@@ -247,9 +245,8 @@ pub(crate) async fn active_notifications(
 pub(crate) async fn read_notification(
     Extract(state): Extract<State>,
     Path(id): Path<Uuid>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<StatusCode, ApiError> {
-    let actor = actor(&state, &headers).await?;
     state.notifications.mark_read(&actor, id.into()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -271,9 +268,8 @@ pub(crate) async fn read_notification(
 pub(crate) async fn dismiss_notification(
     Extract(state): Extract<State>,
     Path(id): Path<Uuid>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<StatusCode, ApiError> {
-    let actor = actor(&state, &headers).await?;
     state.notifications.dismiss(&actor, id.into()).await?;
     Ok(StatusCode::NO_CONTENT)
 }

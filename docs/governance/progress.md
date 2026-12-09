@@ -31,4 +31,10 @@
   - Split `OperatorIdentity` out of `Database` so `Database` no longer carries divergent `Option<PgPool>` clones; explicitly closed `operator_issuer` pool on server shutdown (`apps/server/src/main.rs`).
   - Extracted `infrastructure::crypto` (`token_hash_bytes`, `token_hash`, `code_mac`), decoupling `redis.rs` from `postgres` and deduplicating HMAC code tagging.
   - Unified operator SQLSTATE error mapping (`errors::operator`), added sanitized adapter logging to River enqueue failures, `SmtpMailer::send_message`, and unconfigured operator issuer; collapsed double `river_job` scan in `postgres/metrics.rs` into one query; unified `bootstrap::optional_env` and `Config::environment()` across `bootstrap` and `apps/server`.
-- **R5 — API Adapter Cohesion**: `in_progress`
+- **R5 — API Adapter Cohesion**: `done`
+  - Moved `maxminddb` GeoIP lookup behind `application::authentication::SessionCountryLookup` implemented by `infrastructure::system::MaxMindCountryLookup`; removed `maxminddb` from `crates/api/Cargo.toml` and added `maxminddb` to forbidden `api` dependencies in `tests/workspace.test.mjs`.
+  - Consolidated `operator_cookie`, `remove_operator_cookie`, `signed_out_response`, `operator_signed_out_response`, and `single_header` into `crates/api/src/cookies.rs`, eliminating the `operator_auth -> platform` reverse import and duplicated header/cookie builders.
+  - Added typed Axum `FromRequestParts<State>` extractors (`SessionToken`, `OperatorToken`, `CorrelationId`, `AuthenticatedActor`) in `crates/api/src/extractors.rs` and migrated all customer and admin handlers off raw `HeaderMap` extraction.
+  - Tightened `/v1/admin` origin matching in `middleware/security.rs`.
+  - Verified all Rust backend rounds (`R1`–`R5`) against disposable Postgres 19 + Redis + Mailpit (`cargo test --locked -p infrastructure -p api`: 100% pass across all unit, contract, HTTP, RLS, locking, jobs, Redis, and adapter suites).
+- **R6 — SDK Namespace Isolation & Shared Browser Protocol**: `in_progress`

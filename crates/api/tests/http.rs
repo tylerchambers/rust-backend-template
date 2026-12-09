@@ -163,11 +163,11 @@ async fn sessions_report_sign_in_devices_and_only_use_the_admitted_source_for_co
     let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
     let countries = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/GeoIP2-Country-Test.mmdb");
+    let lookup = Arc::new(infrastructure::system::MaxMindCountryLookup::open(&countries).unwrap());
     let app = api::router(
         test_state(&db, Arc::new(Mail::default()))
             .with_trusted_proxies(vec!["172.30.0.2/32".parse().unwrap()])
-            .with_session_country_db(&countries)
-            .unwrap(),
+            .with_session_countries(lookup),
     );
     let email = format!("{}@example.test", uuid::Uuid::now_v7());
     let csrf = "a".repeat(64);

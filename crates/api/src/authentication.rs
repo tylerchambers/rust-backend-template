@@ -1,16 +1,15 @@
 use crate::{
-    cookies::{cookie, csrf_cookie, remove_session_cookie, session_cookie},
+    cookies::{csrf_cookie, session_cookie, signed_out_response},
     error::{ApiError, ErrorBody},
+    extractors::{AuthenticatedActor, CorrelationId, SessionToken},
     state::State,
 };
-use application::Actor;
 use axum::{
     Json,
     extract::{Path, Query, State as Extract},
     http::{HeaderMap, StatusCode, header},
     response::{Html, IntoResponse, Response},
 };
-use domain::Error;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -78,16 +77,9 @@ pub struct CurrentAccountResponse {
 )]
 pub(crate) async fn get_me(
     Extract(state): Extract<State>,
-    headers: HeaderMap,
+    SessionToken(token): SessionToken,
 ) -> Result<Json<CurrentAccountResponse>, ApiError> {
-    let account = state
-        .auth
-        .current_account(
-            cookie(&headers, "__Host-session")
-                .as_deref()
-                .ok_or(Error::Unauthenticated)?,
-        )
-        .await?;
+    let account = state.auth.current_account(&token).await?;
     Ok(Json(CurrentAccountResponse {
         user_id: account.user_id.into_uuid(),
         email: account.email,
@@ -117,9 +109,8 @@ pub struct EmailChangeStateResponse {
 )]
 pub(crate) async fn email_change_state(
     Extract(state): Extract<State>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<Json<EmailChangeStateResponse>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     let pending = state.auth.pending_email_change(&actor).await?;
     Ok(Json(EmailChangeStateResponse {
         pending: pending.map(|change| PendingEmailChangeResponse {
@@ -148,10 +139,9 @@ pub(crate) async fn email_change_state(
 )]
 pub(crate) async fn request_email_change(
     Extract(state): Extract<State>,
-    headers: HeaderMap,
+    SessionToken(session): SessionToken,
     Json(input): Json<RequestEmailChangeRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let session = cookie(&headers, "__Host-session").ok_or(Error::Unauthenticated)?;
     state
         .auth
         .request_email_change(&session, &input.email)
@@ -176,15 +166,15 @@ pub(crate) async fn request_email_change(
 )]
 pub(crate) async fn confirm_email_change(
     Extract(state): Extract<State>,
-    headers: HeaderMap,
+    SessionToken(session): SessionToken,
+    CorrelationId(correlation): CorrelationId,
     Json(input): Json<ConfirmEmailChangeRequest>,
 ) -> Result<Response, ApiError> {
-    let session = cookie(&headers, "__Host-session").ok_or(Error::Unauthenticated)?;
     state
         .auth
-        .confirm_email_change(&session, &input.token, request_id(&headers)?)
+        .confirm_email_change(&session, &input.token, correlation)
         .await?;
-    Ok(signed_out())
+    Ok(signed_out_response())
 }
 
 #[derive(Serialize, ToSchema)]
@@ -205,9 +195,8 @@ pub struct DeletionBlockerResponse {
 )]
 pub(crate) async fn deletion_blockers(
     Extract(state): Extract<State>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<Json<Vec<DeletionBlockerResponse>>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     Ok(Json(
         state
             .auth
@@ -251,12 +240,12 @@ pub(crate) async fn delete_blocking_organization(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
     Query(review): Query<ReviewedArchiveState>,
-    headers: HeaderMap,
+    SessionToken(session): SessionToken,
+    CorrelationId(correlation): CorrelationId,
 ) -> Result<StatusCode, ApiError> {
-    let session = cookie(&headers, "__Host-session").ok_or(Error::Unauthenticated)?;
     state
         .auth
-        .delete_blocking_organization(&session, org.into(), review.archived, request_id(&headers)?)
+        .delete_blocking_organization(&session, org.into(), review.archived, correlation)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -277,14 +266,11 @@ pub(crate) async fn delete_blocking_organization(
 )]
 pub(crate) async fn delete_account(
     Extract(state): Extract<State>,
-    headers: HeaderMap,
+    SessionToken(session): SessionToken,
+    CorrelationId(correlation): CorrelationId,
 ) -> Result<Response, ApiError> {
-    let session = cookie(&headers, "__Host-session").ok_or(Error::Unauthenticated)?;
-    state
-        .auth
-        .delete_account(&session, request_id(&headers)?)
-        .await?;
-    Ok(signed_out())
+    state.auth.delete_account(&session, correlation).await?;
+    Ok(signed_out_response())
 }
 
 #[utoipa::path(
@@ -332,12 +318,13 @@ pub(crate) async fn confirm(
     Json(input): Json<LoginConfirmationRequest>,
 ) -> Result<Response, ApiError> {
     let device_label = crate::session_details::device_label(&headers);
+    let country_code = state
+        .session_countries
+        .as_deref()
+        .and_then(|lookup| lookup.country_code(source));
     let details = application::authentication::SignInDetails {
         device_label: &device_label,
-        country_code: state
-            .session_countries
-            .as_deref()
-            .and_then(|db| crate::session_details::country_code(db, source)),
+        country_code: country_code.as_deref(),
     };
     let proof = match &input {
         LoginConfirmationRequest::Link(input) => {
@@ -397,44 +384,8 @@ pub(crate) async fn confirmation(Extract(state): Extract<State>) -> Response {
 )]
 pub(crate) async fn logout(
     Extract(state): Extract<State>,
-    headers: HeaderMap,
+    SessionToken(token): SessionToken,
 ) -> Result<Response, ApiError> {
-    state
-        .auth
-        .logout(
-            cookie(&headers, "__Host-session")
-                .as_deref()
-                .ok_or(Error::Unauthenticated)?,
-        )
-        .await?;
-    Ok(signed_out())
-}
-
-fn signed_out() -> Response {
-    (
-        StatusCode::NO_CONTENT,
-        [(header::SET_COOKIE, remove_session_cookie().to_string())],
-    )
-        .into_response()
-}
-
-pub(crate) async fn actor(state: &State, headers: &HeaderMap) -> Result<Actor, ApiError> {
-    let mut actor = state
-        .auth
-        .authenticate(
-            cookie(headers, "__Host-session")
-                .as_deref()
-                .ok_or(Error::Unauthenticated)?,
-        )
-        .await?;
-    actor.correlation_id = request_id(headers)?;
-    Ok(actor)
-}
-
-pub(crate) fn request_id(headers: &HeaderMap) -> Result<Uuid, Error> {
-    headers
-        .get("x-request-id")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse().ok())
-        .ok_or(Error::Unavailable)
+    state.auth.logout(&token).await?;
+    Ok(signed_out_response())
 }
