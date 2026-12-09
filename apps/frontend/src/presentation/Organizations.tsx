@@ -1,18 +1,18 @@
+import { type DataColumn, DataTable } from "@repo/ui/components/data-table";
+import { PageHeader } from "@repo/ui/components/page-header";
+import { Button } from "@repo/ui/components/ui/button";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { type JSX, useMemo, useRef, useState } from "react";
 import { useBackend } from "../application/backend";
 import { applyOrganizationChange } from "../application/organizationLifecycle";
-import { Button } from "../components/ui/button";
-import { type DataColumn, DataTable } from "../components/ui/data-table";
 import {
 	type Organization,
 	organizationList,
 } from "../infrastructure/organizations";
 import { ConfirmAction } from "./ConfirmAction";
 import { PagedQuery } from "./shared/PagedQuery";
-import { PageHeader } from "./shared/PageHeader";
 
 type ListedOrganization = Pick<Organization, "id" | "name" | "isAdmin">;
 

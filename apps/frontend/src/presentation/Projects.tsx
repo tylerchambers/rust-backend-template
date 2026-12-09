@@ -1,3 +1,7 @@
+import { CollectionFilter } from "@repo/ui/components/collection";
+import { type DataColumn, DataTable } from "@repo/ui/components/data-table";
+import { PageSection, SectionHeader } from "@repo/ui/components/page-header";
+import { Button } from "@repo/ui/components/ui/button";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
@@ -11,14 +15,10 @@ import {
 	useState,
 } from "react";
 import { useBackend } from "../application/backend";
-import { Button } from "../components/ui/button";
-import { CollectionFilter } from "../components/ui/collection";
-import { type DataColumn, DataTable } from "../components/ui/data-table";
 import { workspaceName } from "../domain/workspace";
 import { type Project, projectList } from "../infrastructure/projects";
 import { ProjectLifecycle } from "./projects/ProjectLifecycle";
 import { PagedQuery } from "./shared/PagedQuery";
-import { SectionHeader } from "./shared/PageHeader";
 import { ProjectStatusBadge } from "./shared/StatusBadge";
 
 const projectColumns: DataColumn<Project>[] = [
@@ -118,7 +118,7 @@ export function Projects({
 	}
 
 	return (
-		<section
+		<PageSection
 			aria-label="Organization projects"
 			aria-busy={valid && (!ready || projects.isFetching)}
 			className="space-y-3"
@@ -202,6 +202,6 @@ export function Projects({
 					Results for “{query}”. Recent changes may take a moment to appear.
 				</p>
 			)}
-		</section>
+		</PageSection>
 	);
 }

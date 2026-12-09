@@ -9,8 +9,10 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?nonowner NOBYPASSRLS runtime credential required}
+      OPERATOR_ISSUER_PASSWORD: ${OPERATOR_ISSUER_PASSWORD:-}
       LOGIN_CODE_KEY: ${LOGIN_CODE_KEY:?shared 32-byte hex login-code key required}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?canonical HTTPS origin required}
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:?canonical admin HTTPS origin required}
       ENVIRONMENT: production
       MAIL_MODE: smtp
       SMTP_HOST: ${SMTP_HOST:?required}

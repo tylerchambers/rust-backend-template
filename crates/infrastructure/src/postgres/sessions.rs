@@ -8,6 +8,21 @@ fn storage(error: sqlx::Error) -> Error {
     super::errors::unavailable(error, "auth")
 }
 
+/// Caller holds the identity lock, so a concurrent login cannot publish a surviving session.
+pub(super) async fn retire_user_sessions(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: Uuid,
+) -> Result<(), Error> {
+    sqlx::query(
+        "UPDATE sessions SET revoked_at=clock_timestamp() WHERE user_id=$1 AND revoked_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    Ok(())
+}
+
 #[derive(sqlx::FromRow)]
 struct SessionRow {
     id: Uuid,

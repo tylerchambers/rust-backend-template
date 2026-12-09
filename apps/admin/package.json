@@ -1,0 +1,27 @@
+{
+	"name": "admin",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "bun ../../scripts/build-browser.ts --production",
+		"dev": "bun ../../scripts/build-browser.ts --watch",
+		"check": "bun node_modules/typescript/bin/tsc --noEmit && bun node_modules/typescript/bin/tsc -p tsconfig.tests.json --noEmit",
+		"test": "bun test"
+	},
+	"dependencies": {
+		"@repo/ui": "workspace:*",
+		"@tanstack/react-query": "5.108.4",
+		"@tanstack/react-router": "1.170.46",
+		"lucide-react": "^1.84.0",
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
+		"rust-backend-template-sdk": "workspace:*",
+		"zod": "4.6.7"
+	},
+	"devDependencies": {
+		"@types/bun": "1.4.5",
+		"@types/react": "19.3.3",
+		"@types/react-dom": "19.3.0",
+		"typescript": "7.0.2"
+	}
+}

@@ -1,3 +1,5 @@
+pub mod operator;
+
 use application::authentication::LoginMailer;
 use async_trait::async_trait;
 use domain::Error;
@@ -159,5 +161,19 @@ impl LoginMailer for SmtpMailer {
             "Confirm your new sign-in email",
             format!("Enter this code in Account settings in the browser where you requested the change. It expires in 10 minutes.\n\n{proof}\n\nIf you didn't request this change, do not share the code."),
         ).await
+    }
+}
+
+#[async_trait]
+impl operator::OperatorMailer for SmtpMailer {
+    async fn send_operator_code(&self, email: &str, code: &str) -> Result<(), Error> {
+        self.send_message(
+            email,
+            "Platform operator sign-in code",
+            format!(
+                "Your platform operator sign-in code is: {code}\n\nEnter it on the Administration sign-in page within 10 minutes. If you didn't request this code, do not share it."
+            ),
+        )
+        .await
     }
 }

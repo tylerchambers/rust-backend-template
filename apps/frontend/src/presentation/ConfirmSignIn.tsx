@@ -1,13 +1,13 @@
-import { type JSX, useLayoutEffect, useRef, useState } from "react";
-import { useAuthentication, useSessionNotifier } from "../application/backend";
+import { LoadingNotice, QueryErrorAlert } from "@repo/ui/components/feedback";
 import {
 	Card,
 	CardContent,
 	CardFooter,
 	CardHeader,
-} from "../components/ui/card";
+} from "@repo/ui/components/ui/card";
+import { type JSX, useLayoutEffect, useRef, useState } from "react";
+import { useAuthentication, useSessionNotifier } from "../application/backend";
 import { authenticationMessage } from "../infrastructure/authentication";
-import { LoadingNotice, QueryErrorAlert } from "./shared/Feedback";
 
 type ConfirmationState =
 	| { status: "missing" | "pending" }

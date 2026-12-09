@@ -1,8 +1,8 @@
 import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import type { JSX, ReactNode } from "react";
-import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
-import { Button } from "../../components/ui/button";
-import { cn } from "../../lib/utils";
+import { cn } from "../lib/utils";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Button } from "./ui/button";
 
 export function Spinner({ className }: { className?: string }): JSX.Element {
 	return (

@@ -73,6 +73,13 @@ fn test_state() -> State {
         infrastructure::smtp::SmtpMailer::local_capture("127.0.0.1", 1, "http://localhost")
             .unwrap(),
     );
+    let operator_auth = application::operator_auth::OperatorAuthentication::new(
+        db.clone(),
+        Arc::new(infrastructure::smtp::operator::OperatorMailQueue::start(
+            mail.clone(),
+        )),
+        secrets.clone(),
+    );
     State::new(
         Arc::new(Authentication::new(db.clone(), mail, secrets.clone())),
         Arc::new(Organizations::new(db.clone(), ids.clone())),
@@ -84,13 +91,16 @@ fn test_state() -> State {
         Arc::new(application::Notifications::new(db.clone())),
         secrets,
         "http://localhost".into(),
+        "http://admin.localhost".into(),
         Arc::new(Memberships::new(db.clone())),
         Arc::new(Invitations::new(
             db.clone(),
             ids,
             Arc::new(infrastructure::system::SystemClock),
         )),
-        Arc::new(Administration::new(db)),
+        Arc::new(Administration::new(db.clone())),
+        Arc::new(application::platform::PlatformAdministration::new(db)),
+        Arc::new(operator_auth),
     )
 }
 
@@ -139,10 +149,8 @@ async fn every_documented_method_is_mounted_on_the_router() {
 #[tokio::test]
 async fn confirmation_pages_render_assets_without_issuing_a_session() {
     let app = crate::router(test_state());
-    for (path, expected) in [(
-        "/v1/auth/confirmation",
-        include_str!("../pages/authentication.html"),
-    )] {
+    let expected = include_str!("../pages/authentication.html");
+    for path in ["/v1/auth/confirmation", "/v1/admin/auth/confirmation"] {
         let response = app
             .clone()
             .oneshot(
@@ -164,24 +172,16 @@ async fn confirmation_pages_render_assets_without_issuing_a_session() {
             response.headers()[header::CONTENT_SECURITY_POLICY],
             "default-src 'none'; script-src 'sha256-GWvDRI9iVd1v96j7gJdXiLvhplv/k3iGWsEUWy6C2+E='; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         );
-        let cookies = response
-            .headers()
-            .get_all(header::SET_COOKIE)
-            .iter()
-            .map(|value| value.to_str().unwrap())
-            .collect::<Vec<_>>();
-        assert!(
-            !cookies
-                .iter()
-                .any(|value| value.starts_with("__Host-session=")),
-            "{path}"
-        );
-        assert!(
-            cookies
-                .iter()
-                .any(|value| value.starts_with("__Host-csrf=")),
-            "{path}"
-        );
+        let mut cookies = response.headers().get_all(header::SET_COOKIE).iter();
+        let csrf = cookie::Cookie::parse(cookies.next().unwrap().to_str().unwrap()).unwrap();
+        assert_eq!(csrf.name(), "__Host-csrf", "{path}");
+        assert_eq!(csrf.value().len(), 64);
+        assert_eq!(csrf.secure(), Some(true));
+        assert_eq!(csrf.path(), Some("/"));
+        assert_eq!(csrf.domain(), None);
+        assert_eq!(csrf.same_site(), Some(cookie::SameSite::Strict));
+        assert_ne!(csrf.http_only(), Some(true));
+        assert!(cookies.next().is_none(), "{path} issued an extra cookie");
         let body = axum::body::to_bytes(response.into_body(), 4096)
             .await
             .unwrap();

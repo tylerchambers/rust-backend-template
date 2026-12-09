@@ -1,22 +1,22 @@
+import { LoadingNotice, QueryErrorAlert } from "@repo/ui/components/feedback";
+import { Badge } from "@repo/ui/components/ui/badge";
+import { Button } from "@repo/ui/components/ui/button";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@repo/ui/components/ui/popover";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Bell } from "lucide-react";
 import { type JSX, useRef, useState } from "react";
 import { useAccountSession } from "../../application/accountSession";
 import { useBackend } from "../../application/backend";
-import { Badge } from "../../components/ui/badge";
-import { Button } from "../../components/ui/button";
-import {
-	Popover,
-	PopoverContent,
-	PopoverTrigger,
-} from "../../components/ui/popover";
 import {
 	activeNotificationCount,
 	notificationList,
 } from "../../infrastructure/notifications";
 import { workspaceError } from "../../infrastructure/workspaceResponse";
-import { LoadingNotice, QueryErrorAlert } from "../shared/Feedback";
 import { NotificationItem } from "./NotificationItem";
 
 export function NotificationBell(): JSX.Element {

@@ -6,5 +6,5 @@ mod telemetry;
 
 pub use config::Config;
 pub use failure::Failure;
-pub use services::enforce_runtime_role;
+pub use services::{enforce_runtime_role, operator_issuer_pool};
 pub use telemetry::{logging, shutdown};

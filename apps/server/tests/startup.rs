@@ -31,6 +31,7 @@ fn runtime_role_and_listener_failures_are_distinct() {
             .env("DATABASE_URL", database)
             .env("LOGIN_CODE_KEY", "11".repeat(32))
             .env("PUBLIC_ORIGIN", "http://localhost:58039")
+            .env("ADMIN_ORIGIN", "http://admin.localhost:58039")
             .env("ENVIRONMENT", "development")
             .env("MAIL_MODE", "capture")
             .env("BIND_ADDRESS", listener.local_addr().unwrap().to_string())
@@ -64,6 +65,7 @@ fn startup_failures_are_classified_without_echoing_configuration() {
         command
             .env_clear()
             .env("LOGIN_CODE_KEY", "11".repeat(32))
+            .env("ADMIN_ORIGIN", "http://admin.localhost:58039")
             .env("MAIL_MODE", "capture")
             .env("ENVIRONMENT", "development");
         if let Some(value) = database {
@@ -81,6 +83,24 @@ fn startup_failures_are_classified_without_echoing_configuration() {
 }
 
 #[test]
+fn missing_admin_origin_is_a_configuration_error_even_without_an_issuer() {
+    let output = Command::new(env!("CARGO_BIN_EXE_server"))
+        .env_clear()
+        .env("DATABASE_URL", "postgres://localhost:1/missing")
+        .env("PUBLIC_ORIGIN", "http://localhost:58039")
+        .env("LOGIN_CODE_KEY", "11".repeat(32))
+        .env("ENVIRONMENT", "development")
+        .env("MAIL_MODE", "capture")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(
+        output.stderr,
+        b"{\"level\":\"error\",\"code\":\"configuration\"}\n"
+    );
+}
+
+#[test]
 fn blank_redis_url_is_rejected_during_configuration() {
     let output = Command::new(env!("CARGO_BIN_EXE_server"))
         .env_clear()
@@ -89,6 +109,7 @@ fn blank_redis_url_is_rejected_during_configuration() {
             "postgres://secret-marker:secret-marker@127.0.0.1:1/missing",
         )
         .env("PUBLIC_ORIGIN", "http://localhost:58039")
+        .env("ADMIN_ORIGIN", "http://admin.localhost:58039")
         .env("LOGIN_CODE_KEY", "11".repeat(32))
         .env("ENVIRONMENT", "development")
         .env("MAIL_MODE", "capture")

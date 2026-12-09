@@ -1,3 +1,7 @@
+import { type DataColumn, DataTable } from "@repo/ui/components/data-table";
+import { StatusNotice } from "@repo/ui/components/feedback";
+import { PageSection, SectionHeader } from "@repo/ui/components/page-header";
+import { Button } from "@repo/ui/components/ui/button";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { type JSX, type RefObject, useMemo, useRef, useState } from "react";
 import { useAccountSession } from "../application/accountSession";
@@ -6,16 +10,12 @@ import {
 	type MemberChange,
 	useChangeMember,
 } from "../application/teamManagement";
-import { Button } from "../components/ui/button";
-import { type DataColumn, DataTable } from "../components/ui/data-table";
 import type { Member } from "../domain/team";
 import { roleLabel } from "../domain/workspace";
 import { memberList } from "../infrastructure/members";
 import { isWorkspaceUnavailableToUser } from "../infrastructure/workspaceResponse";
 import { ConfirmAction } from "./ConfirmAction";
-import { StatusNotice } from "./shared/Feedback";
 import { PagedQuery } from "./shared/PagedQuery";
-import { SectionHeader } from "./shared/PageHeader";
 import { RoleBadge } from "./shared/StatusBadge";
 
 type Props = { organizationId: string; isAdmin: boolean; canLeave: boolean };
@@ -146,12 +146,11 @@ function OrganizationMembers({
 	}, [account.id, canLeave, isAdmin, members.isSuccess, organizationId]);
 
 	return (
-		<section
+		<PageSection
 			ref={section}
 			tabIndex={-1}
 			aria-label="Organization members"
 			aria-busy={members.isFetching}
-			className="space-y-4"
 		>
 			<SectionHeader title="Members" />
 			{notice && !isWorkspaceUnavailableToUser(members.error) && (
@@ -175,7 +174,7 @@ function OrganizationMembers({
 					/>
 				)}
 			</PagedQuery>
-		</section>
+		</PageSection>
 	);
 }
 

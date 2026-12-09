@@ -1,10 +1,10 @@
+import { PagedCollection } from "@repo/ui/components/paged-collection";
 import type { InfiniteData } from "@tanstack/react-query";
 import { type JSX, type ReactNode, useMemo } from "react";
 import {
 	isWorkspaceUnavailableToUser,
 	workspaceError,
 } from "../../infrastructure/workspaceResponse";
-import { LoadingNotice, LoadMoreButton, QueryErrorAlert } from "./Feedback";
 
 type PagedQueryResult<TRow> = {
 	data: InfiniteData<TRow[]> | undefined;
@@ -46,32 +46,36 @@ export function PagedQuery<TRow>({
 		[pages],
 	);
 	return (
-		<>
-			{query.isPending && <LoadingNotice text={loadingText} />}
-			{query.isError && (
-				<QueryErrorAlert
-					title={query.isFetchNextPageError ? loadMoreErrorTitle : errorTitle}
-					message={workspaceError(query.error)}
-					retrying={query.isFetching}
-					onRetry={() => {
-						if (query.isFetchNextPageError) void query.fetchNextPage();
-						else void query.refetch();
-					}}
-				/>
-			)}
-			{rows && !hideRows(query.error) && (
-				<div className="flex flex-col gap-3">
-					{children(rows)}
-					{query.hasNextPage && !query.isFetchNextPageError && (
-						<LoadMoreButton
-							label={loadMoreLabel}
-							loading={query.isFetchingNextPage}
-							disabled={query.isFetching || loadMoreDisabled}
-							onClick={() => void query.fetchNextPage()}
-						/>
-					)}
-				</div>
-			)}
-		</>
+		<PagedCollection
+			rows={rows && hideRows(query.error) ? undefined : rows}
+			loadingText={query.isPending ? loadingText : undefined}
+			error={
+				query.isError
+					? {
+							title: query.isFetchNextPageError
+								? loadMoreErrorTitle
+								: errorTitle,
+							message: workspaceError(query.error),
+							retrying: query.isFetching,
+							onRetry: () => {
+								if (query.isFetchNextPageError) void query.fetchNextPage();
+								else void query.refetch();
+							},
+						}
+					: undefined
+			}
+			loadMore={
+				query.hasNextPage && !query.isFetchNextPageError
+					? {
+							label: loadMoreLabel,
+							loading: query.isFetchingNextPage,
+							disabled: query.isFetching || loadMoreDisabled,
+							onClick: () => void query.fetchNextPage(),
+						}
+					: undefined
+			}
+		>
+			{children}
+		</PagedCollection>
 	);
 }

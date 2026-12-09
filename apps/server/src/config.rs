@@ -9,10 +9,12 @@ pub(crate) struct RedisConfig {
 
 pub(crate) struct ServerConfig {
     pub(crate) runtime: Config,
+    pub(crate) admin_origin: String,
     pub(crate) bind: String,
     pub(crate) trusted_proxies: Vec<api::TrustedProxy>,
     pub(crate) session_country_db: Option<std::path::PathBuf>,
     pub(crate) redis: Option<RedisConfig>,
+    pub(crate) operator_issuer_password: Option<String>,
 }
 
 impl ServerConfig {
@@ -60,18 +62,29 @@ impl ServerConfig {
         let trusted_proxies = Self::optional_env("TRUSTED_PROXIES")?
             .as_deref()
             .map_or_else(|| Ok(Vec::new()), Self::parse_trusted_proxies)?;
+        let environment = Self::optional_env("ENVIRONMENT")?;
         let redis = Self::parse_redis(
             Self::optional_env("REDIS_URL")?.as_deref(),
-            Self::optional_env("ENVIRONMENT")?.as_deref(),
+            environment.as_deref(),
+        )?;
+        let runtime = Config::load()?;
+        let admin_origin = std::env::var("ADMIN_ORIGIN")?;
+        Config::validate_admin_origin(
+            runtime.origin(),
+            &admin_origin,
+            environment.as_deref() == Some("development"),
         )?;
         Ok(Self {
-            runtime: Config::load()?,
+            runtime,
+            admin_origin,
             bind: Self::optional_env("BIND_ADDRESS")?.unwrap_or_else(|| "127.0.0.1:8080".into()),
             trusted_proxies,
             session_country_db: Self::optional_env("SESSION_COUNTRY_DB")?
                 .filter(|value| !value.is_empty())
                 .map(Into::into),
             redis,
+            operator_issuer_password: Self::optional_env("OPERATOR_ISSUER_PASSWORD")?
+                .filter(|password| !password.is_empty()),
         })
     }
 }

@@ -2,18 +2,18 @@
 
 ## Publish a component
 
-Tag the exact `main` commit that passed CI. Each component has its own version sequence: `frontend-vX.Y.Z`, `api-vX.Y.Z`, `worker-vX.Y.Z` or `migrate-vX.Y.Z`. For example, with `GREEN_SHA` set to the reviewed commit:
+Tag the exact `main` commit that passed CI. Each component has its own version sequence: `frontend-vX.Y.Z`, `admin-vX.Y.Z`, `api-vX.Y.Z`, `worker-vX.Y.Z` or `migrate-vX.Y.Z`. For example, with `GREEN_SHA` set to the reviewed commit:
 
 ```sh
 git tag api-v1.2.0 "$GREEN_SHA"
 git push origin refs/tags/api-v1.2.0
 ```
 
-A frontend tag publishes `frontend.tar.gz` and its SHA-256 checksum to the tag's GitHub Release. A Rust tag publishes one amd64/arm64 image at `ghcr.io/<lowercase-owner>/<lowercase-repo>-<component>:vX.Y.Z`. Record the manifest digest from the release workflow summary and deploy `ghcr.io/<lowercase-owner>/<lowercase-repo>-<component>@sha256:<manifest-digest>`, not the version tag or a platform-specific digest. Publishing does not deploy anything.
+A `frontend` or `admin` tag publishes just that app's archive (`frontend.tar.gz` or `admin.tar.gz`) and SHA-256 checksum to the tag's GitHub Release. A Rust tag publishes one amd64/arm64 image at `ghcr.io/<lowercase-owner>/<lowercase-repo>-<component>:vX.Y.Z`. Record the manifest digest from the release workflow summary and deploy `ghcr.io/<lowercase-owner>/<lowercase-repo>-<component>@sha256:<manifest-digest>`, not the version tag or a platform-specific digest. Publishing does not deploy anything.
 
 ## Provision the reference Linux host
 
-Use a dedicated PostgreSQL database and cluster. Point public DNS at Caddy and allow inbound TCP 80 and 443 (UDP 443 for HTTP/3). Allow outbound ACME, database, SMTP and, from the API if configured, Redis traffic. Do not publish the database or API port. Create the external bridge once, after checking that the subnet is free:
+Use a dedicated PostgreSQL database and cluster. Point both public DNS names (for example, `app.example.com` and `admin.example.com`) at Caddy. Allow inbound TCP 80 and 443 (UDP 443 for HTTP/3). Allow outbound ACME, database, SMTP and, from the API if configured, Redis traffic. Do not publish the database or API port. Create the external bridge once, after checking that the subnet is free:
 
 ```sh
 docker network create --driver bridge --subnet 172.30.0.0/28 --ip-range 172.30.0.8/29 rbt-edge
@@ -25,15 +25,15 @@ Keep the release root on one filesystem, writable only by the operator. Caddy mo
 
 ## Deploy with Docker Compose
 
-From the repository root, use the matching file for each deployment. Supply only that project's section of [`.env.example`](../.env.example) from your deployment system. The examples below use separate mode-0600 env files outside the checkout and assume the shell has no conflicting exported variables. `PUBLIC_ORIGIN` is the same external HTTPS origin for edge, API and worker. Edge needs only the origin and release root. It can start before the API:
+From the repository root, use the matching file for each deployment. Supply only that project's section of [`.env.example`](../.env.example) from your deployment system. The examples below use separate mode-0600 env files outside the checkout and assume no conflicting shell variables. Set `PUBLIC_ORIGIN=https://app.example.com` for the edge, API and worker; set `ADMIN_ORIGIN=https://admin.example.com` for the edge and API. Use different hostnames, not just different ports: cookies are scoped to a host, not a port. The edge can start before the API:
 
 ```sh
 docker compose --env-file /etc/rbt/edge.env -f compose.yaml up -d
 ```
 
-Set both database URLs to the certificate hostname with `sslmode=verify-full`. SQLx uses rustls with WebPKI roots. For a private CA, add a read-only PEM mount to each database client's project and append `&sslrootcert=/path/in/container/ca.pem` to its URL. Caddy's certificate is unrelated to database TLS.
+Use the certificate hostname and `sslmode=verify-full` in the runtime and migration database URLs. SQLx uses rustls with WebPKI roots. For a private CA, add a read-only PEM mount to each database client's project and append `&sslrootcert=/path/in/container/ca.pem` to its URL. Caddy's certificate is unrelated to database TLS.
 
-Serialize migrations and back up the database before running a migration required by a new writer. Only this invocation needs `MIGRATION_DATABASE_URL` (owner credential) and `MIGRATE_IMAGE`:
+Serialize migrations and back up the database before running a migration required by a new writer. Use the database owner with `CREATEROLE` for `MIGRATION_DATABASE_URL`, not the runtime or issuer login. For a fresh PostgreSQL 19 installation, the administrator must also run `GRANT SET ON PARAMETER "app.organization_id" TO migration_owner` (substitute your owner role); the existing account-exit migration uses this setting in function definitions. Only the migration invocation needs the owner credential and `MIGRATE_IMAGE`:
 
 ```sh
 docker compose --env-file /etc/rbt/migrate.env -f compose.migrate.yaml config --quiet
@@ -47,7 +47,7 @@ Proceed only on success. On first installation migration 2 creates `template_app
 ALTER ROLE template_app LOGIN;
 ```
 
-Put that restricted credential in the runtime `DATABASE_URL`, never the owner credential. The following commands are separate operations. To release just one service, update only its image digest and run only its command. Neither runs migrations or restarts the other:
+Put that restricted credential in the runtime `DATABASE_URL`, never the owner credential. If you run the portal, also [configure the API's operator issuer](#platform-operators). To release just one service, update only its image digest and run only its command. Neither runs migrations or restarts the other:
 
 ```sh
 docker compose --env-file /etc/rbt/api.env -f compose.api.yaml up -d --pull always api
@@ -60,29 +60,38 @@ Caddy redirects HTTP to HTTPS, renews certificates and negotiates zstd/gzip. Kee
 
 ## Activate or roll back a frontend
 
-Download from the trusted repository's published tag into a fresh directory. From the checkout, with `FRONTEND_RELEASE_ROOT` set to the edge's host directory and Python 3.12+ installed:
+Download from the trusted repository's published tag into a fresh directory. Set `tag` to the app you want to deploy. Both commands use the same `FRONTEND_RELEASE_ROOT` as Caddy. The customer app uses the root directly; the portal uses `admin/` inside it, with its own lock, assets, releases and `current` symlink. Run from the checkout with Python 3.12+:
 
 ```sh
-tag=frontend-v1.2.0
+tag=admin-v1.2.0  # or frontend-v1.2.0 for the customer app
+archive="${tag%%-*}.tar.gz"
 download=$(mktemp -d)
-gh release download "$tag" -D "$download" -p frontend.tar.gz -p frontend.tar.gz.sha256 &&
+gh release download "$tag" -D "$download" -p "$archive" -p "$archive.sha256" &&
   python3 scripts/activate-frontend.py "$FRONTEND_RELEASE_ROOT" "$tag" --bundle-dir "$download"
 ```
 
 The helper verifies the checksum before extraction. It installs the complete assets under `assets/` without replacing existing bytes, preserves the HTML and assets in `releases/<tag>/`, then atomically renames a relative symlink over `current`. It refuses to reinstall a tag or publish different bytes at an existing asset path. Concurrent activations take the same filesystem lock. Keep prior releases and shared assets: a browser with older HTML may still request them. To switch back to a previously installed tag:
 
 ```sh
+python3 scripts/activate-frontend.py "$FRONTEND_RELEASE_ROOT" admin-v1.1.0
+# Or roll back just the customer app:
 python3 scripts/activate-frontend.py "$FRONTEND_RELEASE_ROOT" frontend-v1.1.0
 ```
 
-Neither operation calls Docker. On an object store or CDN, upload immutable hashed assets first and replace the entry HTML last. Serve the browser routes listed in [`Caddyfile`](../Caddyfile) with `no-cache`; cache only successful hashed asset responses as immutable for one year. Preserve the same-origin backend routes and static security headers.
+Activating or rolling back one app leaves the other app, API and worker running. Neither operation calls Docker. To move an existing `/admin` installation, provision DNS and TLS for the new hostname, set both origins, and install the root-mounted portal bundle. Cut off the old customer `/admin` and `/v1/admin/*` routes before enabling the new host; confirm both `/admin` and `/v1/admin/me` return 404 on the customer host.
+
+During that cutover, invalidate outstanding operator codes and sessions so credentials issued on the customer host cannot be reused. As the table owner, run `TRUNCATE public.operator_login_challenges, public.operator_sessions;` while operator sign-in is offline. This signs out **all operators**, not customers; it retains operator accounts and audit history. Bring up the matching API and edge configuration, then sign in at the new host. Do not copy cookies or redirect authenticated API requests.
+
+For subsequent portal releases, only the archive and a compatible API are needed. On an object store or CDN, upload each app's hashed assets at `/assets/` **on its own host** before replacing its entry HTML. Serve the routes in [`Caddyfile`](../Caddyfile) with `no-cache`; cache only successful hashed asset responses as immutable for one year. Preserve the host-specific API routes and static security headers.
 
 ## Runtime configuration
 
 | Variable | Contract |
 |---|---|
 | `DATABASE_URL` | Runtime role must be nonowner, nonsuperuser and NOBYPASSRLS. Dedicated PostgreSQL cluster/database. |
-| `PUBLIC_ORIGIN` | Canonical origin, no credentials/path/query/fragment. HTTPS in production. |
+| `OPERATOR_ISSUER_PASSWORD` | Optional, API only. Password for `template_operator_issuer`; the database target and TLS settings come from `DATABASE_URL`. Without it, customer routes remain available and operator sign-in is disabled. |
+| `PUBLIC_ORIGIN` | Canonical customer origin for email links and customer mutations. HTTPS in production; no credentials, path, query, or fragment. |
+| `ADMIN_ORIGIN` | Canonical operator origin. Its hostname must differ from `PUBLIC_ORIGIN`. Use HTTPS in production; development uses `http://admin.localhost:58039`. |
 | `BIND_ADDRESS` | Listener; default `127.0.0.1:8080`. |
 | `TRUSTED_PROXIES` | Optional comma-separated IP/CIDR allowlist for `X-Client-IP` source admission; unset ignores all forwarded headers. |
 | `SESSION_COUNTRY_DB` | Optional API-local path to a GeoIP2 or GeoLite2 Country `.mmdb` file. Mount it read-only, keep it up to date, and restart the API after replacing it. |
@@ -110,11 +119,46 @@ The admin-flag migration converts local memberships and invitations:
 `false`. Former viewers can now write projects. Restart the API and worker
 with the updated client; the old role-based contract is not supported.
 
+## Platform operators
+
+Production operator sign-in needs a second credential for the same PostgreSQL database. The migration creates `template_operator_issuer` with `NOLOGIN`. As the database administrator, set a separate password and enable login in `psql`:
+
+```sql
+\password template_operator_issuer
+ALTER ROLE template_operator_issuer LOGIN;
+```
+
+Put the role's password in `OPERATOR_ISSUER_PASSWORD` in the API's private env file, then recreate the API. The API changes the login, not the database, host or TLS settings, for its operator sign-in connection. Do not grant the issuer role to `template_app`, put its password in the worker, or use the migration owner for either connection. If you do not run the portal, leave the issuer role at `NOLOGIN` and omit the password. `just dev` provisions both local logins.
+
+On a newly migrated installation, use the migration/table-owner credential to provision the first operator. The script only accepts an empty operator directory. Check the database and mailbox before running it. For production, use your deployment credential, preferably through a protected libpq service definition:
+
+```sh
+PGSERVICE=rbt-migration psql -X -v ON_ERROR_STOP=1 \
+  -v email='operator@example.test' -v reason='Initial platform operator' \
+  -f scripts/bootstrap-operator.sql
+```
+
+For the local database started by `just dev`, run this from the checkout instead:
+
+```sh
+docker compose -f compose.dev.yaml exec -T postgres psql -X -U postgres -d template \
+  -v ON_ERROR_STOP=1 -v email='operator@example.test' -v reason='Local platform operator' \
+  < scripts/bootstrap-operator.sql
+```
+
+Visit `ADMIN_ORIGIN` ([local Administration](http://admin.localhost:58039/)). Request a code for the provisioned mailbox and enter the code from **Platform operator sign-in code**. In development the message appears in [Mailpit](http://localhost:58029). The customer site does not serve the portal or its API. The portal does not accept customer sessions or offer registration. Its `__Host-operator` session and `__Host-csrf` cookie are host-only; no parent-domain cookie or cross-origin API access is needed.
+
+A sign-in request is accepted before SMTP delivery. A `202` does not confirm the mailbox has operator access or that the message arrived. If mail is delayed or the API restarted, request another code once delivery is healthy. If the sender is at capacity, the API rejects the request without replacing an existing code.
+
+Use **Operators** in the portal to provision or revoke subsequent operators. Keep another active operator before revoking access; the last active operator cannot be revoked. Use named lifecycle actions on resource details for routine support. Record a reason that explains the action without including passwords, codes, tokens or private support correspondence. Use **Audit log** to find the action by operator, resource type, action or time range and match its correlation ID to the request.
+
+If a connection drops during a change, check the resource and its audit entry before trying again. A missing response does not mean the transaction rolled back. Restore an archived organization before changing its projects or revoking its invitations.
+
 ## Authentication and incident response
 
 - Opening an emailed link signs the browser in immediately. The app removes the token from the address bar and submits it by POST. A plain HTTP preview cannot redeem it, but a mail scanner that runs the app’s JavaScript may use it before the recipient. Request a fresh email in that case.
 - Each sign-in email contains a link with a 256-bit random token and a six-digit code. They expire together after ten minutes. Requesting a new email replaces both credentials; using either consumes both. PostgreSQL stores a SHA-256 digest of the token and a keyed HMAC-SHA256 tag for the code. A GET cannot sign anyone in. The CSRF-protected `POST /v1/auth/confirm` accepts either `{"token":"…"}` or `{"email":"person@example.test","code":"012345"}`.
-- Administrative actions require a valid session and admin membership in the target organization. They do not require separate email verification. The browser asks for confirmation before sending the mutation.
+- Customer administrative actions require a valid customer session and admin membership in the target organization. They do not require separate email verification. The browser asks for confirmation before sending the mutation.
 - Sessions: seven-day absolute and thirty-minute idle expiry. Session listing, rotation, targeted revocation, and account-wide revocation each validate the live session and enabled account in one transaction. Rotation retires the old authentication token but preserves a revocation-only lineage handle. Subsequent targeted revocations preserve the original revocation time and do not duplicate the audit event. Revoking all sessions or the current session clears `__Host-session`. Disabled users cannot authenticate or rotate credentials. Periodic cleanup prunes `magic_links`, `auth_limits`, and expired or revoked `sessions` (cascading `session_revocation_handles`) older than one day while retaining `identity_audit`.
 - Session details record the browser/device label and, when a local country database is configured, the estimated country at sign-in. The lookup uses the same trusted client address as source admission. The session stores neither the raw user agent nor the IP address. Existing sessions and addresses without a country match show no location.
 - Each source gets 120 sign-in and email-change requests or confirmations per fifteen minutes, independent of its budget of 300 other writes. Login issuance and email-change requests share a PostgreSQL budget of five per recipient mailbox per fifteen minutes. Login confirmations have a separate five-attempt budget. Invitation issuance allows 20 per organization and five per recipient per fifteen minutes after admin authorization. Configured Redis adds fail-closed limits; the PostgreSQL budgets apply with or without Redis.
@@ -124,9 +168,9 @@ with the updated client; the old role-based contract is not supported.
 
 Never enable raw SQL bind logging, request-body logging or SMTP error display. Keep mailboxes, cookies, tokens, codes, keys, DSNs and sign-in URLs out of logs.
 
-### Disable a compromised account
+### Break-glass account containment
 
-Confirm the database and the user's immutable UUID against the incident record. Use an operator `psql` service configured for that database with verified TLS and credentials outside the command line. The role needs to read the target identity and sessions and update `users.disabled` and `sessions.revoked_at`; it does not need superuser access. From the checkout:
+Use `scripts/disable-user.sql` only for emergency database containment, not routine platform administration. It does not authenticate a portal operator or replace the portal's reasoned audit trail. Confirm the database and the user's immutable UUID against the incident record. Use an incident `psql` service configured for that database with verified TLS and credentials outside the command line. The role needs to read the target identity and sessions and update `users.disabled` and `sessions.revoked_at`; it does not need superuser access. From the checkout:
 
 ```sh
 PGSERVICE=rbt-incident psql -X -v user_id="$USER_ID" -f scripts/disable-user.sql

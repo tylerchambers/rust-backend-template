@@ -80,12 +80,15 @@ pub struct State {
     pub(crate) projects: Arc<Projects>,
     pub(crate) notifications: Arc<Notifications>,
     pub(crate) secrets: Arc<dyn Secrets>,
-    pub(crate) origin: String,
+    pub(crate) origin: Arc<str>,
+    pub(crate) admin_origin: Arc<str>,
     pub(crate) trusted_proxies: Arc<[TrustedProxy]>,
     pub(crate) session_countries: Option<Arc<maxminddb::Reader<Vec<u8>>>>,
     pub(crate) invitations: Arc<Invitations>,
     pub(crate) memberships: Arc<Memberships>,
     pub(crate) administration: Arc<Administration>,
+    pub(crate) platform: Arc<application::platform::PlatformAdministration>,
+    pub(crate) operator_auth: Arc<application::operator_auth::OperatorAuthentication>,
 }
 impl State {
     /// Register this application's instruments in the composition root's registry.
@@ -121,10 +124,13 @@ impl State {
         projects: Arc<Projects>,
         notifications: Arc<Notifications>,
         secrets: Arc<dyn Secrets>,
-        origin: String,
+        origin: Arc<str>,
+        admin_origin: Arc<str>,
         memberships: Arc<Memberships>,
         invitations: Arc<Invitations>,
         administration: Arc<Administration>,
+        platform: Arc<application::platform::PlatformAdministration>,
+        operator_auth: Arc<application::operator_auth::OperatorAuthentication>,
     ) -> Self {
         Self {
             metrics: Arc::new(HttpMetrics::default()),
@@ -134,11 +140,14 @@ impl State {
             notifications,
             secrets,
             origin,
+            admin_origin,
             trusted_proxies: Arc::from([]),
             session_countries: None,
             memberships,
             invitations,
             administration,
+            platform,
+            operator_auth,
         }
     }
 }

@@ -1,20 +1,26 @@
 import assert from "node:assert/strict";
 
 export const origin = process.env.PUBLIC_ORIGIN ?? "http://localhost:58039";
+export const adminOrigin =
+	process.env.ADMIN_ORIGIN ?? "http://admin.localhost:58039";
 const mail = process.env.MAILPIT_URL ?? "http://127.0.0.1:58029";
 const readMessages = new Set();
+
+async function messagesFor(email, subject) {
+	const response = await fetch(`${mail}/api/v1/messages`);
+	assert.equal(response.status, 200);
+	const { messages } = await response.json();
+	return messages.filter(
+		(item) =>
+			item.Subject === subject && item.To.some((to) => to.Address === email),
+	);
+}
 
 export async function mailText(email, subject) {
 	const deadline = Date.now() + 15000;
 	while (Date.now() < deadline) {
-		const response = await fetch(`${mail}/api/v1/messages`);
-		assert.equal(response.status, 200);
-		const { messages } = await response.json();
-		const message = messages.find(
-			(item) =>
-				!readMessages.has(item.ID) &&
-				item.Subject === subject &&
-				item.To.some((to) => to.Address === email),
+		const message = (await messagesFor(email, subject)).find(
+			(item) => !readMessages.has(item.ID),
 		);
 		if (message) {
 			readMessages.add(message.ID);
@@ -25,6 +31,21 @@ export async function mailText(email, subject) {
 		await Bun.sleep(100);
 	}
 	throw new Error(`Missing captured email: ${subject}`);
+}
+
+export async function operatorSignInCode(email, request) {
+	const subject = "Platform operator sign-in code";
+	// Other test processes use the same bootstrap mailbox; a 202 can precede delivery.
+	for (const previous of await messagesFor(email, subject)) {
+		readMessages.add(previous.ID);
+	}
+	await request();
+	const text = await mailText(email, subject);
+	const code = /Your platform operator sign-in code is: (\d{6})/.exec(
+		text,
+	)?.[1];
+	assert.ok(code, "Missing operator sign-in code");
+	return code;
 }
 
 export async function signInEmail(email, subject, search = "") {

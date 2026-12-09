@@ -431,7 +431,7 @@ pub(crate) async fn actor(state: &State, headers: &HeaderMap) -> Result<Actor, A
     Ok(actor)
 }
 
-fn request_id(headers: &HeaderMap) -> Result<Uuid, Error> {
+pub(crate) fn request_id(headers: &HeaderMap) -> Result<Uuid, Error> {
     headers
         .get("x-request-id")
         .and_then(|v| v.to_str().ok())

@@ -1,20 +1,21 @@
-import { Link, useNavigate } from "@tanstack/react-router";
-import { type JSX, useEffect, useId, useState } from "react";
-import { useInvitationManagement } from "../application/teamManagement";
-import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
+import { FormField } from "@repo/ui/components/form-field";
+import { FormActions, StackedForm } from "@repo/ui/components/form-layout";
+import { PageHeader } from "@repo/ui/components/page-header";
+import { Button } from "@repo/ui/components/ui/button";
+import { Input } from "@repo/ui/components/ui/input";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "../components/ui/select";
+} from "@repo/ui/components/ui/select";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { type JSX, useEffect, useId, useState } from "react";
+import { useInvitationManagement } from "../application/teamManagement";
 import { type InvitationDraft, reviewInvitation } from "../domain/team";
 import { roleLabel } from "../domain/workspace";
 import { ConfirmAction } from "./ConfirmAction";
-import { FormField } from "./shared/FormField";
-import { PageHeader } from "./shared/PageHeader";
 
 export function InviteMember({
 	organizationId,
@@ -47,8 +48,7 @@ export function InviteMember({
 
 	return (
 		<>
-			<form
-				className="max-w-lg space-y-4"
+			<StackedForm
 				aria-label="Invite member"
 				onSubmit={(event) => {
 					event.preventDefault();
@@ -94,7 +94,7 @@ export function InviteMember({
 						</SelectContent>
 					</Select>
 				</FormField>
-				<div className="flex flex-wrap items-center gap-2">
+				<FormActions>
 					<Button type="submit" disabled={sent || review.status !== "ready"}>
 						Review invitation
 					</Button>
@@ -106,8 +106,8 @@ export function InviteMember({
 							Cancel
 						</Link>
 					</Button>
-				</div>
-			</form>
+				</FormActions>
+			</StackedForm>
 			{draft && !sent && (
 				<ConfirmAction
 					label="Send invitation"

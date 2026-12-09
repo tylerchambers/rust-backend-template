@@ -6,9 +6,9 @@ import {
 	useId,
 	useRef,
 } from "react";
-import { cn } from "../../lib/utils";
-import { Button } from "./button";
-import { Input } from "./input";
+import { cn } from "../lib/utils";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 
 export function CollectionToolbar({
 	as: Element = "div",

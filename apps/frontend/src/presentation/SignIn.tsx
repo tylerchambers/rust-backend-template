@@ -1,3 +1,14 @@
+import { QueryErrorAlert, Spinner } from "@repo/ui/components/feedback";
+import { FormField } from "@repo/ui/components/form-field";
+import { FormActions } from "@repo/ui/components/form-layout";
+import { Button } from "@repo/ui/components/ui/button";
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardHeader,
+} from "@repo/ui/components/ui/card";
+import { Input } from "@repo/ui/components/ui/input";
 import {
 	type FormEvent,
 	type JSX,
@@ -7,17 +18,7 @@ import {
 	useState,
 } from "react";
 import { useAuthentication, useSessionNotifier } from "../application/backend";
-import { Button } from "../components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-} from "../components/ui/card";
-import { Input } from "../components/ui/input";
 import { authenticationMessage } from "../infrastructure/authentication";
-import { QueryErrorAlert, Spinner } from "./shared/Feedback";
-import { FormField } from "./shared/FormField";
 
 type Step = "request" | "sent" | "manual";
 
@@ -137,7 +138,7 @@ export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 							message={error}
 						/>
 					)}
-					<div className="flex flex-wrap items-center gap-2">
+					<FormActions>
 						<Button type="submit" disabled={checking || pending}>
 							{pending && <Spinner />}
 							{step === "request" ? "Send sign-in email" : "Sign in"}
@@ -153,7 +154,7 @@ export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 						>
 							{step === "request" ? "Enter a code" : "Back to email"}
 						</Button>
-					</div>
+					</FormActions>
 				</form>
 			</CardContent>
 		</Card>

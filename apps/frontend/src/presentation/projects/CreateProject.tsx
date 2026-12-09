@@ -1,13 +1,14 @@
+import { QueryErrorAlert, Spinner } from "@repo/ui/components/feedback";
+import { FormField } from "@repo/ui/components/form-field";
+import { FormActions, StackedForm } from "@repo/ui/components/form-layout";
+import { PageHeader } from "@repo/ui/components/page-header";
+import { Button } from "@repo/ui/components/ui/button";
+import { Input } from "@repo/ui/components/ui/input";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type JSX, useId, useState } from "react";
 import { useProjectCreation } from "../../application/projectLifecycle";
-import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
 import { workspaceName } from "../../domain/workspace";
 import { workspaceError } from "../../infrastructure/workspaceResponse";
-import { QueryErrorAlert, Spinner } from "../shared/Feedback";
-import { FormField } from "../shared/FormField";
-import { PageHeader } from "../shared/PageHeader";
 
 export function CreateProject({
 	organizationId,
@@ -27,8 +28,7 @@ export function CreateProject({
 	const create = useProjectCreation(organizationId);
 
 	return (
-		<form
-			className="max-w-lg space-y-4"
+		<StackedForm
 			aria-label="Create project"
 			onSubmit={(event) => {
 				event.preventDefault();
@@ -64,7 +64,7 @@ export function CreateProject({
 					message={workspaceError(create.error)}
 				/>
 			)}
-			<div className="flex flex-wrap items-center gap-2">
+			<FormActions>
 				<Button type="submit" disabled={!parsed.success || create.isPending}>
 					{create.isPending && <Spinner />}
 					Create project
@@ -74,7 +74,7 @@ export function CreateProject({
 						<Link {...projectsPage}>Cancel</Link>
 					</Button>
 				)}
-			</div>
-		</form>
+			</FormActions>
+		</StackedForm>
 	);
 }

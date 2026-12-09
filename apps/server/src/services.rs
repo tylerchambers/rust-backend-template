@@ -26,6 +26,22 @@ impl ServerServices {
         );
         let secrets = Arc::new(SystemSecrets);
         let mail = config.runtime.mail().map_err(|_| Failure::Configuration)?;
+        let operator_identity = if let Some(password) = &config.operator_issuer_password {
+            let issuer = bootstrap::operator_issuer_pool(pool, password)
+                .await
+                .map_err(|_| Failure::RuntimeRole)?;
+            Arc::new(db.as_ref().clone().with_operator_issuer(issuer))
+        } else {
+            db.clone()
+        };
+        let operator_auth = application::operator_auth::OperatorAuthentication::new(
+            operator_identity,
+            Arc::new(infrastructure::smtp::operator::OperatorMailQueue::start(
+                mail.clone(),
+            )),
+            secrets.clone(),
+        );
+        let mut platform = application::platform::PlatformAdministration::new(db.clone());
         let mut auth = Authentication::new(db.clone(), mail, secrets.clone());
         let mut projects = Projects::new(db.clone(), Arc::new(SystemIds), Arc::new(SystemClock));
         let mut invitations =
@@ -40,6 +56,7 @@ impl ServerServices {
             auth = auth.with_limiter(redis.clone());
             invitations = invitations.with_limiter(redis.clone());
             redis_metrics = Some(redis.clone());
+            platform = platform.with_cache(redis.clone());
             projects = projects.with_cache(redis);
         }
         let state = api::State::new(
@@ -48,10 +65,13 @@ impl ServerServices {
             Arc::new(projects),
             Arc::new(application::Notifications::new(db.clone())),
             secrets,
-            config.runtime.origin().to_owned(),
+            config.runtime.origin().into(),
+            config.admin_origin.as_str().into(),
             Arc::new(Memberships::new(db.clone())),
             Arc::new(invitations),
             Arc::new(Administration::new(db.clone())),
+            Arc::new(platform),
+            Arc::new(operator_auth),
         );
         Ok(Self {
             db,

@@ -7,6 +7,7 @@ pub struct Database {
     pub pool: PgPool,
     pub jobs: Client,
     pub(super) login_code_key: std::sync::Arc<ring::hmac::Key>,
+    pub(super) operator_issuer: Option<PgPool>,
 }
 impl Database {
     /// Construct database adapters and a River client over the supplied pool.
@@ -18,10 +19,17 @@ impl Database {
         Ok(Self {
             pool,
             jobs,
+            operator_issuer: None,
             login_code_key: std::sync::Arc::new(ring::hmac::Key::new(
                 ring::hmac::HMAC_SHA256,
                 login_code_key,
             )),
         })
+    }
+    /// Only the mailbox authentication adapter needs the session-issuance credential.
+    #[must_use]
+    pub fn with_operator_issuer(mut self, issuer: PgPool) -> Self {
+        self.operator_issuer = Some(issuer);
+        self
     }
 }

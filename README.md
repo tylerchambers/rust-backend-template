@@ -10,6 +10,7 @@ The example application supports:
 - Searching, renaming, archiving and restoring projects, with version checks to prevent lost updates.
 - Tenant isolation through PostgreSQL row-level security, plus audit records for identity and membership changes.
 - Background invitation delivery, project indexing and identity cleanup through River.
+- A separate [Administration portal](docs/operations.md#platform-operators) for installation-wide support and audit. Organization admins do not have operator access.
 
 The stack is Axum, SQLx and PostgreSQL, with optional Redis caching and rate
 limiting. [OpenAPI](openapi.json) and a [typed TypeScript client](sdk/src/index.ts)
@@ -27,7 +28,7 @@ the exact Bun version in [`.bun-version`](.bun-version), and Docker with Compose
 just dev
 ```
 
-This starts PostgreSQL and Mailpit, runs migrations, builds the frontend and
+This starts PostgreSQL and Mailpit, runs migrations, builds both browser apps and
 starts the API, worker and Caddy. Open [Project desk](http://localhost:58039/) and
 enter your email and choose **Send sign-in email**. Find the message at
 <http://localhost:58029>. Open the link to sign in, or
@@ -66,12 +67,19 @@ the new address in the browser session that requested it. Use `localhost`
 consistently: the frontend and [API](http://localhost:58039/openapi.json)
 share the origin and cookies. Development email stays in the capture service.
 
+Open [Administration](http://admin.localhost:58039/) to sign in as a platform
+operator. [Provision the first operator](docs/operations.md#platform-operators)
+before requesting a code; the sample seed does not create one. The portal has
+its own hostname and cookies. You can use both apps in the same browser without
+signing out of either one.
+
 ## Development
 
-With `just dev` running, use `just frontend` in a second terminal to rebuild the
-browser assets on save. Refresh to see changes; neither Rust process restarts.
-Caddy serves the browser bundle and proxies API requests to `127.0.0.1:58040`.
-`just frontend-bundle <directory>` builds the static release archive without a backend.
+With `just dev` running, use `just frontend` in a second terminal to rebuild
+both apps on save. Refresh to see changes; neither Rust process restarts.
+Caddy serves both bundles and proxies API requests to `127.0.0.1:58040`.
+`just frontend-bundle <directory>` builds Project desk; `just admin-bundle <directory>`
+builds Administration. Neither needs the backend.
 
 Run `just check` for the container-free checks. Run `just integration` for the
 database, worker and browser tests with disposable services. `just --list`

@@ -1,0 +1,306 @@
+@import "tailwindcss" source(none);
+@import "tw-animate-css";
+@source ".";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+	color-scheme: light;
+	--background: #f8f9fa;
+	--foreground: #212529;
+	--card: #ffffff;
+	--card-foreground: var(--foreground);
+	--popover: var(--card);
+	--popover-foreground: var(--foreground);
+	--primary: #0d6efd;
+	--primary-hover: #0b5ed7;
+	--primary-active: #0a58ca;
+	--primary-foreground: #ffffff;
+	--primary-subtle: #e7f1ff;
+	--primary-border: #9ec5fe;
+	--secondary: #e9ecef;
+	--secondary-foreground: #495057;
+	--muted: var(--secondary);
+	--muted-foreground: #6c757d;
+	--accent: var(--primary-subtle);
+	--accent-foreground: #084298;
+	--destructive: #dc3545;
+	--destructive-hover: #bb2d3b;
+	--destructive-active: #b02a37;
+	--destructive-foreground: #ffffff;
+	--destructive-subtle: #f8d7da;
+	--destructive-border: #f1aeb5;
+	--destructive-text: #58151c;
+	--warning: #ffc107;
+	--warning-foreground: var(--foreground);
+	--warning-subtle: #fff3cd;
+	--warning-border: #ffe69c;
+	--warning-text: #664d03;
+	--success: #198754;
+	--success-foreground: #ffffff;
+	--success-subtle: #d1e7dd;
+	--success-border: #a3cfbb;
+	--success-text: #0a3622;
+	--info: #0dcaf0;
+	--info-foreground: var(--foreground);
+	--info-subtle: #cff4fc;
+	--info-border: #9eeaf9;
+	--info-text: #055160;
+	--border: #dee2e6;
+	--input: #868e96;
+	--ring: var(--primary-active);
+	--overlay: rgb(0 0 0 / 50%);
+	--radius: 0.25rem;
+	--control-height: 2.25rem;
+}
+
+:root[data-theme="dark"] {
+	color-scheme: dark;
+	--background: #191c1f;
+	--foreground: #dee2e6;
+	--card: #212529;
+	--popover: #2b3035;
+	--primary: #6ea8fe;
+	--primary-hover: #9ec5fe;
+	--primary-active: #cfe2ff;
+	--primary-foreground: #071b39;
+	--primary-subtle: #102b50;
+	--primary-border: #315781;
+	--secondary: #343a40;
+	--secondary-foreground: #ced4da;
+	--muted-foreground: #adb5bd;
+	--accent-foreground: #b6d4fe;
+	--destructive: #ea868f;
+	--destructive-hover: #f1aeb5;
+	--destructive-active: #f5c2c7;
+	--destructive-foreground: #2c0b0e;
+	--destructive-subtle: #381a1e;
+	--destructive-border: #843841;
+	--destructive-text: #f1aeb5;
+	--warning-foreground: #332701;
+	--warning-subtle: #332701;
+	--warning-border: #806200;
+	--warning-text: #ffda6a;
+	--success: #75b798;
+	--success-foreground: #051b11;
+	--success-subtle: #102d20;
+	--success-border: #306044;
+	--success-text: #a3cfbb;
+	--info-foreground: #032830;
+	--info-subtle: #032830;
+	--info-border: #155561;
+	--info-text: #9eeaf9;
+	--border: #495057;
+	--input: #969fa7;
+	--ring: #9ec5fe;
+	--overlay: rgb(0 0 0 / 65%);
+}
+
+@media (pointer: coarse) {
+	:root {
+		--control-height: 2.75rem;
+	}
+}
+
+@theme inline {
+	--font-sans:
+		ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+		Roboto, "Helvetica Neue", Arial, sans-serif;
+	--font-mono:
+		ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+		"Courier New", monospace;
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-hover: var(--primary-hover);
+	--color-primary-active: var(--primary-active);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-primary-subtle: var(--primary-subtle);
+	--color-primary-border: var(--primary-border);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-destructive-foreground: var(--destructive-foreground);
+	--color-destructive-subtle: var(--destructive-subtle);
+	--color-destructive-border: var(--destructive-border);
+	--color-destructive-text: var(--destructive-text);
+	--color-destructive-hover: var(--destructive-hover);
+	--color-destructive-active: var(--destructive-active);
+	--color-warning: var(--warning);
+	--color-warning-subtle: var(--warning-subtle);
+	--color-warning-border: var(--warning-border);
+	--color-warning-foreground: var(--warning-foreground);
+	--color-warning-text: var(--warning-text);
+	--color-success: var(--success);
+	--color-success-subtle: var(--success-subtle);
+	--color-success-border: var(--success-border);
+	--color-success-foreground: var(--success-foreground);
+	--color-success-text: var(--success-text);
+	--color-info: var(--info);
+	--color-info-foreground: var(--info-foreground);
+	--color-info-subtle: var(--info-subtle);
+	--color-info-border: var(--info-border);
+	--color-info-text: var(--info-text);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-overlay: var(--overlay);
+	--radius-sm: var(--radius);
+	--radius-md: var(--radius);
+	--radius-lg: var(--radius);
+	--spacing-control: var(--control-height);
+}
+
+@layer base {
+	* {
+		@apply border-border;
+	}
+
+	html {
+		scroll-padding-top: 3.5rem;
+	}
+
+	body {
+		@apply bg-background text-foreground font-sans text-sm antialiased;
+		overflow-wrap: anywhere;
+	}
+
+	h1 {
+		@apply text-2xl font-semibold;
+	}
+
+	h2 {
+		@apply text-lg font-semibold;
+	}
+
+	:focus-visible {
+		@apply outline-2 outline-offset-2 outline-ring;
+	}
+}
+
+@utility collection-toolbar {
+	@apply flex flex-wrap items-center justify-end gap-2;
+
+	& > :first-child {
+		@apply me-auto;
+	}
+}
+
+@utility page-heading {
+	@apply border-b pb-4;
+
+	&:has(> [data-slot="tabs-list"]) {
+		@apply items-end pb-0;
+
+		& > :first-child {
+			@apply pb-2;
+		}
+
+		/* The tabs underline the page divider rather than drawing another rule. */
+		& > [data-slot="tabs-list"] {
+			@apply border-b-0;
+		}
+	}
+}
+
+@utility collection-surface {
+	@apply min-w-0 rounded-md border bg-card;
+}
+
+@utility collection-rows {
+	@apply divide-y divide-border;
+
+	& > :hover {
+		@apply bg-muted/50;
+	}
+}
+
+@utility collection-empty {
+	@apply px-3 py-6 text-center text-muted-foreground;
+}
+
+@utility settings-sections {
+	& > section {
+		@apply py-5;
+	}
+
+	& > section + section {
+		@apply border-t;
+	}
+}
+
+@utility text-link {
+	color: var(--primary-hover);
+	text-decoration: underline;
+	text-underline-offset: 0.125em;
+
+	&:hover,
+	&:active {
+		color: var(--primary-active);
+	}
+}
+
+@layer utilities {
+	@container table-frame (width < 36rem) {
+		[data-narrow-layout="stacked"] {
+			display: block;
+
+			/* Keep the column headers available to assistive technology. */
+			thead {
+				@apply sr-only;
+			}
+
+			thead:has(button) {
+				@apply not-sr-only block;
+
+				tr {
+					@apply flex flex-wrap;
+				}
+
+				th:has(button) {
+					@apply h-auto p-1;
+				}
+
+				th:not(:has(button)) {
+					@apply sr-only;
+				}
+			}
+
+			tbody {
+				display: block;
+			}
+
+			tbody > tr {
+				@apply grid grid-cols-1 gap-1 px-3 py-3;
+			}
+
+			td {
+				@apply block w-auto min-w-0 whitespace-normal p-0 text-left;
+			}
+
+			td:has(> [data-slot="table-field-label"]) {
+				@apply grid grid-cols-[5rem_minmax(0,1fr)] items-baseline justify-items-start gap-2;
+			}
+
+			[data-slot="table-field-label"] {
+				@apply block text-xs font-normal text-secondary-foreground;
+			}
+
+			td[data-variant="actions"]:not(:empty) {
+				@apply pt-1;
+			}
+
+			td[data-variant="empty"] {
+				@apply py-2 text-center;
+			}
+		}
+	}
+}

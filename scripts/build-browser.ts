@@ -3,7 +3,7 @@ import { rename, rm } from "node:fs/promises";
 import path from "node:path";
 import tailwind from "bun-plugin-tailwind";
 
-const root = import.meta.dir;
+const root = process.cwd();
 const dist = path.join(root, "dist");
 const assets = path.join(dist, "assets");
 const entrypoint = path.join(root, "index.html");
@@ -51,5 +51,10 @@ if (watching) {
 		}, 100);
 	};
 	watch(path.join(root, "src"), { recursive: true }, scheduleBuild);
+	watch(
+		path.dirname(Bun.resolveSync("@repo/ui/styles.css", root)),
+		{ recursive: true },
+		scheduleBuild,
+	);
 	watch(entrypoint, scheduleBuild);
 }

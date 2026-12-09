@@ -1,11 +1,16 @@
+import { QueryErrorAlert, Spinner } from "@repo/ui/components/feedback";
+import { FormField } from "@repo/ui/components/form-field";
+import { FormActions, StackedForm } from "@repo/ui/components/form-layout";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+} from "@repo/ui/components/ui/alert";
+import { Button } from "@repo/ui/components/ui/button";
+import { Input } from "@repo/ui/components/ui/input";
 import { AlertTriangle } from "lucide-react";
 import { type JSX, useId, useRef } from "react";
-import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
-import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
 import type { Project } from "../../infrastructure/projects";
-import { QueryErrorAlert, Spinner } from "../shared/Feedback";
-import { FormField } from "../shared/FormField";
 import { useProjectRename } from "./useProjectRename";
 
 export function RenameProject({ project }: { project: Project }): JSX.Element {
@@ -16,8 +21,8 @@ export function RenameProject({ project }: { project: Project }): JSX.Element {
 	const readOnly = project.archived && !edit.hasDraft;
 
 	return (
-		<form
-			className="max-w-lg space-y-3"
+		<StackedForm
+			compact
 			onSubmit={(event) => {
 				event.preventDefault();
 				edit.save();
@@ -103,7 +108,7 @@ export function RenameProject({ project }: { project: Project }): JSX.Element {
 				<QueryErrorAlert title="Name not saved" message={edit.saveError} />
 			)}
 			{!readOnly && (
-				<div className="flex flex-wrap items-center gap-2">
+				<FormActions>
 					<Button type="submit" disabled={!edit.canSave || edit.isSaving}>
 						{edit.isSaving && <Spinner />}
 						Save changes
@@ -118,8 +123,8 @@ export function RenameProject({ project }: { project: Project }): JSX.Element {
 							Cancel
 						</Button>
 					)}
-				</div>
+				</FormActions>
 			)}
-		</form>
+		</StackedForm>
 	);
 }

@@ -1,10 +1,12 @@
+import { LoadingNotice, QueryErrorAlert } from "@repo/ui/components/feedback";
+import { PageHeader } from "@repo/ui/components/page-header";
+import { Button } from "@repo/ui/components/ui/button";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import type { JSX } from "react";
 import { z } from "zod";
 import { useBackend } from "../application/backend";
-import { Button } from "../components/ui/button";
 import {
 	type Organization,
 	organizationDetail,
@@ -17,8 +19,7 @@ import { InviteMember } from "./InviteMember";
 import { OrganizationSettings } from "./OrganizationSettings";
 import { Projects } from "./Projects";
 import { CreateProject } from "./projects/CreateProject";
-import { LoadingNotice, QueryErrorAlert } from "./shared/Feedback";
-import { PageHeader, SettingsLink } from "./shared/PageHeader";
+import { SettingsLink } from "./SettingsLink";
 import { WorkspaceBreadcrumbs } from "./WorkspaceBreadcrumbs";
 
 type OrganizationPage =

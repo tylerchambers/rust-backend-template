@@ -14,11 +14,13 @@ use async_trait::async_trait;
 use axum::{body::Body, http::Request};
 use domain::Error;
 use infrastructure::postgres::Database;
+use infrastructure::smtp::operator::{OperatorMailQueue, OperatorMailer};
 use std::sync::Arc;
 use tower::ServiceExt;
 #[derive(Default)]
 struct Mail {
     email_change: std::sync::Mutex<Option<(String, String)>>,
+    operator_code: std::sync::Mutex<Option<(String, String)>>,
 }
 #[async_trait]
 impl LoginMailer for Mail {
@@ -37,12 +39,25 @@ impl LoginMailer for Mail {
     }
 }
 
+#[async_trait]
+impl OperatorMailer for Mail {
+    async fn send_operator_code(&self, email: &str, code: &str) -> Result<(), Error> {
+        *self.operator_code.lock().unwrap() = Some((email.to_owned(), code.to_owned()));
+        Ok(())
+    }
+}
+
 fn test_app(db: &Arc<Database>) -> axum::Router {
     test_app_with_mail(db, Arc::new(Mail::default()))
 }
 
 fn test_state(db: &Arc<Database>, mail: Arc<Mail>) -> api::State {
     let secrets = Arc::new(infrastructure::system::SystemSecrets);
+    let operator_auth = application::operator_auth::OperatorAuthentication::new(
+        db.clone(),
+        Arc::new(OperatorMailQueue::start(mail.clone())),
+        secrets.clone(),
+    );
     api::State::new(
         Arc::new(Authentication::new(db.clone(), mail, secrets.clone())),
         Arc::new(Organizations::new(
@@ -57,6 +72,7 @@ fn test_state(db: &Arc<Database>, mail: Arc<Mail>) -> api::State {
         Arc::new(application::Notifications::new(db.clone())),
         secrets,
         "http://localhost:58039".into(),
+        "http://admin.localhost:58039".into(),
         Arc::new(application::memberships::Memberships::new(db.clone())),
         Arc::new(application::invitations::Invitations::new(
             db.clone(),
@@ -64,6 +80,10 @@ fn test_state(db: &Arc<Database>, mail: Arc<Mail>) -> api::State {
             std::sync::Arc::new(infrastructure::system::SystemClock),
         )),
         Arc::new(application::administration::Administration::new(db.clone())),
+        Arc::new(application::platform::PlatformAdministration::new(
+            db.clone(),
+        )),
+        Arc::new(operator_auth),
     )
 }
 
@@ -74,6 +94,65 @@ fn test_app_with_mail(db: &Arc<Database>, mail: Arc<Mail>) -> axum::Router {
             1234,
         ),
     )))
+}
+
+#[tokio::test]
+async fn customer_and_operator_mutations_require_their_own_exact_origin() {
+    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    migrate::migrate(&pool).await.unwrap();
+    let db = Arc::new(
+        Database::new(pool.clone(), &[17; 32])
+            .unwrap()
+            .with_operator_issuer(pool),
+    );
+    let app = test_app(&db);
+    let csrf = "a".repeat(64);
+    let email = format!("{}@example.test", uuid::Uuid::now_v7());
+    let customer = "http://localhost:58039";
+    let admin = "http://admin.localhost:58039";
+    for (base, own, other, wrong_port) in [
+        ("/v1/auth", customer, admin, "http://localhost:58040"),
+        (
+            "/v1/admin/auth",
+            admin,
+            customer,
+            "http://admin.localhost:58040",
+        ),
+    ] {
+        for (action, json, allowed_status) in [
+            ("request", serde_json::json!({"email":email}), 202),
+            (
+                "confirm",
+                serde_json::json!({"email":email,"code":"bad"}),
+                400,
+            ),
+            ("logout", serde_json::Value::Null, 401),
+        ] {
+            let uri = format!("{base}/{action}");
+            for (origin, expected) in [
+                (Some(other), 403),
+                (Some(wrong_port), 403),
+                (None, 403),
+                (Some(own), allowed_status),
+            ] {
+                let mut request = Request::post(uri.as_str())
+                    .header("cookie", format!("__Host-csrf={csrf}"))
+                    .header("x-csrf-token", &csrf)
+                    .header("content-type", "application/json");
+                if let Some(origin) = origin {
+                    request = request.header("origin", origin);
+                }
+                let response = app
+                    .clone()
+                    .oneshot(request.body(Body::from(json.to_string())).unwrap())
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), expected, "{uri} {origin:?}");
+            }
+        }
+    }
 }
 
 #[tokio::test]
@@ -737,35 +816,9 @@ async fn trusted_proxy_isolates_client_admission_buckets() {
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
     let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
-    let secrets = Arc::new(infrastructure::system::SystemSecrets);
+    let state = test_state(&db, Arc::new(Mail::default()));
     let proxy_ip = std::net::IpAddr::V6(std::net::Ipv6Addr::from(uuid::Uuid::now_v7().as_u128()));
-    let state = api::State::new(
-        Arc::new(Authentication::new(
-            db.clone(),
-            Arc::new(Mail::default()),
-            secrets.clone(),
-        )),
-        Arc::new(Organizations::new(
-            db.clone(),
-            Arc::new(infrastructure::system::SystemIds),
-        )),
-        Arc::new(Projects::new(
-            db.clone(),
-            std::sync::Arc::new(infrastructure::system::SystemIds),
-            std::sync::Arc::new(infrastructure::system::SystemClock),
-        )),
-        Arc::new(application::Notifications::new(db.clone())),
-        secrets,
-        "http://localhost:58039".into(),
-        Arc::new(application::memberships::Memberships::new(db.clone())),
-        Arc::new(application::invitations::Invitations::new(
-            db.clone(),
-            Arc::new(infrastructure::system::SystemIds),
-            Arc::new(infrastructure::system::SystemClock),
-        )),
-        Arc::new(application::administration::Administration::new(db)),
-    )
-    .with_trusted_proxies(vec![proxy_ip.to_string().parse().unwrap()]);
+    let state = state.with_trusted_proxies(vec![proxy_ip.to_string().parse().unwrap()]);
     let app = api::router(state).layer(axum::Extension(axum::extract::ConnectInfo(
         std::net::SocketAddr::new(proxy_ip, 50000),
     )));

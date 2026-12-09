@@ -48,24 +48,61 @@ fn optional_env(name: &str) -> InfraResult<Option<String>> {
         Err(error) => Err(error.into()),
     }
 }
+
+fn canonical_origin(origin: &str, http_hosts: &[&str]) -> Result<url::Url, domain::Error> {
+    let url = url::Url::parse(origin).map_err(|_| domain::Error::Invalid)?;
+    let secure = match url.scheme() {
+        "https" => true,
+        "http" => url
+            .host_str()
+            .is_some_and(|host| http_hosts.contains(&host)),
+        _ => false,
+    };
+    if !secure || url.origin().ascii_serialization() != origin {
+        return Err(domain::Error::Invalid);
+    }
+    Ok(url)
+}
+
 impl Config {
     /// Validate the canonical public origin and mail mode.
     ///
     /// # Errors
     /// Returns `Invalid` for unsupported or insecure configuration.
     pub fn validate(origin: &str, mail: &str, development: bool) -> Result<(), domain::Error> {
-        let url = url::Url::parse(origin).map_err(|_| domain::Error::Invalid)?;
-        if !matches!(mail, "smtp" | "capture")
-            || !matches!(url.scheme(), "http" | "https")
-            || url.origin().ascii_serialization() != origin
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || (!development && (mail == "capture" || url.scheme() != "https"))
-            || (url.scheme() == "http"
-                && !matches!(url.host_str(), Some("localhost" | "127.0.0.1")))
-        {
+        if !matches!(mail, "smtp" | "capture") || (!development && mail == "capture") {
+            return Err(domain::Error::Invalid);
+        }
+        let local_hosts: &[&str] = if development {
+            &["localhost", "127.0.0.1"]
+        } else {
+            &[]
+        };
+        canonical_origin(origin, local_hosts)?;
+        Ok(())
+    }
+
+    /// Validate the operator portal origin separately from the customer mail/link origin.
+    ///
+    /// # Errors
+    /// Rejects an insecure or noncanonical admin origin, or one with the same cookie
+    /// host as the validated public origin.
+    pub fn validate_admin_origin(
+        public: &str,
+        admin: &str,
+        development: bool,
+    ) -> Result<(), domain::Error> {
+        fn cookie_host(url: &url::Url) -> Option<&str> {
+            url.host_str().map(|host| host.trim_end_matches('.'))
+        }
+        let local_hosts: &[&str] = if development {
+            &["admin.localhost", "localhost", "127.0.0.1"]
+        } else {
+            &[]
+        };
+        let admin = canonical_origin(admin, local_hosts)?;
+        let public = url::Url::parse(public).map_err(|_| domain::Error::Invalid)?;
+        if cookie_host(&public) == cookie_host(&admin) {
             return Err(domain::Error::Invalid);
         }
         Ok(())

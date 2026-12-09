@@ -1,5 +1,5 @@
 import type { JSX, ReactNode } from "react";
-import { Label } from "../../components/ui/label";
+import { Label } from "./ui/label";
 
 export function FormField({
 	id,

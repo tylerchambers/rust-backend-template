@@ -1,0 +1,8 @@
+{
+	"extends": "../../tsconfig.browser.json",
+	"compilerOptions": {
+		"rootDir": "./src",
+		"paths": { "@repo/ui/*": ["./src/*"] }
+	},
+	"include": ["src"]
+}

@@ -25,6 +25,18 @@ pub(crate) struct AuthorizedDiscoveryWork {
 fn storage(error: sqlx::Error) -> Error {
     errors::unavailable(error, "tenant")
 }
+
+pub(super) async fn select_tenant(
+    tx: &mut Transaction<'_, Postgres>,
+    organization: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT set_config('app.organization_id',$1::uuid::text,true)")
+        .bind(organization)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 impl Database {
     pub(super) async fn tenant_work(
         &self,
@@ -57,10 +69,7 @@ impl Database {
         organization: Uuid,
     ) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
         let mut tx = riverqueue::database::begin_postgres(&self.pool).await?;
-        sqlx::query("SELECT set_config('app.organization_id',$1,true)")
-            .bind(organization.to_string())
-            .execute(&mut *tx)
-            .await?;
+        select_tenant(&mut tx, organization).await?;
         Ok(tx)
     }
 }

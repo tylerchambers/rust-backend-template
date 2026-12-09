@@ -20,6 +20,34 @@ fn production_rejects_insecure_origin_and_capture_mail() {
 }
 
 #[test]
+fn admin_origin_requires_a_separate_cookie_host_and_safe_transport() {
+    use bootstrap::Config;
+    let public = "https://app.example.com";
+    assert!(Config::validate_admin_origin(public, "https://admin.example.com", false).is_ok());
+    for admin in [
+        "https://app.example.com:8443",
+        "https://app.example.com.",
+        "http://admin.localhost:58039",
+        "https://admin.example.com/path",
+        "https://user@admin.example.com",
+        "https://admin.example.com?key=value",
+    ] {
+        assert!(
+            Config::validate_admin_origin(public, admin, false).is_err(),
+            "{admin}"
+        );
+    }
+    let public = "http://localhost:58039";
+    assert!(Config::validate_admin_origin(public, "http://admin.localhost:58039", true).is_ok());
+    for admin in ["https://localhost", "http://admin.localhost.evil.test"] {
+        assert!(
+            Config::validate_admin_origin(public, admin, true).is_err(),
+            "{admin}"
+        );
+    }
+}
+
+#[test]
 fn capture_port_defaults_and_rejects_invalid_ports() {
     assert!(matches!(bootstrap::Config::capture_port(None), Ok(1025)));
     assert!(matches!(

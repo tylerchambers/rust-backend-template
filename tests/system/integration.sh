@@ -52,8 +52,10 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
 chmod 755 "$TEST_TLS_DIR"
 chmod 644 "$TEST_TLS_DIR/key.pem" "$TEST_SMTP_CERT"
 just frontend-bundle "$scratch/bundle"
+just admin-bundle "$scratch/bundle"
 operator=("${compose[@]}" run --rm --no-deps -T --user "$(id -u):$(id -g)")
 "${operator[@]}" -v "$scratch/bundle:/bundle:ro" release-test python3 - /srv/frontend frontend-v0.0.1 --bundle-dir /bundle < scripts/activate-frontend.py
+"${operator[@]}" -v "$scratch/bundle:/bundle:ro" release-test python3 - /srv/frontend admin-v0.0.1 --bundle-dir /bundle < scripts/activate-frontend.py
 "${compose[@]}" build migrate api worker
 "${compose[@]}" up -d --wait --wait-timeout 60 postgres mailpit redis edge
 pg=$("${compose[@]}" port postgres 5432)
@@ -66,24 +68,31 @@ edge_address=$("${compose[@]}" port edge 8080)
 edge_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$edge")
 export TRUSTED_PROXIES="${edge_ip:?missing edge bridge IP}/32" PRIVATE_API_ORIGIN="http://$private"
 export PUBLIC_ORIGIN="http://localhost:${edge_address##*:}"
+export ADMIN_ORIGIN="http://admin.localhost:${edge_address##*:}"
 export TEST_DATABASE_URL="postgres://postgres:local-template-test@$pg/template"
 export DATABASE_URL="postgres://template_app:local-app-test@$pg/template"
 export SMTP_PORT="${smtp##*:}" MAILPIT_URL="http://$mail" TEST_REDIS_URL="redis://$redis"
 unset REDIS_URL
 wait_http "$edge" "$PUBLIC_ORIGIN/"
 bun tests/system/edge.mjs offline
+bash tests/system/portal-migration-owner.sh "${compose[@]}" exec -T postgres psql -U postgres -d template
 
 "${compose[@]}" run --rm --no-deps migrate
 "${compose[@]}" run --rm --no-deps migrate
 "${compose[@]}" exec -T postgres psql -U postgres -d template -v ON_ERROR_STOP=1 -c "ALTER ROLE template_app LOGIN PASSWORD 'local-app-test'"
+"${compose[@]}" exec -T postgres psql -U postgres -d template -v ON_ERROR_STOP=1 -c "ALTER ROLE template_operator_issuer LOGIN PASSWORD 'local-issuer-test'"
 "${compose[@]}" exec -T postgres createdb -U postgres -T template seed_test
+export TEST_OPERATOR_EMAIL=portal-operator@example.test
+"${compose[@]}" exec -T postgres psql -X -U postgres -d template -v ON_ERROR_STOP=1 \
+    -v email="$TEST_OPERATOR_EMAIL" -v reason='Integration portal journey' < scripts/bootstrap-operator.sql
 pg_container=$("${compose[@]}" ps -q postgres)
 TEST_POSTGRES_CONTAINER="$pg_container" bun test tests/system/seed.integration.test.mjs tests/system/disable-user.integration.test.mjs
 "${compose[@]}" exec -T postgres psql -U postgres -d template -v ON_ERROR_STOP=1 < dev/seed.sql
 cargo test --locked --workspace --exclude domain --exclude application
 
-smoke=$("${compose[@]}" run -d --no-deps -e PUBLIC_ORIGIN=https://smoke.example.test \
+smoke=$("${compose[@]}" run -d --no-deps -e PUBLIC_ORIGIN=https://smoke.example.test -e ADMIN_ORIGIN=https://admin.smoke.example.test \
     -e ENVIRONMENT=production -e MAIL_MODE=smtp -e SMTP_HOST=mailpit \
+    -e OPERATOR_ISSUER_PASSWORD= \
     -e LOGIN_CODE_KEY="$(openssl rand -hex 32)" \
     -e SMTP_USERNAME=capture -e SMTP_PASSWORD=capture -e SMTP_FROM=login@example.test api)
 wait_http "$smoke" "$PRIVATE_API_ORIGIN/ready"
@@ -112,6 +121,9 @@ bun sdk/node_modules/playwright/cli.js install --only-shell chromium
 bun tests/system/frontend.mjs
 bun tests/system/browser.mjs
 bun tests/system/lifecycles.mjs
+bun test tests/system/platform.integration.test.mjs
+bun test tests/system/platform-catalog.integration.test.mjs
+bun tests/system/admin.mjs
 docker logs "$api" >"$scratch/server.log" 2>&1
 docker logs "$replacement" >"$scratch/worker.log" 2>&1
 bun tests/system/observability.mjs "$scratch/server.log" "$scratch/worker.log"

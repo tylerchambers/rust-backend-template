@@ -10,8 +10,8 @@ import {
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import type { JSX, ReactNode } from "react";
-import { cn } from "../../lib/utils";
-import { Button } from "./button";
+import { cn } from "../lib/utils";
+import { Button } from "./ui/button";
 import {
 	Table,
 	TableBody,
@@ -19,7 +19,7 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-} from "./table";
+} from "./ui/table";
 
 type ColumnLayout = {
 	kind?: "primary" | "numeric" | "actions";

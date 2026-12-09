@@ -2,7 +2,8 @@ use super::{
     Database,
     authentication::{charge_budget, lock_mailboxes, token_hash},
     invitations::pending_invitation_predicate,
-    sessions::{live_session_predicate, touch_live_session},
+    sessions::{live_session_predicate, retire_user_sessions, touch_live_session},
+    transaction::select_tenant,
 };
 use domain::Error;
 use sqlx::{Postgres, Transaction};
@@ -89,9 +90,7 @@ impl Caller {
     async fn retire_sessions(&self, tx: &mut Tx<'_>, hash: &[u8]) -> Result<(), Error> {
         // Fresh check after organization, mailbox, identity and session lock waits.
         touch_live_session(tx, self.user_id, self.session_id, hash).await?;
-        sqlx::query("UPDATE sessions SET revoked_at=clock_timestamp() WHERE user_id=$1 AND revoked_at IS NULL")
-            .bind(self.user_id).execute(&mut **tx).await.map_err(storage)?;
-        Ok(())
+        retire_user_sessions(tx, self.user_id).await
     }
 
     async fn affected_organizations(
@@ -131,7 +130,7 @@ impl Caller {
         let membership_owner = new_email.is_none().then_some(self.user_id);
         let locked = self.affected_organizations(tx, membership_owner).await?;
         for &org in &locked {
-            select_tenant(tx, org).await?;
+            select_tenant(tx, org).await.map_err(storage)?;
             sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR NO KEY UPDATE")
                 .bind(org)
                 .execute(&mut **tx)
@@ -201,15 +200,6 @@ impl Caller {
         .map_err(storage)?;
         Ok(())
     }
-}
-
-async fn select_tenant(tx: &mut Tx<'_>, org: Uuid) -> Result<(), Error> {
-    sqlx::query("SELECT set_config('app.organization_id',$1,true)")
-        .bind(org.to_string())
-        .execute(&mut **tx)
-        .await
-        .map_err(storage)?;
-    Ok(())
 }
 
 impl Database {
@@ -346,7 +336,7 @@ impl Database {
             .await
             .map_err(storage)?;
         for org in orgs {
-            select_tenant(&mut tx, org).await?;
+            select_tenant(&mut tx, org).await.map_err(storage)?;
             caller
                 .revoke_released_invitations(&mut tx, org, correlation)
                 .await?;
@@ -456,7 +446,7 @@ impl Database {
             };
             caller.lock_sessions(&mut tx).await?;
             for org in current {
-                select_tenant(&mut tx, org).await?;
+                select_tenant(&mut tx, org).await.map_err(storage)?;
                 caller.remove_membership(&mut tx, org, correlation).await?;
                 caller
                     .revoke_released_invitations(&mut tx, org, correlation)

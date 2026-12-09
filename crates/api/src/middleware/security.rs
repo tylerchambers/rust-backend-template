@@ -45,11 +45,20 @@ pub(super) async fn security(
         *request.method(),
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
     );
+    let route = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map_or("unmatched", axum::extract::MatchedPath::as_str);
     let mut csrf_denied = false;
     if is_mutation {
+        let expected_origin = if route.starts_with("/v1/admin/") {
+            &state.admin_origin
+        } else {
+            &state.origin
+        };
         let headers = request.headers();
         let csrf = single_header(headers, "x-csrf-token");
-        if single_header(headers, "origin") != Some(state.origin.as_str())
+        if single_header(headers, "origin") != Some(expected_origin.as_ref())
             || csrf.is_none()
             || csrf.map(str::len) != Some(64)
             || csrf != cookie(headers, "__Host-csrf").as_deref()
@@ -57,10 +66,6 @@ pub(super) async fn security(
             csrf_denied = true;
         }
     }
-    let route = request
-        .extensions()
-        .get::<axum::extract::MatchedPath>()
-        .map_or("unmatched", axum::extract::MatchedPath::as_str);
     let start = std::time::Instant::now();
     let admission = if !csrf_denied && is_mutation && route != "unmatched" {
         match source_address(&request, &state) {

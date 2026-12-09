@@ -1,13 +1,14 @@
+import { LoadingNotice, QueryErrorAlert } from "@repo/ui/components/feedback";
+import { FormField } from "@repo/ui/components/form-field";
+import { StackedForm } from "@repo/ui/components/form-layout";
+import { PageSection, SectionHeader } from "@repo/ui/components/page-header";
+import { Alert, AlertDescription } from "@repo/ui/components/ui/alert";
+import { Button } from "@repo/ui/components/ui/button";
+import { Input } from "@repo/ui/components/ui/input";
 import { type JSX, useId, useState } from "react";
 import { useSessionVerifying } from "../application/accountSession";
 import { useAccountSettings } from "../application/accountSettings";
-import { Alert, AlertDescription } from "../components/ui/alert";
-import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
 import { authenticationMessage } from "../infrastructure/authentication";
-import { LoadingNotice, QueryErrorAlert } from "./shared/Feedback";
-import { FormField } from "./shared/FormField";
-import { SectionHeader } from "./shared/PageHeader";
 
 function RequestEmailForm({
 	disabled,
@@ -19,8 +20,8 @@ function RequestEmailForm({
 	const id = useId();
 	const [email, setEmail] = useState("");
 	return (
-		<form
-			className="max-w-lg space-y-3"
+		<StackedForm
+			compact
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (!disabled && email.trim()) onRequest(email.trim());
@@ -40,7 +41,7 @@ function RequestEmailForm({
 			<Button type="submit" disabled={disabled || !email.trim()}>
 				Send confirmation code
 			</Button>
-		</form>
+		</StackedForm>
 	);
 }
 
@@ -54,8 +55,8 @@ function ConfirmEmailForm({
 	const id = useId();
 	const [proof, setProof] = useState("");
 	return (
-		<form
-			className="max-w-lg space-y-3"
+		<StackedForm
+			compact
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (!disabled && proof.trim()) {
@@ -84,7 +85,7 @@ function ConfirmEmailForm({
 			<Button type="submit" disabled={disabled || !proof.trim()}>
 				Confirm email change
 			</Button>
-		</form>
+		</StackedForm>
 	);
 }
 
@@ -93,7 +94,7 @@ export function AccountSettings(): JSX.Element {
 	const verifying = useSessionVerifying();
 	const disabled = verifying || request.isPending || confirm.isPending;
 	return (
-		<section aria-label="Sign-in email" className="space-y-4">
+		<PageSection aria-label="Sign-in email">
 			<SectionHeader
 				title="Sign-in email"
 				description={`Current verified address: ${account.email}`}
@@ -155,6 +156,6 @@ export function AccountSettings(): JSX.Element {
 					message={authenticationMessage(confirm.error)}
 				/>
 			)}
-		</section>
+		</PageSection>
 	);
 }

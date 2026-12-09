@@ -51,13 +51,19 @@ def publish_assets(source_dir: Path, assets_dir: Path, parser: argparse.Argument
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="operator-owned frontend release root")
-    parser.add_argument("tag", help="frontend-vX.Y.Z")
+    parser.add_argument("tag", help="frontend-vX.Y.Z or admin-vX.Y.Z")
     parser.add_argument("--bundle-dir", type=Path, help="install archive and checksum from this directory")
     args = parser.parse_args()
-    if not re.fullmatch(r"frontend-v[0-9]+\.[0-9]+\.[0-9]+", args.tag):
-        parser.error("expected frontend-vX.Y.Z")
+    tag = re.fullmatch(r"(frontend|admin)-v[0-9]+\.[0-9]+\.[0-9]+", args.tag)
+    if not tag:
+        parser.error("expected frontend-vX.Y.Z or admin-vX.Y.Z")
+    component = tag.group(1)
+    archive_name = f"{component}.tar.gz"
 
     root = args.root.resolve(strict=True)
+    if component == "admin":
+        root = root / "admin"
+        root.mkdir(exist_ok=True)
     release = root / "releases" / args.tag
     assets = root / "assets"
     with (root / ".activation.lock").open("a") as lock, TemporaryDirectory(dir=root) as scratch:
@@ -66,11 +72,11 @@ def main() -> None:
         if args.bundle_dir is not None:
             if release.exists():
                 parser.exit(1, f"Release already installed: {release}\n")
-            checksum = (args.bundle_dir / "frontend.tar.gz.sha256").read_text().strip()
-            with (args.bundle_dir / "frontend.tar.gz").open("rb") as archive:
+            checksum = (args.bundle_dir / f"{archive_name}.sha256").read_text().strip()
+            with (args.bundle_dir / archive_name).open("rb") as archive:
                 digest = hashlib.file_digest(archive, "sha256").hexdigest()
-                if not re.fullmatch(digest + r"\s+\*?frontend\.tar\.gz", checksum):
-                    parser.exit(1, "frontend.tar.gz SHA-256 mismatch\n")
+                if not re.fullmatch(digest + r"\s+\*?" + re.escape(archive_name), checksum):
+                    parser.exit(1, f"{archive_name} SHA-256 mismatch\n")
                 archive.seek(0)
                 seen: set[Path] = set()
                 with tarfile.open(fileobj=archive, mode="r:gz") as tar:

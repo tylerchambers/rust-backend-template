@@ -1,8 +1,10 @@
+import { type DataColumn, DataTable } from "@repo/ui/components/data-table";
+import { QueryErrorAlert, StatusNotice } from "@repo/ui/components/feedback";
+import { PageSection, SectionHeader } from "@repo/ui/components/page-header";
+import { Badge } from "@repo/ui/components/ui/badge";
+import { Button } from "@repo/ui/components/ui/button";
 import { createContext, type JSX, useContext, useRef, useState } from "react";
 import { useSessionManagement } from "../application/sessionManagement";
-import { Badge } from "../components/ui/badge";
-import { Button } from "../components/ui/button";
-import { type DataColumn, DataTable } from "../components/ui/data-table";
 import {
 	isSessionUnavailable,
 	type SessionChange,
@@ -10,9 +12,7 @@ import {
 } from "../infrastructure/sessions";
 import { workspaceError } from "../infrastructure/workspaceResponse";
 import { ConfirmAction } from "./ConfirmAction";
-import { QueryErrorAlert, StatusNotice } from "./shared/Feedback";
 import { PagedQuery } from "./shared/PagedQuery";
-import { SectionHeader } from "./shared/PageHeader";
 
 const countries = new Intl.DisplayNames(undefined, { type: "region" });
 
@@ -123,10 +123,9 @@ export function Sessions(): JSX.Element {
 	}
 
 	return (
-		<section
+		<PageSection
 			aria-labelledby="sessions-title"
 			aria-busy={sessions.isFetching}
-			className="space-y-4"
 		>
 			<SectionHeader
 				id="sessions-title"
@@ -193,6 +192,6 @@ export function Sessions(): JSX.Element {
 					</SessionActions.Provider>
 				)}
 			</PagedQuery>
-		</section>
+		</PageSection>
 	);
 }

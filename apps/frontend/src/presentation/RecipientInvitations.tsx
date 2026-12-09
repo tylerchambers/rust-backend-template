@@ -1,17 +1,17 @@
+import { type DataColumn, DataTable } from "@repo/ui/components/data-table";
+import { StatusNotice } from "@repo/ui/components/feedback";
+import { PageHeader, PageSection } from "@repo/ui/components/page-header";
+import { Button } from "@repo/ui/components/ui/button";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type JSX, useMemo, useRef, useState } from "react";
 import { useAccountSession } from "../application/accountSession";
 import { useBackend } from "../application/backend";
 import { respondToInvitation } from "../application/teamManagement";
-import { Button } from "../components/ui/button";
-import { type DataColumn, DataTable } from "../components/ui/data-table";
 import { roleLabel } from "../domain/workspace";
 import { receivedInvitations } from "../infrastructure/invitations";
 import { ConfirmAction } from "./ConfirmAction";
-import { StatusNotice } from "./shared/Feedback";
 import { PagedQuery } from "./shared/PagedQuery";
-import { PageHeader } from "./shared/PageHeader";
 import { RoleBadge } from "./shared/StatusBadge";
 
 export function RecipientInvitations(): JSX.Element {
@@ -87,12 +87,11 @@ export function RecipientInvitations(): JSX.Element {
 	);
 
 	return (
-		<section
+		<PageSection
 			ref={section}
 			tabIndex={-1}
 			aria-label="Pending invitations"
 			aria-busy={inbox.isFetching}
-			className="space-y-4"
 		>
 			<PageHeader
 				title="Invites"
@@ -174,6 +173,6 @@ export function RecipientInvitations(): JSX.Element {
 					);
 				}}
 			</PagedQuery>
-		</section>
+		</PageSection>
 	);
 }

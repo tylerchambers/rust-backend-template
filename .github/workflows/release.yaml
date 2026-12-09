@@ -1,7 +1,7 @@
 name: Release component
 on:
   push:
-    tags: ['frontend-v*', 'api-v*', 'worker-v*', 'migrate-v*']
+    tags: ['frontend-v*', 'admin-v*', 'api-v*', 'worker-v*', 'migrate-v*']
 
 concurrency:
   group: release-${{ github.ref }}
@@ -18,7 +18,7 @@ jobs:
       - id: parse
         shell: bash
         run: |
-          if [[ ! $GITHUB_REF_NAME =~ ^(frontend|api|worker|migrate)-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! $GITHUB_REF_NAME =~ ^(frontend|admin|api|worker|migrate)-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo 'Expected a component-vX.Y.Z release tag' >&2
             exit 1
           fi
@@ -27,7 +27,9 @@ jobs:
 
   frontend:
     needs: tag
-    if: needs.tag.outputs.component == 'frontend'
+    if: needs.tag.outputs.component == 'frontend' || needs.tag.outputs.component == 'admin'
+    env:
+      COMPONENT: ${{ needs.tag.outputs.component }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -41,17 +43,17 @@ jobs:
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
         with:
           just-version: '1.59.0'
-      - run: just frontend-bundle "$RUNNER_TEMP/bundle"
+      - run: just "$COMPONENT-bundle" "$RUNNER_TEMP/bundle"
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes 'Static frontend bundle and SHA-256 checksum.' \
-            "$RUNNER_TEMP/bundle/frontend.tar.gz" "$RUNNER_TEMP/bundle/frontend.tar.gz.sha256"
+            "$RUNNER_TEMP/bundle/$COMPONENT.tar.gz" "$RUNNER_TEMP/bundle/$COMPONENT.tar.gz.sha256"
           gh release edit "$GITHUB_REF_NAME" --draft=false
 
   amd64:
     needs: tag
-    if: needs.tag.outputs.component != 'frontend'
+    if: needs.tag.outputs.component != 'frontend' && needs.tag.outputs.component != 'admin'
     permissions: {contents: read, packages: write}
     uses: ./.github/workflows/build-component.yaml
     with:
@@ -61,7 +63,7 @@ jobs:
 
   arm64:
     needs: tag
-    if: needs.tag.outputs.component != 'frontend'
+    if: needs.tag.outputs.component != 'frontend' && needs.tag.outputs.component != 'admin'
     permissions: {contents: read, packages: write}
     uses: ./.github/workflows/build-component.yaml
     with:

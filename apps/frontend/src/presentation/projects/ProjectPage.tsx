@@ -1,22 +1,23 @@
+import { LoadingNotice, QueryErrorAlert } from "@repo/ui/components/feedback";
+import {
+	PageHeader,
+	SettingsPage,
+	SettingsSection,
+} from "@repo/ui/components/page-header";
+import { Button } from "@repo/ui/components/ui/button";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import type { JSX } from "react";
 import { z } from "zod";
 import { useBackend } from "../../application/backend";
-import { Button } from "../../components/ui/button";
 import { organizationDetail } from "../../infrastructure/organizations";
 import { type Project, projectDetail } from "../../infrastructure/projects";
 import {
 	isWorkspaceUnavailableToUser,
 	workspaceError,
 } from "../../infrastructure/workspaceResponse";
-import { LoadingNotice, QueryErrorAlert } from "../shared/Feedback";
-import {
-	PageHeader,
-	SettingsLink,
-	SettingsSection,
-} from "../shared/PageHeader";
+import { SettingsLink } from "../SettingsLink";
 import { ProjectStatusBadge } from "../shared/StatusBadge";
 import { WorkspaceBreadcrumbs } from "../WorkspaceBreadcrumbs";
 import { ProjectLifecycle } from "./ProjectLifecycle";
@@ -83,15 +84,14 @@ function ProjectContent({
 	const record = project.data;
 	if (settings) {
 		return (
-			<div className="settings-sections">
-				<PageHeader title={`${record.name} settings`} />
+			<SettingsPage title={`${record.name} settings`}>
 				<SettingsSection title="General">
 					<RenameProject project={record} />
 				</SettingsSection>
 				<SettingsSection title="Project lifecycle">
 					<ProjectLifecycle project={record} />
 				</SettingsSection>
-			</div>
+			</SettingsPage>
 		);
 	}
 	return (

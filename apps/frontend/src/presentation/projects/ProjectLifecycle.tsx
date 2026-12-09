@@ -1,6 +1,6 @@
+import { Button } from "@repo/ui/components/ui/button";
 import { type JSX, type RefObject, useState } from "react";
 import { useProjectChange } from "../../application/projectLifecycle";
-import { Button } from "../../components/ui/button";
 import type { Project } from "../../infrastructure/projects";
 import { ConfirmAction } from "../ConfirmAction";
 

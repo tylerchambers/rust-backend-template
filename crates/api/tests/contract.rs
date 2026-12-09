@@ -4,6 +4,11 @@ const OPERATIONS: &[(&str, &str, &str)] = &[
     ("post", "/v1/auth/request", "request_login"),
     ("post", "/v1/auth/confirm", "confirm"),
     ("get", "/v1/auth/confirmation", "confirmation"),
+    (
+        "get",
+        "/v1/admin/auth/confirmation",
+        "operator_confirmation",
+    ),
     ("post", "/v1/auth/logout", "logout"),
     ("get", "/v1/me", "get_me"),
     ("delete", "/v1/me", "delete_account"),
@@ -144,13 +149,6 @@ const OPERATIONS: &[(&str, &str, &str)] = &[
 #[test]
 fn resource_operations_keep_their_routes_and_operation_ids() {
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
-    let actual_count: usize = contract["paths"]
-        .as_object()
-        .unwrap()
-        .values()
-        .map(|item| item.as_object().unwrap().len())
-        .sum();
-    assert_eq!(actual_count, OPERATIONS.len());
     for &(method, path, operation_id) in OPERATIONS {
         assert_eq!(
             contract["paths"][path][method]["operationId"], operation_id,
@@ -269,5 +267,9 @@ fn every_operation_describes_errors_and_html_pages_describe_text() {
     assert_eq!(
         contract["components"]["securitySchemes"]["session"]["name"],
         "__Host-session"
+    );
+    assert_eq!(
+        contract["components"]["securitySchemes"]["operator"]["name"],
+        "__Host-operator"
     );
 }

@@ -1,3 +1,13 @@
+import { LoadingNotice, QueryErrorAlert } from "@repo/ui/components/feedback";
+import { Button } from "@repo/ui/components/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@repo/ui/components/ui/dropdown-menu";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
 import { type JSX, type ReactNode, useEffect, useRef } from "react";
@@ -8,20 +18,10 @@ import {
 	useAccountSession,
 } from "../application/accountSession";
 import { useIdentity } from "../application/authentication";
-import { Button } from "../components/ui/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "../components/ui/dropdown-menu";
 import { authenticationMessage } from "../infrastructure/authentication";
 import { NotificationBell } from "./notifications/NotificationBell";
 import { ProjectDesk } from "./ProjectDesk";
 import { SignIn } from "./SignIn";
-import { LoadingNotice, QueryErrorAlert } from "./shared/Feedback";
 
 function ProfileMenu({
 	email,

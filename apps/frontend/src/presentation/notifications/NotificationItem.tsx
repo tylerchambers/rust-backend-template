@@ -1,14 +1,14 @@
-import { Link } from "@tanstack/react-router";
-import { Check } from "lucide-react";
-import { type JSX, type RefObject, useCallback } from "react";
-import { useDismissNotification } from "../../application/notifications";
-import { Button } from "../../components/ui/button";
+import { Button } from "@repo/ui/components/ui/button";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipProvider,
 	TooltipTrigger,
-} from "../../components/ui/tooltip";
+} from "@repo/ui/components/ui/tooltip";
+import { Link } from "@tanstack/react-router";
+import { Check } from "lucide-react";
+import { type JSX, type RefObject, useCallback } from "react";
+import { useDismissNotification } from "../../application/notifications";
 import { roleLabel } from "../../domain/workspace";
 import type { Notification } from "../../infrastructure/notifications";
 import { workspaceError } from "../../infrastructure/workspaceResponse";

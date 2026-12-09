@@ -1,3 +1,5 @@
+import { PageHeader, SettingsPage } from "@repo/ui/components/page-header";
+import { Button } from "@repo/ui/components/ui/button";
 import {
 	createBrowserHistory,
 	createRootRoute,
@@ -8,7 +10,6 @@ import {
 	type Router,
 } from "@tanstack/react-router";
 import type { JSX } from "react";
-import { Button } from "../components/ui/button";
 import { AccountDeletion } from "../presentation/AccountDeletion";
 import { AccountSettings } from "../presentation/AccountSettings";
 import { AppearanceSettings } from "../presentation/AppearanceSettings";
@@ -20,7 +21,6 @@ import { ProjectPage } from "../presentation/projects/ProjectPage";
 import { RecipientInvitations } from "../presentation/RecipientInvitations";
 import { SessionGate } from "../presentation/SessionGate";
 import { Sessions } from "../presentation/Sessions";
-import { PageHeader } from "../presentation/shared/PageHeader";
 import { WorkspaceBreadcrumbs } from "../presentation/WorkspaceBreadcrumbs";
 
 function NotFound(): JSX.Element {
@@ -56,16 +56,15 @@ const accountSettings = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/account/settings",
 	component: () => (
-		<div className="settings-sections">
-			<PageHeader
-				title="Account settings"
-				description="Manage your sign-in email, sessions, and appearance."
-			/>
+		<SettingsPage
+			title="Account settings"
+			description="Manage your sign-in email, sessions, and appearance."
+		>
 			<AccountSettings />
 			<Sessions />
 			<AppearanceSettings />
 			<AccountDeletion />
-		</div>
+		</SettingsPage>
 	),
 });
 

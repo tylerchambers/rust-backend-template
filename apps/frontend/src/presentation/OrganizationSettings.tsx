@@ -1,17 +1,18 @@
+import { FormField } from "@repo/ui/components/form-field";
+import { StackedForm } from "@repo/ui/components/form-layout";
+import { SettingsPage, SettingsSection } from "@repo/ui/components/page-header";
+import { Button } from "@repo/ui/components/ui/button";
+import { Input } from "@repo/ui/components/ui/input";
 import { useQueryClient } from "@tanstack/react-query";
 import { Navigate } from "@tanstack/react-router";
 import { type JSX, useId, useRef, useState } from "react";
 import { useBackend } from "../application/backend";
 import { applyOrganizationChange } from "../application/organizationLifecycle";
-import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
 import { workspaceName } from "../domain/workspace";
 import type { Organization } from "../infrastructure/organizations";
 import { ConfirmAction } from "./ConfirmAction";
 import { Invitations } from "./Invitations";
 import { Members } from "./Members";
-import { FormField } from "./shared/FormField";
-import { PageHeader, SettingsSection } from "./shared/PageHeader";
 
 function OrganizationNameForm({ org }: { org: Organization }): JSX.Element {
 	const client = useBackend();
@@ -25,8 +26,8 @@ function OrganizationNameForm({ org }: { org: Organization }): JSX.Element {
 
 	return (
 		<>
-			<form
-				className="max-w-lg space-y-3"
+			<StackedForm
+				compact
 				onSubmit={(event) => {
 					event.preventDefault();
 					if (parsed.success && parsed.data !== org.name)
@@ -50,7 +51,7 @@ function OrganizationNameForm({ org }: { org: Organization }): JSX.Element {
 				>
 					Save changes
 				</Button>
-			</form>
+			</StackedForm>
 			{reviewedName !== null && (
 				<ConfirmAction
 					label="Rename organization"
@@ -124,8 +125,7 @@ export function OrganizationSettings({
 	org: Organization;
 }): JSX.Element {
 	return (
-		<div className="settings-sections">
-			<PageHeader title={`${org.name} settings`} />
+		<SettingsPage title={`${org.name} settings`}>
 			<SettingsSection title="General">
 				{org.isAdmin ? (
 					<OrganizationNameForm org={org} />
@@ -143,6 +143,6 @@ export function OrganizationSettings({
 			/>
 			{org.isAdmin && <Invitations organizationId={org.id} />}
 			{(org.isAdmin || org.canLeave) && <OrganizationLifecycle org={org} />}
-		</div>
+		</SettingsPage>
 	);
 }

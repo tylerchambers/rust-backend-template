@@ -1,5 +1,5 @@
+import { Badge } from "@repo/ui/components/ui/badge";
 import type { JSX } from "react";
-import { Badge } from "../../components/ui/badge";
 import type { InvitationStatus } from "../../domain/team";
 import { roleLabel } from "../../domain/workspace";
 

@@ -2,8 +2,9 @@ use crate::{
     audit_events,
     authentication::{self, IdentityResponse, LoginConfirmationRequest, LoginRequest},
     error::ErrorBody,
-    invitations, memberships, notifications,
+    invitations, memberships, notifications, operator_auth,
     organizations::{self, CreateOrganizationRequest, OrganizationResponse},
+    platform,
     projects::{self, CreateProjectRequest, ProjectResponse, RenameProjectRequest},
     sessions,
 };
@@ -12,6 +13,33 @@ use utoipa::OpenApi;
 #[derive(OpenApi)]
 #[openapi(
     paths(
+        operator_auth::operator_request,
+        operator_auth::operator_confirm,
+        operator_auth::operator_confirmation,
+        operator_auth::operator_logout,
+        operator_auth::operator_me,
+        operator_auth::provision_operator,
+        operator_auth::revoke_operator,
+        platform::platform_accounts,
+        platform::platform_account,
+        platform::account_memberships,
+        platform::platform_organizations,
+        platform::platform_organization,
+        platform::organization_members,
+        platform::platform_projects,
+        platform::platform_project,
+        platform::platform_invitations,
+        platform::platform_invitation,
+        platform::platform_operators,
+        platform::platform_operator,
+        platform::platform_audit_log,
+        platform::suspend_platform_account,
+        platform::restore_platform_account,
+        platform::archive_platform_organization,
+        platform::restore_platform_organization,
+        platform::archive_platform_project,
+        platform::restore_platform_project,
+        platform::revoke_platform_invitation,
         authentication::request_login,
         authentication::confirm,
         authentication::confirmation,
@@ -77,6 +105,10 @@ impl utoipa::Modify for ContractSecurity {
             components.add_security_scheme(
                 "session",
                 SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("__Host-session"))),
+            );
+            components.add_security_scheme(
+                "operator",
+                SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("__Host-operator"))),
             );
         }
     }

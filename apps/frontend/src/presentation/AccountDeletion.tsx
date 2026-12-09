@@ -1,8 +1,6 @@
-import { Link } from "@tanstack/react-router";
-import { type JSX, type RefObject, useRef, useState } from "react";
-import { useSessionVerifying } from "../application/accountSession";
-import { useAccountDeletion } from "../application/accountSettings";
-import { Button } from "../components/ui/button";
+import { LoadingNotice, QueryErrorAlert } from "@repo/ui/components/feedback";
+import { PageSection, SectionHeader } from "@repo/ui/components/page-header";
+import { Button } from "@repo/ui/components/ui/button";
 import {
 	Dialog,
 	DialogContent,
@@ -10,7 +8,7 @@ import {
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-} from "../components/ui/dialog";
+} from "@repo/ui/components/ui/dialog";
 import {
 	Table,
 	TableBody,
@@ -18,12 +16,14 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-} from "../components/ui/table";
+} from "@repo/ui/components/ui/table";
+import { Link } from "@tanstack/react-router";
+import { type JSX, type RefObject, useRef, useState } from "react";
+import { useSessionVerifying } from "../application/accountSession";
+import { useAccountDeletion } from "../application/accountSettings";
 import type { DeletionBlocker } from "../infrastructure/authentication";
 import { workspaceError } from "../infrastructure/workspaceResponse";
 import { ConfirmAction } from "./ConfirmAction";
-import { LoadingNotice, QueryErrorAlert } from "./shared/Feedback";
-import { SectionHeader } from "./shared/PageHeader";
 
 type BlockerAction = "delete" | "restore";
 type Selection = {
@@ -246,7 +246,7 @@ export function AccountDeletion(): JSX.Element {
 		requestAnimationFrame(() => opener.current?.focus());
 	}
 	return (
-		<section aria-label="Account deletion" className="space-y-3">
+		<PageSection aria-label="Account deletion" className="space-y-3">
 			<SectionHeader title="Delete account" />
 			<Button
 				ref={opener}
@@ -257,6 +257,6 @@ export function AccountDeletion(): JSX.Element {
 				Delete account
 			</Button>
 			{reviewing && <DeletionReview onClose={close} />}
-		</section>
+		</PageSection>
 	);
 }

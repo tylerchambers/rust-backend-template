@@ -1,5 +1,7 @@
 compose := "docker compose -f compose.dev.yaml"
-dev_origin := "http://localhost:58039"
+dev_edge_port := "58039"
+dev_origin := "http://localhost:" + dev_edge_port
+dev_admin_origin := "http://admin.localhost:" + dev_edge_port
 dev_api := "127.0.0.1:58040"
 biome := "bun sdk/node_modules/@biomejs/biome/bin/biome check --error-on-warnings"
 export CARGO_TARGET_DIR := justfile_directory() / "target"
@@ -32,10 +34,12 @@ check-backend: _install (_contract "check")
 
 # Frontend and SDK checks: lint, types and unit tests.
 check-frontend: _install
-    {{biome}} sdk apps/frontend tests package.json
+    {{biome}} sdk apps/frontend apps/admin packages/ui scripts/build-browser.ts tests package.json tsconfig.browser.json
     bun run --cwd sdk check
+    bun run --cwd packages/ui check
     bun run --cwd apps/frontend check
-    bun test apps/frontend/tests
+    bun run --cwd apps/admin check
+    bun test apps/frontend/tests apps/admin/tests
 
 # STARTTLS delivery stays with `just integration`: the development mailpit has no TLS endpoint.
 # Backend adapter and API tests against the development services; starts them via _deps.
@@ -56,25 +60,28 @@ _install:
 dev: _build _deps
     #!/usr/bin/env bash
     set -eu
-    echo "Workspace: {{dev_origin}} | email: http://127.0.0.1:58029 | Ctrl-C to quit"
-    export PUBLIC_ORIGIN={{quote(dev_origin)}} EDGE_SITE={{quote(dev_origin)}} EDGE_BIND=127.0.0.1
+    echo "Workspace: {{dev_origin}} | portal: {{dev_admin_origin}} | email: http://127.0.0.1:58029 | Ctrl-C to quit"
+    export PUBLIC_ORIGIN={{quote(dev_origin)}} ADMIN_ORIGIN={{quote(dev_admin_origin)}}
+    export EDGE_SITE="$PUBLIC_ORIGIN" ADMIN_EDGE_SITE="$ADMIN_ORIGIN" EDGE_PORT={{dev_edge_port}} EDGE_BIND=127.0.0.1
     export BIND_ADDRESS={{quote(dev_api)}} API_UPSTREAM={{quote(dev_api)}} TRUSTED_PROXIES=127.0.0.1/32
     export FRONTEND_HTML_ROOT="$PWD/apps/frontend/dist" FRONTEND_ASSETS_ROOT="$PWD/apps/frontend/dist/assets"
+    export ADMIN_HTML_ROOT="$PWD/apps/admin/dist" ADMIN_ASSETS_ROOT="$PWD/apps/admin/dist/assets"
     export DATABASE_URL="postgres://template_app:local-app-test@127.0.0.1:55439/template" ENVIRONMENT=development MAIL_MODE=capture SMTP_PORT="51029"
     export LOGIN_CODE_KEY="$(openssl rand -hex 32)"
-    unset REDIS_URL
+    unset REDIS_URL OPERATOR_ISSUER_PASSWORD
     exec bun run --parallel dev:edge dev:server dev:worker
 
 _build: _install
-    bun run --filter frontend build
+    bun run --filter frontend --filter admin build
     cargo build --locked -p server --bin server
     cargo build --locked -p worker --bin worker
 
-# Start local PostgreSQL, Mailpit and Redis; migrate and provision the restricted runtime role.
+# Start local services, migrate, and provision separate runtime and API issuer logins.
 _deps:
     {{compose}} --profile redis up -d --wait --wait-timeout 60 postgres mailpit redis
     DATABASE_URL="postgres://postgres:local-template-test@127.0.0.1:55439/template" cargo run --locked -p migrate --bin migrate
     {{compose}} exec -T postgres psql -U postgres -d template -v ON_ERROR_STOP=1 -c "ALTER ROLE template_app LOGIN PASSWORD 'local-app-test'"
+    {{compose}} exec -T postgres psql -U postgres -d template -v ON_ERROR_STOP=1 -c "ALTER ROLE template_operator_issuer LOGIN PASSWORD 'local-issuer-test'"
 
 # Stop the development services; keep the database for next time.
 down:
@@ -84,25 +91,31 @@ down:
 seed: _deps
     {{compose}} exec -T postgres psql -U postgres -d template -v ON_ERROR_STOP=1 < dev/seed.sql
 
-# Watch frontend assets while the API is running.
+# Watch both browser apps while the API is running.
 frontend: _install
-    bun run --filter frontend dev
+    bun run --filter frontend --filter admin dev
 
 # Build and package a static release. No database, API or Rust toolchain required.
-frontend-bundle output_directory: _install
+frontend-bundle output_directory: (_browser-bundle "frontend" output_directory)
+
+# Build and package only the operator portal.
+admin-bundle output_directory: (_browser-bundle "admin" output_directory)
+
+_browser-bundle workspace output_directory: _install
     #!/usr/bin/env bash
     set -eu
     out={{quote(output_directory)}}
-    bun run --filter frontend build
+    app={{quote(workspace)}}
+    bun run --filter "$app" build
     mkdir -p "$out"
-    COPYFILE_DISABLE=1 tar -czf "$out/frontend.tar.gz" -C apps/frontend/dist index.html assets
+    COPYFILE_DISABLE=1 tar -czf "$out/$app.tar.gz" -C "apps/$app/dist" index.html assets
     cd "$out"
-    if command -v sha256sum >/dev/null; then sha256sum frontend.tar.gz; else shasum -a 256 frontend.tar.gz; fi > frontend.tar.gz.sha256
+    if command -v sha256sum >/dev/null; then sha256sum "$app.tar.gz"; else shasum -a 256 "$app.tar.gz"; fi > "$app.tar.gz.sha256"
 
 # Apply safe formatting fixes.
 fmt: _install
     cargo fmt --all
-    {{biome}} --write sdk apps/frontend tests package.json
+    {{biome}} --write sdk apps/frontend apps/admin packages/ui scripts/build-browser.ts tests package.json tsconfig.browser.json
 
 # Live dependency checks: CI on dependency changes and on a schedule.
 audit: _install

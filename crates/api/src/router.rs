@@ -19,6 +19,8 @@ pub fn router(state: State) -> Router {
 pub(crate) const AUTH_ADMISSION_ROUTES: &[&str] = &[
     "/v1/auth/request",
     "/v1/auth/confirm",
+    "/v1/admin/auth/request",
+    "/v1/admin/auth/confirm",
     "/v1/me/email/request",
     "/v1/me/email/confirm",
 ];
@@ -77,6 +79,8 @@ pub(crate) fn routes() -> Router<State> {
         .route("/v1/auth/sessions/revoke-all", post(sessions::revoke_all))
         .merge(organization_routes())
         .merge(notification_routes())
+        .merge(crate::platform::routes())
+        .merge(crate::operator_auth::routes())
 }
 
 fn organization_routes() -> Router<State> {
