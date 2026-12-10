@@ -27,7 +27,7 @@ impl DiscoveryTransaction for DiscoveryWork {
             .map_err(storage)?;
         Ok(Box::new(AuthorizedDiscoveryWork {
             tx: self.tx,
-            user_id: actor.user_id,
+            actor: actor.clone(),
         }))
     }
 }
@@ -39,31 +39,36 @@ impl AuthorizedDiscoveryTransaction for AuthorizedDiscoveryWork {
         after: Option<OrganizationId>,
         archived: bool,
     ) -> Result<Vec<OrganizationSummary>, Error> {
-        let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
+        let rows: Vec<(Uuid, String, bool, bool)> = sqlx::query_as(
             r"
-            SELECT o.id,o.name,m.is_admin
+            SELECT o.id,o.name,m.is_admin, (public.work_access_until($1,$4,o.id)>clock_timestamp()) IS NOT TRUE
             FROM organizations o
             JOIN memberships m ON m.organization_id=o.id
             WHERE m.user_id=$1
+            AND EXISTS (SELECT FROM sessions s WHERE s.id=$4 AND (s.work_organization_id IS NULL OR s.work_organization_id=o.id))
             AND o.archived=$3
             AND ($2::uuid IS NULL OR o.id>$2)
             ORDER BY o.id
             LIMIT 50
             ",
         )
-        .bind(self.user_id.into_uuid())
+        .bind(self.actor.user_id.into_uuid())
         .bind(after.map(OrganizationId::into_uuid))
         .bind(archived)
+        .bind(self.actor.session_id.into_uuid())
         .fetch_all(&mut *self.tx)
         .await
         .map_err(storage)?;
         Ok(rows
             .into_iter()
-            .map(|(id, name, is_admin)| OrganizationSummary {
-                id: id.into(),
-                name,
-                is_admin,
-            })
+            .map(
+                |(id, name, is_admin, work_sso_required)| OrganizationSummary {
+                    work_sso_required,
+                    id: id.into(),
+                    name,
+                    is_admin: is_admin && !work_sso_required,
+                },
+            )
             .collect())
     }
 
@@ -134,11 +139,17 @@ impl OrganizationRepository for TenantWork {
             })
             .collect())
     }
-    async fn validate_actor(&mut self, actor: &Actor) -> Result<(), Error> {
+    async fn require_account_session(&mut self, actor: &Actor) -> Result<(), Error> {
         super::authority::lock_actor(&mut self.tx, actor).await?;
         super::authority::live_email(&mut self.tx, actor)
             .await?
             .ok_or(Error::Unauthenticated)?;
+        super::authority::require_account_scope(
+            &mut self.tx,
+            actor.user_id.into_uuid(),
+            actor.session_id.into_uuid(),
+        )
+        .await?;
         Ok(())
     }
     async fn insert_organization(&mut self, id: OrganizationId, name: &str) -> Result<(), Error> {

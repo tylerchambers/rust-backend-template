@@ -5,6 +5,8 @@ mod authentication;
 mod authority;
 mod database;
 mod errors;
+mod federation;
+mod federation_attempts;
 pub(crate) mod invitations;
 mod memberships;
 mod metrics;

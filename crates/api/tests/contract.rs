@@ -1,6 +1,64 @@
 #![allow(clippy::unwrap_used, reason = "Contract assertions fail immediately")]
 
 const OPERATIONS: &[(&str, &str, &str)] = &[
+    ("get", "/v1/auth/connections", "public_connections"),
+    (
+        "post",
+        "/v1/auth/federation/{connection}/start",
+        "start_federation",
+    ),
+    (
+        "get",
+        "/v1/auth/federation/{connection}/callback",
+        "federation_landing",
+    ),
+    (
+        "post",
+        "/v1/auth/federation/{connection}/callback",
+        "finish_federation",
+    ),
+    (
+        "get",
+        "/v1/organizations/{organization}/sso",
+        "organization_sso",
+    ),
+    ("get", "/v1/account/sign-in-methods", "sign_in_methods"),
+    (
+        "post",
+        "/v1/account/sign-in-methods/{connection}/disconnect",
+        "disconnect_method",
+    ),
+    ("get", "/v1/auth/federation/pending", "pending_federation"),
+    (
+        "post",
+        "/v1/auth/federation/pending",
+        "confirm_pending_federation",
+    ),
+    (
+        "post",
+        "/v1/auth/federation/mailbox",
+        "request_federation_mailbox",
+    ),
+    (
+        "post",
+        "/v1/organizations/{organization}/sso/require",
+        "require_work_sso",
+    ),
+    (
+        "post",
+        "/v1/organizations/{organization}/sso/disable",
+        "disable_work_sso",
+    ),
+    (
+        "post",
+        "/v1/organizations/{organization}/sso/reset",
+        "reset_work_binding",
+    ),
+    (
+        "post",
+        "/v1/admin/organizations/{organization}/sso/recover",
+        "recover_work_sso",
+    ),
     ("post", "/v1/auth/request", "request_login"),
     ("post", "/v1/auth/confirm", "confirm"),
     ("get", "/v1/auth/confirmation", "confirmation"),

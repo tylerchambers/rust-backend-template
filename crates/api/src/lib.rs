@@ -3,6 +3,8 @@ mod authentication;
 mod cookies;
 mod error;
 mod extractors;
+mod federation;
+mod federation_settings;
 mod invitations;
 mod memberships;
 mod metrics;

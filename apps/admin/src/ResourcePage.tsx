@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { JSX } from "react";
 import { errorMessage } from "./api";
-import { Lifecycle, ProvisionOperator } from "./Changes";
+import { Lifecycle, ProvisionOperator, RecoverSso } from "./Changes";
 import { CollectionView } from "./CollectionView";
 import {
 	accountMemberships,
@@ -114,6 +114,7 @@ function Detail<T extends { id: string }>({
 					)}
 					{resource === "organizations" && (
 						<>
+							<RecoverSso key={id} id={id} name={name} />
 							<CollectionView
 								nested
 								title="Members"

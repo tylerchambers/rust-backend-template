@@ -56,3 +56,12 @@ jobs:
           bun install --frozen-lockfile
           node sdk/node_modules/playwright/cli.js install-deps chromium
       - run: just integration
+      - name: Qualify federation with an isolated issuer, database and browser trust store
+        run: |
+          # Use the runner's NSS tools without changing the host trust store.
+          if ! command -v certutil >/dev/null; then
+            mkdir "$RUNNER_TEMP/nss-tools"
+            (cd "$RUNNER_TEMP/nss-tools" && apt-get download libnss3-tools && dpkg-deb -x ./*.deb extracted)
+            export PATH="$RUNNER_TEMP/nss-tools/extracted/usr/bin:$PATH"
+          fi
+          bash tests/system/federation-fixture.sh

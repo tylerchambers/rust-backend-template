@@ -285,9 +285,9 @@ impl Database {
         let mut tx = self.begin("sessions").await?;
         // Login holds this identity lock from its upsert through session insertion.
         // Take it before any session locks; the next statement sees preceding logins.
-        let user_id: Uuid = sqlx::query_scalar(
+        let (user_id, caller_id): (Uuid, Uuid) = sqlx::query_as(
             r"
-            SELECT u.id FROM users u JOIN sessions s ON s.user_id=u.id
+            SELECT u.id,s.id FROM users u JOIN sessions s ON s.user_id=u.id
             WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND NOT u.disabled
             FOR UPDATE OF u
             ",
@@ -297,6 +297,7 @@ impl Database {
         .await
         .map_err(storage)?
         .ok_or(Error::Unauthenticated)?;
+        super::authority::require_account_scope(&mut tx, user_id, caller_id).await?;
         // Acquire every row lock the mutation needs before its database-time authority check.
         sqlx::query(
             r"
@@ -314,7 +315,7 @@ impl Database {
             UPDATE sessions SET revoked_at=clock_timestamp()
             WHERE user_id=$1 AND revoked_at IS NULL AND EXISTS (
                 SELECT 1 FROM sessions caller
-                WHERE caller.user_id=$1 AND caller.token_hash=$2 AND ",
+                WHERE caller.user_id=$1 AND caller.token_hash=$2 AND caller.work_organization_id IS NULL AND ",
             live_session_predicate!("caller."),
             r"
             )
@@ -366,6 +367,7 @@ pub(super) async fn touch_live_session(
     session_id: Uuid,
     hash: &[u8],
 ) -> Result<(), Error> {
+    super::authority::require_account_scope(tx, user_id, session_id).await?;
     let n = sqlx::query(concat!(
         r"
         UPDATE sessions s
@@ -375,7 +377,7 @@ pub(super) async fn touch_live_session(
         AND s.user_id=$2
         AND u.id=s.user_id
         AND NOT u.disabled
-        AND s.token_hash=$3
+        AND s.token_hash=$3 AND s.work_organization_id IS NULL
         AND ",
         live_session_predicate!("s."),
     ))

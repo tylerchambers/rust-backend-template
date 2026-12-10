@@ -144,13 +144,16 @@ impl InvitationUnitOfWork for Database {
         let mut tx = self.begin("invitations").await?;
         lock_actor(&mut tx, actor).await?;
         recipient_scope(&mut tx, actor).await?;
-        let rows = sqlx::query_as::<_, (Uuid, Uuid, String, String, bool, jiff_sqlx::Timestamp)>(
+        let rows = sqlx::query_as::<_, (Uuid, Uuid, String, String, bool, jiff_sqlx::Timestamp, bool)>(
             "SELECT i.id,i.organization_id,i.organization_name,
-                    COALESCE(inviter.email,'A former administrator'),i.is_admin,i.expires_at
+                    COALESCE(inviter.email,'A former administrator'),i.is_admin,i.expires_at,
+                    (public.work_access_until($2,$3,i.organization_id)>clock_timestamp()) IS NOT TRUE
              FROM pending_mailbox_invitations i JOIN users inviter ON inviter.id=i.invited_by_user_id
-             WHERE ($1::uuid IS NULL OR i.id>$1) ORDER BY i.id LIMIT 50",
+             WHERE ($1::uuid IS NULL OR i.id>$1) AND EXISTS (SELECT FROM sessions s WHERE s.id=$3 AND (s.work_organization_id IS NULL OR s.work_organization_id=i.organization_id)) ORDER BY i.id LIMIT 50",
         )
         .bind(after.map(InvitationId::into_uuid))
+        .bind(actor.user_id.into_uuid())
+        .bind(actor.session_id.into_uuid())
         .fetch_all(&mut *tx)
         .await
         .map_err(storage)?;
@@ -158,13 +161,26 @@ impl InvitationUnitOfWork for Database {
         Ok(rows
             .into_iter()
             .map(
-                |(id, org, organization_name, inviter_name, is_admin, expires_at)| {
+                |(
+                    id,
+                    org,
+                    organization_name,
+                    inviter_name,
+                    is_admin,
+                    expires_at,
+                    work_sso_required,
+                )| {
                     ReceivedInvitation {
                         id: id.into(),
                         organization_id: org.into(),
                         organization_name,
-                        inviter_name,
-                        is_admin,
+                        work_sso_required,
+                        inviter_name: if work_sso_required {
+                            "An administrator".into()
+                        } else {
+                            inviter_name
+                        },
+                        is_admin: is_admin && !work_sso_required,
                         expires_at: expires_at.to_jiff(),
                     }
                 },
@@ -249,11 +265,12 @@ impl Database {
         let mut tx = self.begin("invitations").await?;
         let email = recipient_scope(&mut tx, actor).await?;
         let organization: Uuid = sqlx::query_scalar(concat!(
-            "SELECT organization_id FROM invitations WHERE id=$1 AND email=$2 AND ",
+            "SELECT organization_id FROM invitations WHERE id=$1 AND email=$2 AND EXISTS (SELECT FROM sessions s WHERE s.id=$3 AND (s.work_organization_id IS NULL OR s.work_organization_id=invitations.organization_id)) AND ",
             pending_invitation_predicate!()
         ))
         .bind(id.into_uuid())
         .bind(email)
+        .bind(actor.session_id.into_uuid())
         .fetch_optional(&mut *tx)
         .await
         .map_err(storage)?
@@ -266,6 +283,7 @@ impl Database {
         let mut work = TenantWork {
             tx,
             organization,
+            authority_until: None,
             db: self.clone(),
         };
         work.lock_organization_row()
@@ -286,6 +304,7 @@ impl Database {
         let email = live_email(&mut work.tx, actor)
             .await?
             .ok_or(Error::Unauthenticated)?;
+        work.require_work_access(actor).await?;
         // Claim and dismiss the original notice while the verified mailbox can
         // still see it. Failure of the subsequent invitation transition (including
         // expiry), membership, or audit rolls the claim back in this transaction.

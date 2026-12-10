@@ -4,6 +4,9 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
+#[path = "http/federation_settings.rs"]
+mod federation_settings;
+
 use application::Secrets;
 use application::authentication::LoginProof;
 use application::{
@@ -97,6 +100,35 @@ fn test_app_with_mail(db: &Arc<Database>, mail: Arc<Mail>) -> axum::Router {
             1234,
         ),
     )))
+}
+
+#[tokio::test]
+async fn checking_pending_without_both_cookies_is_empty_and_never_issues_credentials() {
+    // No pool checkout is needed to recognize an absent browser proof.
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy("postgres://localhost/unused")
+        .unwrap();
+    let app = test_app(&Arc::new(Database::new(pool, &[17; 32]).unwrap()));
+    for cookie in [
+        "",
+        "__Host-federation=browser",
+        "__Host-federation-pending=a76e7263-d46d-4c78-b96f-b070055d15ac",
+        "__Host-federation=browser; __Host-federation-pending=bad",
+        "__Host-federation=bad; __Host-federation-pending=a76e7263-d46d-4c78-b96f-b070055d15ac",
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::get("/v1/auth/federation/pending")
+                    .header("cookie", cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 204);
+        assert!(!response.headers().contains_key("set-cookie"));
+    }
 }
 
 #[tokio::test]
@@ -758,6 +790,7 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
     };
     for (path, origin) in [
         ("/v1/auth/request", "http://localhost:58039"),
+        ("/v1/auth/federation/mailbox", "http://localhost:58039"),
         ("/v1/me/email/request", "http://localhost:58039"),
         ("/v1/me/email/confirm", "http://localhost:58039"),
         ("/v1/admin/auth/request", "http://admin.localhost:58039"),

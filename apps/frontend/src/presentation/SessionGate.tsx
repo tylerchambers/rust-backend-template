@@ -8,7 +8,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@repo/ui/components/ui/dropdown-menu";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useMatch, useNavigate, useSearch } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
 import { type JSX, type ReactNode, useEffect, useRef } from "react";
 import {
@@ -21,7 +21,9 @@ import { useIdentity } from "../application/authentication";
 import { authenticationMessage } from "../infrastructure/authentication";
 import { NotificationBell } from "./notifications/NotificationBell";
 import { ProjectDesk } from "./ProjectDesk";
-import { SignIn } from "./SignIn";
+import { PendingSignIn, SignIn } from "./SignIn";
+import { PendingConnection } from "./SignInMethods";
+import { WorkEntry } from "./WorkSso";
 
 function ProfileMenu({
 	email,
@@ -66,6 +68,7 @@ function AccountWorkspace({
 	children: ReactNode;
 }): JSX.Element {
 	const { account } = useAccountSession();
+	const search = useSearch({ strict: false });
 	const { changingSession, logout } = useAccountActivity();
 	const workspaceRef = useRef<HTMLDivElement | null>(null);
 	const savedFocusRef = useRef<HTMLElement | null>(null);
@@ -142,6 +145,10 @@ function AccountWorkspace({
 								message={authenticationMessage(logout.error)}
 							/>
 						)}
+						<PendingConnection
+							email={account.email}
+							requested={search.federation === "pending"}
+						/>
 						{children}
 					</div>
 				</div>
@@ -157,6 +164,11 @@ export function SessionGate({
 }): JSX.Element {
 	const { identity, recheck } = useIdentity();
 	const navigate = useNavigate();
+	const workEntry = useMatch({
+		from: "/organizations/$organizationId/sso",
+		shouldThrow: false,
+	});
+	const search = useSearch({ strict: false });
 	const hadAccount = useRef(false);
 
 	useEffect(() => {
@@ -183,8 +195,21 @@ export function SessionGate({
 				/>
 			</div>
 		);
+	} else if (search.federation === "account") {
+		content = <SignIn checking={identity.isFetching} mode="account" />;
 	} else if (identity.data === null) {
-		content = <SignIn checking={identity.isFetching} />;
+		content = workEntry ? (
+			<>
+				<WorkEntry organizationId={workEntry.params.organizationId} />
+				<a href="/" className="text-link">
+					Sign in to your ordinary account instead
+				</a>
+			</>
+		) : search.federation === "pending" ? (
+			<PendingSignIn checking={identity.isFetching} />
+		) : (
+			<SignIn checking={identity.isFetching} />
+		);
 	} else {
 		return (
 			<AccountSessionProvider

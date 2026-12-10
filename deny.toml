@@ -30,6 +30,7 @@ wildcards = "deny"
 allow-wildcard-paths = true
 # Version-specific upstream incompatibilities; review on lockfile upgrades.
 skip = [
+    { crate = "tower-http@0.6.11", reason = "reqwest 0.12 uses 0.6; the API uses tower-http 0.7" },
     { crate = "base64@0.22.1", reason = "SQLx 0.9 uses 0.22; lettre and River use 0.23" },
     { crate = "getrandom@0.2.17", reason = "ring 0.17 versus rand 0.10" },
     { crate = "hashbrown@0.16.1", reason = "SQLx hashlink versus current indexmap" },

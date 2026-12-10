@@ -14,6 +14,7 @@ pub(crate) struct ServerConfig {
     pub(crate) trusted_proxies: Vec<api::TrustedProxy>,
     pub(crate) session_country_db: Option<std::path::PathBuf>,
     pub(crate) redis: Option<RedisConfig>,
+    pub(crate) federation_config: Option<std::path::PathBuf>,
     pub(crate) operator_issuer_password: Option<String>,
 }
 
@@ -72,6 +73,7 @@ impl ServerConfig {
                 .filter(|value| !value.is_empty())
                 .map(Into::into),
             redis,
+            federation_config: optional_env("FEDERATION_CONFIG")?.map(Into::into),
             operator_issuer_password: optional_env("OPERATOR_ISSUER_PASSWORD")?
                 .filter(|password| !password.is_empty()),
         })

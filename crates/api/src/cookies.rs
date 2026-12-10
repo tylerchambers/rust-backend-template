@@ -28,6 +28,16 @@ pub(crate) fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     value
 }
 
+pub(crate) fn federation_cookie(name: &'static str, value: String) -> Cookie<'static> {
+    Cookie::build((name, value))
+        .secure(true)
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .path("/")
+        .max_age(Duration::minutes(10))
+        .build()
+}
+
 pub(crate) fn session_cookie(token: String) -> Cookie<'static> {
     Cookie::build(("__Host-session", token))
         .secure(true)

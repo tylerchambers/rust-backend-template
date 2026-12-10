@@ -17,6 +17,17 @@ fn storage(error: sqlx::Error) -> Error {
 struct NotificationWork {
     tx: Transaction<'static, Postgres>,
     actor: application::Actor,
+    changing: Option<NotificationId>,
+}
+
+impl NotificationWork {
+    fn require_selected(&self, id: NotificationId) -> Result<(), Error> {
+        if self.changing == Some(id) {
+            Ok(())
+        } else {
+            Err(Error::Forbidden)
+        }
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -98,8 +109,36 @@ impl NotificationUnitOfWork for Database {
     async fn begin_notifications(
         &self,
         actor: &application::Actor,
+        changing: Option<NotificationId>,
     ) -> Result<Box<dyn NotificationTransaction>, Error> {
         let mut tx = self.begin("notifications").await?;
+        if let Some(id) = changing {
+            // Resolve only an already visible event, without locking identities
+            // out of order. Policy writers lock the tenant FOR UPDATE.
+            let email = super::authority::live_email(&mut tx, actor)
+                .await?
+                .ok_or(Error::Unauthenticated)?;
+            set_notification_scope(&mut tx, actor.user_id.into_uuid(), &email)
+                .await
+                .map_err(storage)?;
+            let org: Uuid = sqlx::query_scalar("SELECT n.organization_id FROM account_notifications n WHERE n.id=$1
+                AND public.work_access_until($2,$3,n.organization_id,n.audience<>'mailbox')>clock_timestamp()")
+                .bind(id.into_uuid()).bind(actor.user_id.into_uuid()).bind(actor.session_id.into_uuid())
+                .fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::NotFound)?;
+            super::transaction::select_tenant(&mut tx, org)
+                .await
+                .map_err(storage)?;
+            sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR KEY SHARE")
+                .bind(org)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?
+                .ok_or(Error::NotFound)?;
+            sqlx::query("SELECT set_config('app.organization_id','',true)")
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
         super::authority::lock_actor(&mut tx, actor).await?;
         let email = super::authority::live_email(&mut tx, actor)
             .await?
@@ -110,6 +149,7 @@ impl NotificationUnitOfWork for Database {
         Ok(Box::new(NotificationWork {
             tx,
             actor: actor.clone(),
+            changing,
         }))
     }
 }
@@ -138,6 +178,7 @@ impl NotificationTransaction for NotificationWork {
                   OR ($3='active' AND s.dismissed_at IS NULL)
                   OR ($3='dismissed' AND s.dismissed_at IS NOT NULL)
               )
+              AND public.work_access_until($1,$5,n.organization_id,n.audience<>'mailbox')>clock_timestamp()
               AND ($2::uuid IS NULL OR (n.occurred_at,n.id) < ($4::timestamptz,$2))
             ORDER BY n.occurred_at DESC,n.id DESC LIMIT 50
             ",
@@ -146,6 +187,7 @@ impl NotificationTransaction for NotificationWork {
         .bind(after.map(|cursor| cursor.id.into_uuid()))
         .bind(filter.as_str())
         .bind(after.map(|cursor| jiff_sqlx::Timestamp::from(cursor.occurred_at)))
+        .bind(self.actor.session_id.into_uuid())
         .fetch_all(&mut *self.tx)
         .await
         .map_err(storage)?;
@@ -158,10 +200,11 @@ impl NotificationTransaction for NotificationWork {
             SELECT count(*) FROM account_notifications n
             LEFT JOIN notification_user_states s
               ON s.notification_id=n.id AND s.user_id=$1
-            WHERE s.dismissed_at IS NULL
+            WHERE s.dismissed_at IS NULL AND public.work_access_until($1,$2,n.organization_id,n.audience<>'mailbox')>clock_timestamp()
             ",
         )
         .bind(self.actor.user_id.into_uuid())
+        .bind(self.actor.session_id.into_uuid())
         .fetch_one(&mut *self.tx)
         .await
         .map_err(storage)?;
@@ -176,11 +219,12 @@ impl NotificationTransaction for NotificationWork {
                 FROM account_notifications n
                 LEFT JOIN notification_user_states s
                   ON s.notification_id=n.id AND s.user_id=$1
-                WHERE n.id=$2
+                WHERE n.id=$2 AND public.work_access_until($1,$3,n.organization_id,n.audience<>'mailbox')>clock_timestamp()
                 ",
             )
             .bind(self.actor.user_id.into_uuid())
             .bind(id.into_uuid())
+            .bind(self.actor.session_id.into_uuid())
             .fetch_optional(&mut *self.tx)
             .await
             .map_err(storage)?;
@@ -192,6 +236,7 @@ impl NotificationTransaction for NotificationWork {
     }
 
     async fn mark_notification_read(&mut self, id: NotificationId) -> Result<(), Error> {
+        self.require_selected(id)?;
         let changed = sqlx::query(
             r"
             INSERT INTO notification_user_states(notification_id,user_id,read_at)
@@ -215,6 +260,7 @@ impl NotificationTransaction for NotificationWork {
     }
 
     async fn dismiss_notification(&mut self, id: NotificationId) -> Result<(), Error> {
+        self.require_selected(id)?;
         sqlx::query(
             r"
             INSERT INTO notification_user_states(notification_id,user_id,dismissed_at)
@@ -231,14 +277,13 @@ impl NotificationTransaction for NotificationWork {
         Ok(())
     }
 
-    async fn commit(self: Box<Self>) -> Result<(), Error> {
-        self.tx.commit().await.map_err(storage)
-    }
-
-    async fn commit_change(mut self: Box<Self>) -> Result<(), Error> {
-        super::authority::live_email(&mut self.tx, &self.actor)
-            .await?
-            .ok_or(Error::Unauthenticated)?;
+    async fn commit(mut self: Box<Self>) -> Result<(), Error> {
+        if let Some(id) = self.changing {
+            super::authority::live_email(&mut self.tx, &self.actor)
+                .await?
+                .ok_or(Error::Unauthenticated)?;
+            self.notification_state(id).await?;
+        }
         self.tx.commit().await.map_err(storage)
     }
 }

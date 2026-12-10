@@ -1,4 +1,36 @@
 export interface paths {
+    "/v1/account/sign-in-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["sign_in_methods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/account/sign-in-methods/{connection}/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["disconnect_method"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/accounts": {
         parameters: {
             query?: never;
@@ -351,6 +383,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/organizations/{organization}/sso/recover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recover_work_sso"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/projects": {
         parameters: {
             query?: never;
@@ -441,6 +489,86 @@ export interface paths {
         get: operations["confirmation"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["public_connections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/federation/mailbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["request_federation_mailbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/federation/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["pending_federation"];
+        put?: never;
+        post: operations["confirm_pending_federation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/federation/{connection}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["federation_landing"];
+        put?: never;
+        post: operations["finish_federation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/federation/{connection}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["start_federation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -991,6 +1119,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization}/sso": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["organization_sso"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization}/sso/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["disable_work_sso"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization}/sso/require": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["require_work_sso"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization}/sso/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reset_work_binding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1010,6 +1202,11 @@ export interface components {
             /** Format: uuid */
             subject: string;
         };
+        AuthorizationRedirect: {
+            url: string;
+        };
+        /** @enum {string} */
+        BrowserPurpose: "sign_in" | "link" | "enroll" | "unlock" | "test";
         ChangeMemberRoleRequest: {
             is_admin: boolean;
         };
@@ -1045,6 +1242,17 @@ export interface components {
         };
         ErrorBody: {
             code: string;
+        };
+        FederationDestination: {
+            destination: string;
+        };
+        /** @enum {string} */
+        FederationMailboxPurpose: "pending" | "link" | "disconnect" | "enroll" | "test";
+        FederationMailboxRequest: {
+            /** @description Required for every purpose except pending, which uses this browser's pending cookie. */
+            connection_id?: string | null;
+            email: string;
+            purpose: components["schemas"]["FederationMailboxPurpose"];
         };
         IdentityResponse: {
             /** Format: uuid */
@@ -1145,17 +1353,27 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        OrganizationSsoResponse: {
+            connections: components["schemas"]["SignInConnection"][];
+            required: string | null;
+        };
         OrganizationSummaryResponse: {
             /** Format: uuid */
             id: string;
             is_admin: boolean;
             name: string;
+            /** @description This session must prove work identity before opening the organization. */
+            work_sso_required: boolean;
         };
         PendingEmailChangeResponse: {
             email: string;
             /** Format: date-time */
             expires_at: string;
             requested_in_this_session: boolean;
+        };
+        PendingFederationResponse: {
+            account_label: string | null;
+            connection: components["schemas"]["SignInConnection"];
         };
         PlatformAccount: {
             disabled: boolean;
@@ -1256,6 +1474,14 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        ProviderCallback: {
+            code?: string | null;
+            state: string;
+        };
+        PublicConnection: {
+            id: string;
+            label: string;
+        };
         ReceivedInvitationResponse: {
             /** Format: date-time */
             expires_at: string;
@@ -1266,6 +1492,11 @@ export interface components {
             /** Format: uuid */
             organization_id: string;
             organization_name: string;
+            /** @description This session must prove work identity before opening the organization. */
+            work_sso_required: boolean;
+        };
+        RecoverWorkSsoRequest: {
+            reason: string;
         };
         RenameOrganizationRequest: {
             name: string;
@@ -1277,6 +1508,14 @@ export interface components {
         };
         RequestEmailChangeRequest: {
             email: string;
+        };
+        RequireWorkSsoRequest: {
+            connection_id: string;
+        };
+        ResetWorkBindingRequest: {
+            connection_id: string;
+            /** Format: uuid */
+            user_id: string;
         };
         SessionSummaryResponse: {
             /** @description Approximate country at sign-in from a local IP database, if available. */
@@ -1293,6 +1532,19 @@ export interface components {
             /** Format: date-time */
             last_seen_at: string;
         };
+        SignInConnection: {
+            id: string;
+            label: string;
+        };
+        SignInMethodsResponse: {
+            email: string;
+            linked: components["schemas"]["SignInConnection"][];
+        };
+        StartFederationRequest: {
+            /** Format: uuid */
+            organization_id?: string | null;
+            purpose: components["schemas"]["BrowserPurpose"];
+        };
     };
     responses: never;
     parameters: never;
@@ -1302,6 +1554,70 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    sign_in_methods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verified local mailbox and linked public sign-in methods */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInMethodsResponse"];
+                };
+            };
+            /** @description Request rejected or unavailable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    disconnect_method: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exact configured customer origin */
+                Origin: string;
+                /** @description Must match the __Host-csrf cookie */
+                "x-csrf-token": string;
+            };
+            path: {
+                /** @description Registered connection ID, not the internal link UUID */
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Link disconnected and its issued sessions retired */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request rejected or unavailable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     platform_accounts: {
         parameters: {
             query?: {
@@ -2154,6 +2470,44 @@ export interface operations {
             };
         };
     };
+    recover_work_sso: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exact configured operator origin */
+                Origin: string;
+                /** @description Must match the __Host-csrf cookie */
+                "x-csrf-token": string;
+            };
+            path: {
+                organization: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoverWorkSsoRequest"];
+            };
+        };
+        responses: {
+            /** @description Work SSO disabled with a recorded operator reason */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request rejected or unavailable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     platform_projects: {
         parameters: {
             query?: {
@@ -2378,6 +2732,246 @@ export interface operations {
                 };
             };
             /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    public_connections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Enabled public customer connections */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicConnection"][];
+                };
+            };
+            /** @description Request failed */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    request_federation_mailbox: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exact configured customer origin */
+                Origin: string;
+                /** @description Must match the __Host-csrf cookie */
+                "x-csrf-token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FederationMailboxRequest"];
+            };
+        };
+        responses: {
+            /** @description Mailbox challenge accepted; confirm using the existing customer email flow */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request rejected or unavailable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    pending_federation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Provider and account label pending confirmation in this browser */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingFederationResponse"];
+                };
+            };
+            /** @description No pending identity in this browser */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request rejected or unavailable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    confirm_pending_federation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exact configured customer origin */
+                Origin: string;
+                /** @description Must match the __Host-csrf cookie */
+                "x-csrf-token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending binding confirmed by its mailbox-authenticated browser */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request rejected or unavailable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    federation_landing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Inert landing response; browser removes the query before its CSRF-protected POST */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Request failed */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    finish_federation: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "x-csrf-token": string;
+            };
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderCallback"];
+            };
+        };
+        responses: {
+            /** @description Server-selected local destination */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FederationDestination"];
+                };
+            };
+            /** @description Attempt could not be completed; start again */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_federation: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: string;
+                "x-csrf-token": string;
+            };
+            path: {
+                connection: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartFederationRequest"];
+            };
+        };
+        responses: {
+            /** @description Navigate to the registered identity provider */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationRedirect"];
+                };
+            };
+            /** @description Request failed */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -4007,6 +4601,147 @@ export interface operations {
                 };
             };
             /** @description Stable JSON error envelope, including authentication, authorization and availability failures */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    organization_sso: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Configured work sign-in choices for this organization and its current required connection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationSsoResponse"];
+                };
+            };
+            /** @description Request rejected or unavailable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    disable_work_sso: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exact configured customer origin */
+                Origin: string;
+                /** @description Must match the __Host-csrf cookie */
+                "x-csrf-token": string;
+            };
+            path: {
+                organization: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requirement disabled by an authorized administrator */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request rejected or unavailable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    require_work_sso: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exact configured customer origin */
+                Origin: string;
+                /** @description Must match the __Host-csrf cookie */
+                "x-csrf-token": string;
+            };
+            path: {
+                organization: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequireWorkSsoRequest"];
+            };
+        };
+        responses: {
+            /** @description Tested connection now required for workspace access */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request rejected or unavailable */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reset_work_binding: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Exact configured customer origin */
+                Origin: string;
+                /** @description Must match the __Host-csrf cookie */
+                "x-csrf-token": string;
+            };
+            path: {
+                organization: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetWorkBindingRequest"];
+            };
+        };
+        responses: {
+            /** @description Member work binding and its proofs reset */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request rejected or unavailable */
             default: {
                 headers: {
                     [name: string]: unknown;

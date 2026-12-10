@@ -18,7 +18,10 @@ pub fn router(state: State) -> Router {
 /// below. `tests/http.rs` pins the admission behavior of these paths.
 pub(crate) const AUTH_ADMISSION_ROUTES: &[&str] = &[
     "/v1/auth/request",
+    "/v1/auth/federation/{connection}/start",
+    "/v1/auth/federation/{connection}/callback",
     "/v1/auth/confirm",
+    "/v1/auth/federation/mailbox",
     "/v1/admin/auth/request",
     "/v1/admin/auth/confirm",
     "/v1/me/email/request",
@@ -77,6 +80,8 @@ pub(crate) fn routes() -> Router<State> {
         )
         .route("/v1/auth/sessions/rotate", post(sessions::rotate))
         .route("/v1/auth/sessions/revoke-all", post(sessions::revoke_all))
+        .merge(crate::federation::routes())
+        .merge(crate::federation_settings::routes())
         .merge(organization_routes())
         .merge(notification_routes())
         .merge(crate::platform::routes())

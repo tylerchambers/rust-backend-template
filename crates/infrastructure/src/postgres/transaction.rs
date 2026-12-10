@@ -9,6 +9,7 @@ pub(crate) struct TenantWork {
     pub(crate) tx: Transaction<'static, Postgres>,
     pub(crate) organization: Uuid,
     pub(crate) db: Database,
+    pub(crate) authority_until: Option<jiff_sqlx::Timestamp>,
 }
 
 /// Account-scoped discovery transaction with no tenant selected.
@@ -20,7 +21,7 @@ pub(crate) struct DiscoveryWork {
 /// and `app.discovery_user_id` activation.
 pub(crate) struct AuthorizedDiscoveryWork {
     pub(crate) tx: Transaction<'static, Postgres>,
-    pub(crate) user_id: domain::UserId,
+    pub(crate) actor: Actor,
 }
 fn storage(error: sqlx::Error) -> Error {
     errors::unavailable(error, "tenant")
@@ -168,6 +169,7 @@ impl Database {
             .map_err(|error| errors::unavailable(error, "tenant"))?;
         Ok(TenantWork {
             tx,
+            authority_until: None,
             organization: organization.into_uuid(),
             db: self.clone(),
         })
@@ -289,7 +291,20 @@ impl TenantTransaction for TenantWork {
         .map_err(storage)?;
         Ok(())
     }
-    async fn commit(self: Box<Self>) -> Result<(), Error> {
+    async fn commit(mut self: Box<Self>) -> Result<(), Error> {
+        // Membership changes may intentionally retire the caller's own proof
+        // or session. Their already locked authority must still be in time,
+        // including after audit, queue or cache waits.
+        if let Some(until) = self.authority_until {
+            let current: bool = sqlx::query_scalar("SELECT $1::timestamptz > clock_timestamp()")
+                .bind(until)
+                .fetch_one(&mut *self.tx)
+                .await
+                .map_err(storage)?;
+            if !current {
+                return Err(Error::Forbidden);
+            }
+        }
         self.tx.commit().await.map_err(storage)
     }
 }

@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import type { JSX } from "react";
 import { z } from "zod";
+import { useAccountSession } from "../application/accountSession";
 import { useBackend } from "../application/backend";
 import {
 	type Organization,
@@ -16,10 +17,12 @@ import {
 	workspaceError,
 } from "../infrastructure/workspaceResponse";
 import { InviteMember } from "./InviteMember";
+import { OrdinarySignIn } from "./OrdinarySignIn";
 import { OrganizationSettings } from "./OrganizationSettings";
 import { Projects } from "./Projects";
 import { CreateProject } from "./projects/CreateProject";
 import { SettingsLink } from "./SettingsLink";
+import { WorkEntry } from "./WorkSso";
 import { WorkspaceBreadcrumbs } from "./WorkspaceBreadcrumbs";
 
 type OrganizationPage =
@@ -36,6 +39,7 @@ function OrganizationView({
 	organizationId: string;
 	page: OrganizationPage;
 }): JSX.Element {
+	const { account } = useAccountSession();
 	const organization = useQuery(
 		organizationDetail(useBackend(), organizationId),
 	);
@@ -56,6 +60,16 @@ function OrganizationView({
 				organizationName={visibleOrg?.name}
 				viaSettings={page === "new-invitation"}
 			/>
+			{isWorkspaceUnavailableToUser(organization.error) && (
+				<>
+					<WorkEntry
+						organizationId={organizationId}
+						email={account.email}
+						requiredOnly
+					/>
+					<OrdinarySignIn />
+				</>
+			)}
 			<OrganizationContent organization={organization} page={page} />
 		</div>
 	);

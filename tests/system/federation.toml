@@ -1,0 +1,25 @@
+# All identities and clients here are local test fixtures. GitHub is catalog-only
+# in the browser; its authenticated user endpoint is covered by the adapter suite.
+[[auth.connections]]
+id = "google"
+label = "Google"
+protocol = "oidc"
+issuer = "https://127.0.0.1:58543/google"
+client_id = "project-desk-google"
+client_secret_env = "FIXTURE_CLIENT_SECRET"
+
+[[auth.connections]]
+id = "github"
+label = "GitHub"
+protocol = "github"
+client_id = "project-desk-github"
+client_secret_env = "FIXTURE_CLIENT_SECRET"
+
+[[auth.connections]]
+id = "example-north"
+label = "North workforce"
+protocol = "oidc"
+organization_id = "00000000-0000-7000-8000-000000000101"
+issuer = "https://127.0.0.1:58543/north"
+client_id = "project-desk-north"
+client_secret_env = "FIXTURE_CLIENT_SECRET"

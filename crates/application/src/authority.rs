@@ -2,7 +2,11 @@ use crate::Actor;
 use async_trait::async_trait;
 use domain::{Error, OrganizationId, UserId};
 
-/// Current session and tenant membership authority, held until transaction completion.
+/// Tenant access requires a live session and membership, not either in isolation.
+/// A work-only session must target its own organization and prove a live bound
+/// work identity even without an enforced policy. When SSO is enforced, every
+/// session must prove the policy's current connection. Hold that authority
+/// through publication; a proof from another session or organization never counts.
 /// Membership writers must first lock every involved identity via `lock_users`;
 /// authority reads cannot safely be followed by acquiring another identity.
 #[async_trait]

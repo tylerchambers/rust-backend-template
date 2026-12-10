@@ -22,7 +22,10 @@ const changes = {
 type Draft = {
 	label: string;
 	description: string;
-	change: Transition | "provision";
+	change:
+		| Transition
+		| "provision"
+		| { resource: "organizations"; id: string; action: "recover_sso" };
 };
 function ChangeDialog({
 	draft,
@@ -44,6 +47,8 @@ function ChangeDialog({
 	const mutation = useMutation({
 		mutationFn: async () => {
 			if (draft.change === "provision") await api.provision(email, reason);
+			else if (draft.change.action === "recover_sso")
+				await api.recoverSso(draft.change.id, reason);
 			else await api.change(draft.change, reason);
 		},
 		onSuccess: complete,
@@ -252,6 +257,49 @@ export function Lifecycle({
 						setDraft(null);
 						setSuccess("Change applied and recorded in the audit log.");
 						void cache.invalidateQueries();
+					}}
+				/>
+			)}
+		</SettingsSection>
+	);
+}
+export function RecoverSso({
+	id,
+	name,
+}: {
+	id: string;
+	name: string;
+}): JSX.Element {
+	const [open, setOpen] = useState(false);
+	const [done, setDone] = useState(false);
+	return (
+		<SettingsSection
+			title="Work SSO recovery"
+			description="Turn off enforcement for this organization without granting a customer session or membership."
+		>
+			{done && (
+				<StatusNotice message="Recovery applied and recorded in the audit log." />
+			)}
+			<Button
+				variant="destructiveOutline"
+				onClick={() => {
+					setDone(false);
+					setOpen(true);
+				}}
+			>
+				Recover work SSO
+			</Button>
+			{open && (
+				<ChangeDialog
+					draft={{
+						label: "Recover work SSO",
+						description: `Disable work SSO enforcement for ${name} (${id})? Supply the reason for this recovery.`,
+						change: { resource: "organizations", id, action: "recover_sso" },
+					}}
+					close={() => setOpen(false)}
+					complete={() => {
+						setOpen(false);
+						setDone(true);
 					}}
 				/>
 			)}

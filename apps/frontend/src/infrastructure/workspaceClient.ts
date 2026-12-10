@@ -9,10 +9,12 @@ import {
 	type SessionNotifier,
 	type WriteHeaders,
 } from "./browser";
+import { Federation } from "./federation";
 
 export type WorkspaceServices = {
 	client: CustomerClient;
 	authentication: Authentication;
+	federation: Federation;
 	sessionNotifier: SessionNotifier;
 };
 
@@ -55,5 +57,10 @@ export function createWorkspaceServices({
 			}
 		},
 	});
-	return { client, authentication, sessionNotifier };
+	return {
+		client,
+		authentication,
+		federation: new Federation(client, headers),
+		sessionNotifier,
+	};
 }

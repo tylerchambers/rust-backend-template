@@ -76,6 +76,7 @@ impl FromStr for TrustedProxy {
 pub struct State {
     pub(crate) metrics: Arc<HttpMetrics>,
     pub(crate) auth: Arc<Authentication>,
+    pub(crate) federation: Option<Arc<application::federation_flow::FederationFlow>>,
     pub(crate) organizations: Arc<Organizations>,
     pub(crate) projects: Arc<Projects>,
     pub(crate) notifications: Arc<Notifications>,
@@ -92,6 +93,15 @@ pub struct State {
     pub(crate) operator_auth: Arc<application::OperatorAuthentication>,
 }
 impl State {
+    #[must_use]
+    pub fn with_federation(
+        mut self,
+        flow: Arc<application::federation_flow::FederationFlow>,
+    ) -> Self {
+        self.federation = Some(flow);
+        self
+    }
+
     /// Register this application's instruments in the composition root's registry.
     pub fn register_metrics(&self, registry: &mut Registry) {
         self.metrics.register(registry);
@@ -134,6 +144,7 @@ impl State {
         Self {
             metrics: Arc::new(HttpMetrics::default()),
             auth,
+            federation: None,
             organizations,
             projects,
             notifications,

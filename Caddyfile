@@ -1,5 +1,15 @@
 {
 	admin off
+	# Upstream error logs use the original URI, even after an internal rewrite.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp `[?].*$` ""
+				request>headers>Referer delete
+			}
+		}
+	}
 	default_bind {$EDGE_BIND}
 }
 
@@ -36,6 +46,9 @@
 
 	route {
 		header @https Strict-Transport-Security "max-age=31536000"
+		# Only the browser landing page needs the callback query. Never forward it.
+		@provider_callback path /v1/auth/federation/*/callback
+		rewrite @provider_callback ?
 		reverse_proxy @backend {$API_UPSTREAM} {
 			header_up X-Client-IP {remote_host}
 		}

@@ -84,6 +84,8 @@ pub(crate) async fn list_invitations(
 
 #[derive(Serialize, ToSchema)]
 pub struct ReceivedInvitationResponse {
+    /// This session must prove work identity before opening the organization.
+    work_sso_required: bool,
     id: Uuid,
     organization_id: Uuid,
     organization_name: String,
@@ -114,6 +116,7 @@ pub(crate) async fn list_received_invitations(
     Ok(Json(
         rows.into_iter()
             .map(|row| ReceivedInvitationResponse {
+                work_sso_required: row.work_sso_required,
                 id: row.id.into_uuid(),
                 organization_id: row.organization_id.into_uuid(),
                 organization_name: row.organization_name,

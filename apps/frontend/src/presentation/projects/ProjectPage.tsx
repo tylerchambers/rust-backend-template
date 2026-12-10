@@ -10,6 +10,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import type { JSX } from "react";
 import { z } from "zod";
+import { useAccountSession } from "../../application/accountSession";
 import { useBackend } from "../../application/backend";
 import { organizationDetail } from "../../infrastructure/organizations";
 import { type Project, projectDetail } from "../../infrastructure/projects";
@@ -19,6 +20,7 @@ import {
 } from "../../infrastructure/workspaceResponse";
 import { SettingsLink } from "../SettingsLink";
 import { ProjectStatusBadge } from "../shared/StatusBadge";
+import { WorkEntry } from "../WorkSso";
 import { WorkspaceBreadcrumbs } from "../WorkspaceBreadcrumbs";
 import { ProjectLifecycle } from "./ProjectLifecycle";
 import { RenameProject } from "./RenameProject";
@@ -36,6 +38,7 @@ function ProjectDetails({
 	page = "detail",
 }: ProjectParams): JSX.Element {
 	const backend = useBackend();
+	const { account } = useAccountSession();
 	const project = useQuery(projectDetail(backend, organizationId, projectId));
 	const organization = useQuery(organizationDetail(backend, organizationId));
 	const unavailable = isWorkspaceUnavailableToUser(project.error);
@@ -49,6 +52,13 @@ function ProjectDetails({
 
 	return (
 		<div className="space-y-6">
+			{unavailable && (
+				<WorkEntry
+					organizationId={organizationId}
+					email={account.email}
+					requiredOnly
+				/>
+			)}
 			<WorkspaceBreadcrumbs
 				current={page === "settings" ? "Settings" : projectName}
 				project={

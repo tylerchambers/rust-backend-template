@@ -119,7 +119,12 @@ test("organization and project queries disable caching, reject redirects, and is
 			});
 			if (request.url.endsWith("/v1/organizations")) {
 				return Response.json([
-					{ id: organizationId, name: "Org", is_admin: true },
+					{
+						id: organizationId,
+						name: "Org",
+						is_admin: true,
+						work_sso_required: true,
+					},
 				]);
 			}
 			if (request.url.endsWith(`/v1/organizations/${organizationId}`)) {
@@ -154,7 +159,9 @@ test("organization and project queries disable caching, reject redirects, and is
 	expect(conflictOptions.queryKey).not.toEqual(detailOptions.queryKey);
 
 	const cache = new QueryClient();
-	await cache.fetchInfiniteQuery(orgOptions);
+	expect(
+		(await cache.fetchInfiniteQuery(orgOptions)).pages[0]?.[0]?.workSsoRequired,
+	).toBe(true);
 	expect(await cache.fetchQuery(orgDetailOptions)).toEqual({
 		id: organizationId,
 		name: "Org",

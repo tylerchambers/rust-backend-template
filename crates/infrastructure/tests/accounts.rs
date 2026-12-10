@@ -197,6 +197,86 @@ async fn changing_email_requires_the_original_code_and_session_and_retires_old_c
 }
 
 #[tokio::test]
+async fn work_session_cannot_use_global_account_authority_or_discover_other_tenants() {
+    let f = Fixture::new().await;
+    let email = address();
+    let (ordinary, ordinary_token) = f.login(&email).await;
+    let (scoped, token) = f.login(&email).await;
+    let a = f.org(&ordinary).await;
+    let b = f.org(&ordinary).await;
+    let orgs = Organizations::new(f.db.clone(), Arc::new(SystemIds));
+    sqlx::query("UPDATE sessions SET work_organization_id=$2 WHERE id=$1")
+        .bind(scoped.session_id.into_uuid())
+        .bind(a)
+        .execute(&f.admin)
+        .await
+        .unwrap();
+    let rotated = SystemSecrets.token();
+    f.db.rotate(&token, &rotated).await.unwrap();
+    assert!(matches!(
+        orgs.create(&scoped, "Denied".into()).await,
+        Err(Error::Forbidden)
+    ));
+    assert!(matches!(
+        orgs.get(&scoped, b.into()).await,
+        Err(Error::Forbidden)
+    ));
+    let rows = orgs.list(&scoped, None, false).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id.into_uuid(), a);
+    assert!(matches!(
+        f.db.pending_email_change(&scoped).await,
+        Err(Error::Forbidden)
+    ));
+    assert!(matches!(
+        f.db.deletion_blockers(&scoped).await,
+        Err(Error::Forbidden)
+    ));
+    assert_eq!(
+        f.db.issue_email_change(&rotated, &address(), &SystemSecrets.token())
+            .await,
+        Err(Error::Forbidden)
+    );
+    assert_eq!(
+        f.db.delete_account(&rotated, Uuid::now_v7()).await,
+        Err(Error::Forbidden)
+    );
+    assert_eq!(
+        f.db.delete_blocking_organization(&rotated, a.into(), false, Uuid::now_v7())
+            .await,
+        Err(Error::Forbidden)
+    );
+    assert!(matches!(
+        f.db.list_sessions(&rotated, None).await,
+        Err(Error::Forbidden)
+    ));
+    assert_eq!(
+        f.db.revoke_session(&rotated, ordinary.session_id).await,
+        Err(Error::Forbidden)
+    );
+    assert_eq!(f.db.revoke_all(&rotated).await, Err(Error::Forbidden));
+    assert!(f.db.authenticate(&ordinary_token).await.is_ok());
+    f.db.revoke(&rotated).await.unwrap();
+    assert!(matches!(
+        f.db.authenticate(&rotated).await,
+        Err(Error::Unauthenticated)
+    ));
+}
+
+#[tokio::test]
+async fn pending_change_is_private_to_a_live_account_session() {
+    let f = Fixture::new().await;
+    let (actor, token) = f.login(&address()).await;
+    f.proof(&token, &address()).await;
+    assert!(f.db.pending_email_change(&actor).await.unwrap().is_some());
+    f.db.revoke(&token).await.unwrap();
+    assert!(matches!(
+        f.db.pending_email_change(&actor).await,
+        Err(Error::Unauthenticated)
+    ));
+}
+
+#[tokio::test]
 async fn concurrent_email_changes_publish_one_destination_and_one_usable_code() {
     let f = Fixture::new().await;
     let email = address();
@@ -820,6 +900,44 @@ async fn blocked_backend(pool: &PgPool, blocker: i32) -> i32 {
     })
     .await
     .expect("transaction reached its lock wait")
+}
+
+/// The definer must recheck authority even after cascading cleanup waits.
+#[tokio::test]
+async fn account_exit_waiting_on_project_cleanup_preserves_the_session_expiry_contract() {
+    let f = Fixture::new().await;
+    let (actor, bearer) = f.login(&address()).await;
+    let org = f.org(&actor).await;
+    sqlx::query("INSERT INTO projects(id,organization_id,name) VALUES($1,$1,'Cleanup barrier')")
+        .bind(org)
+        .execute(&f.admin)
+        .await
+        .unwrap();
+    let mut gate = f.admin.begin().await.unwrap();
+    let pid: i32 =
+        sqlx::query_scalar("SELECT pg_backend_pid() FROM projects WHERE id=$1 FOR UPDATE")
+            .bind(org)
+            .fetch_one(&mut *gate)
+            .await
+            .unwrap();
+    let deadline:jiff_sqlx::Timestamp=sqlx::query_scalar("UPDATE sessions SET expires_at=clock_timestamp()+interval '2 seconds' WHERE id=$1 RETURNING expires_at")
+        .bind(actor.session_id.into_uuid()).fetch_one(&f.admin).await.unwrap();
+    let db = f.db.clone();
+    let deleting = tokio::spawn(async move {
+        db.delete_blocking_organization(&bearer, org.into(), false, Uuid::now_v7())
+            .await
+    });
+    blocked_backend(&f.admin, pid).await;
+    sqlx::query("SELECT pg_sleep(greatest(0,extract(epoch FROM $1::timestamptz-clock_timestamp()))::double precision)")
+        .bind(deadline).execute(&f.admin).await.unwrap();
+    gate.rollback().await.unwrap();
+    assert_eq!(deleting.await.unwrap(), Err(Error::Unauthenticated));
+    let intact: bool = sqlx::query_scalar("SELECT EXISTS(SELECT FROM projects WHERE id=$1)")
+        .bind(org)
+        .fetch_one(&f.admin)
+        .await
+        .unwrap();
+    assert!(intact);
 }
 
 #[derive(Clone, Copy)]

@@ -5,12 +5,14 @@ import { Button } from "@repo/ui/components/ui/button";
 import { Input } from "@repo/ui/components/ui/input";
 import { Navigate } from "@tanstack/react-router";
 import { type JSX, useId, useRef, useState } from "react";
+import { useAccountSession } from "../application/accountSession";
 import { useOrganizationChange } from "../application/organizationLifecycle";
 import { workspaceName } from "../domain/workspace";
 import type { Organization } from "../infrastructure/organizations";
 import { ConfirmAction } from "./ConfirmAction";
 import { Invitations } from "./Invitations";
 import { Members } from "./Members";
+import { WorkPolicy } from "./WorkPolicy";
 
 function OrganizationNameForm({ org }: { org: Organization }): JSX.Element {
 	const changeOrganization = useOrganizationChange();
@@ -118,6 +120,7 @@ export function OrganizationSettings({
 }: {
 	org: Organization;
 }): JSX.Element {
+	const { account } = useAccountSession();
 	return (
 		<SettingsPage title={`${org.name} settings`}>
 			<SettingsSection title="General">
@@ -130,6 +133,7 @@ export function OrganizationSettings({
 					</dl>
 				)}
 			</SettingsSection>
+			{org.isAdmin && <WorkPolicy organization={org} email={account.email} />}
 			<Members
 				organizationId={org.id}
 				isAdmin={org.isAdmin}

@@ -20,6 +20,10 @@ export function useAuthentication(): Authentication {
 	return useBackendServices().authentication;
 }
 
+export function useFederation() {
+	return useBackendServices().federation;
+}
+
 export function useSessionNotifier(): SessionNotifier {
 	return useBackendServices().sessionNotifier;
 }

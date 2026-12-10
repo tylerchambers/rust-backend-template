@@ -17,11 +17,14 @@ const organizationSummary = createdOrganization.extend({
 });
 const organizationsPage = z
 	.array(
-		organizationSummary.transform(({ id, name, is_admin }) => ({
-			id,
-			name,
-			isAdmin: is_admin,
-		})),
+		organizationSummary
+			.extend({ work_sso_required: z.boolean() })
+			.transform(({ id, name, is_admin, work_sso_required }) => ({
+				workSsoRequired: work_sso_required,
+				id,
+				name,
+				isAdmin: is_admin,
+			})),
 	)
 	.max(workspacePageSize);
 const organizationSchema = organizationSummary

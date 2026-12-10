@@ -278,6 +278,20 @@ export class AdminApi {
 		});
 	}
 
+	async recoverSso(organization: string, input: string): Promise<void> {
+		const reason = auditReason.parse(input);
+		const request = this.client.POST(
+			"/v1/admin/organizations/{organization}/sso/recover",
+			{
+				params: { path: { organization }, header: await this.headers() },
+				body: { reason },
+				redirect: "error",
+				parseAs: "text",
+			},
+		);
+		await this.finishChange(request, {});
+	}
+
 	async provision(email: string, input: string): Promise<void> {
 		const body = { email: email.trim(), reason: auditReason.parse(input) };
 		const request = this.client.POST("/v1/admin/operators", {
