@@ -150,9 +150,7 @@ impl IdentityRepository for Database {
         email: &str,
         secrets: &dyn Secrets,
     ) -> Result<(LoginChallenge, LoginAudience), Error> {
-        let mut tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let mut tx = self.begin("auth").await?;
         lock_mailboxes(&mut tx, email, None).await?;
         let result = self.store_login_challenge(&mut tx, email, secrets).await;
         if result.is_ok() || matches!(result, Err(Error::RateLimited)) {
@@ -197,9 +195,7 @@ impl IdentityRepository for Database {
         // Debit before checking whether a challenge exists. Invalid guesses and
         // replayed proofs must survive a failed or rolled-back consumption.
         admit_budget(&self.pool, &format!("confirm-email:{mailbox}"), 5).await?;
-        let mut tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let mut tx = self.begin("auth").await?;
         lock_mailboxes(&mut tx, &mailbox, None).await?;
         let stored_hash: Vec<u8> = sqlx::query_scalar(
             "SELECT token_hash FROM magic_links WHERE email=$1 AND consumed_at IS NULL

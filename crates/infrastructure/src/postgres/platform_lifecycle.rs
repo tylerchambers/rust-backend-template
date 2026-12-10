@@ -313,9 +313,7 @@ impl PlatformWrite for Database {
         reason: &str,
     ) -> Result<Option<OrganizationId>, Error> {
         loop {
-            let mut tx = riverqueue::database::begin_postgres(&self.pool)
-                .await
-                .map_err(storage)?;
+            let mut tx = self.begin("platform").await?;
             authorize_operator(&mut tx, token).await?;
             let (mut tx, outcome) = apply_command(self, tx, token, command, correlation).await?;
             let applied = match outcome {

@@ -67,7 +67,7 @@
 								},
 								"patterns": [
 									{
-										"group": ["**/apps/admin/**", "admin"],
+										"group": ["**/apps/admin/**", "**/../admin/**", "admin"],
 										"message": "apps/frontend must remain isolated from apps/admin."
 									}
 								]
@@ -99,7 +99,11 @@
 								},
 								"patterns": [
 									{
-										"group": ["**/apps/frontend/**", "frontend"],
+										"group": [
+											"**/apps/frontend/**",
+											"**/../frontend/**",
+											"frontend"
+										],
 										"message": "apps/admin must remain isolated from apps/frontend."
 									}
 								]
@@ -119,13 +123,17 @@
 							"options": {
 								"patterns": [
 									{
+										"group": ["**/apps/admin/**", "**/../admin/**", "admin"],
+										"message": "apps/frontend must remain isolated from apps/admin."
+									},
+									{
 										"group": [
 											"react",
 											"react-dom",
 											"@tanstack/react-query",
 											"@tanstack/react-router",
 											"@repo/ui",
-											"@repo/ui/*",
+											"@repo/ui/**",
 											"rust-backend-template-sdk",
 											"**/infrastructure/**",
 											"**/application/**",
@@ -149,13 +157,29 @@
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
+								"paths": {
+									"rust-backend-template-sdk": {
+										"importNames": [
+											"AdminClient",
+											"AdminPaths",
+											"BackendClient",
+											"createAdminClient",
+											"createBackendClient"
+										],
+										"message": "apps/frontend must use CustomerClient / createCustomerClient so /v1/admin/* endpoints remain unreachable."
+									}
+								},
 								"patterns": [
+									{
+										"group": ["**/apps/admin/**", "**/../admin/**", "admin"],
+										"message": "apps/frontend must remain isolated from apps/admin."
+									},
 									{
 										"group": [
 											"react",
 											"react-dom",
 											"@tanstack/react-router",
-											"@repo/ui/components/*",
+											"@repo/ui/components/**",
 											"**/application/**",
 											"**/presentation/**",
 											"**/bootstrap/**"
@@ -178,11 +202,27 @@
 							"level": "error",
 							"options": {
 								"paths": {
+									"rust-backend-template-sdk": {
+										"importNames": [
+											"AdminClient",
+											"AdminPaths",
+											"BackendClient",
+											"createAdminClient",
+											"createBackendClient"
+										],
+										"message": "apps/frontend must use CustomerClient / createCustomerClient so /v1/admin/* endpoints remain unreachable."
+									},
 									"@tanstack/react-query": {
 										"importNames": ["useQueryClient"],
 										"message": "Route cache invalidation and mutations through apps/frontend/src/application/* hooks instead of touching QueryClient from presentation components."
 									}
-								}
+								},
+								"patterns": [
+									{
+										"group": ["**/apps/admin/**", "**/../admin/**", "admin"],
+										"message": "apps/frontend must remain isolated from apps/admin."
+									}
+								]
 							}
 						}
 					}
@@ -190,25 +230,38 @@
 			}
 		},
 		{
-			"includes": [
-				"apps/admin/src/api.ts",
-				"apps/admin/src/models.ts",
-				"apps/admin/src/resources.ts",
-				"apps/admin/src/resourcePages.ts",
-				"apps/admin/src/operatorSession.ts",
-				"apps/admin/src/context.ts"
-			],
+			"includes": ["apps/admin/src/**/*.ts"],
 			"linter": {
 				"rules": {
 					"style": {
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
+								"paths": {
+									"rust-backend-template-sdk": {
+										"importNames": [
+											"CustomerClient",
+											"CustomerPaths",
+											"BackendClient",
+											"createCustomerClient",
+											"createBackendClient"
+										],
+										"message": "apps/admin must use AdminClient / createAdminClient so customer /v1/* endpoints remain unreachable."
+									}
+								},
 								"patterns": [
 									{
 										"group": [
+											"**/apps/frontend/**",
+											"**/../frontend/**",
+											"frontend"
+										],
+										"message": "apps/admin must remain isolated from apps/frontend."
+									},
+									{
+										"group": [
 											"react-dom",
-											"@repo/ui/components/*",
+											"@repo/ui/components/**",
 											"./catalog",
 											"./Shell",
 											"./Changes",

@@ -301,6 +301,10 @@ struct LockedIssue<'a> {
 
 #[async_trait]
 impl AuthorizedInvitationIssue for LockedIssue<'_> {
+    async fn abort_preserving_budget(self: Box<Self>) -> Result<(), Error> {
+        Ok(())
+    }
+
     async fn publish(
         self: Box<Self>,
         id: InvitationId,

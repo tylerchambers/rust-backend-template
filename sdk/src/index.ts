@@ -1,12 +1,14 @@
 import createClient, { type Client } from "openapi-fetch";
 import type { paths } from "./schema";
 
+type AdminPath = "/v1/admin" | `/v1/admin/${string}`;
+
 export type AdminPaths = {
-	[K in keyof paths as K extends `/v1/admin/${string}` ? K : never]: paths[K];
+	[K in keyof paths as K extends AdminPath ? K : never]: paths[K];
 };
 
 export type CustomerPaths = {
-	[K in keyof paths as K extends `/v1/admin/${string}` ? never : K]: paths[K];
+	[K in keyof paths as K extends AdminPath ? never : K]: paths[K];
 };
 
 export type BackendClient = Client<paths>;
@@ -104,6 +106,9 @@ export class CsrfBootstrapper {
 			released = true;
 			active.waiters -= 1;
 			if (active.waiters === 0 && reason !== undefined) {
+				if (this.#inFlight === active) {
+					this.#inFlight = null;
+				}
 				active.controller.abort(reason);
 			}
 		};

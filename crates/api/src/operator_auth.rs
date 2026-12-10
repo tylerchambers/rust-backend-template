@@ -191,8 +191,8 @@ pub(crate) async fn provision_operator(
 )]
 pub(crate) async fn revoke_operator(
     Extract(state): Extract<State>,
-    Path(id): Path<Uuid>,
     OperatorToken(token): OperatorToken,
+    Path(id): Path<Uuid>,
     CorrelationId(correlation): CorrelationId,
     Json(input): Json<OperatorRevokeRequest>,
 ) -> Result<StatusCode, ApiError> {

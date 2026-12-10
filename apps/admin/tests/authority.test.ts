@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createAdminClient } from "rust-backend-template-sdk";
+import { CsrfBootstrapper, createAdminClient } from "rust-backend-template-sdk";
 import { AdminApi, ChangeError, csrfCookie } from "../src/api";
 import { projects } from "../src/catalog";
 
@@ -204,4 +204,34 @@ test("concurrent operator writes share a single CSRF bootstrap request", async (
 	releaseBootstrap();
 	await Promise.all([first, second]);
 	expect(bootstraps).toBe(1);
+});
+
+test("a new CSRF bootstrap starts cleanly immediately after the final waiter aborts", async () => {
+	let calls = 0;
+	const bootstrapper = new CsrfBootstrapper(
+		(signal) =>
+			new Promise<void>((resolve, reject) => {
+				calls += 1;
+				if (calls === 1) {
+					signal.addEventListener(
+						"abort",
+						() =>
+							reject(
+								signal.reason ?? new DOMException("Aborted", "AbortError"),
+							),
+						{ once: true },
+					);
+					return;
+				}
+				resolve();
+			}),
+	);
+	const controller = new AbortController();
+	const first = bootstrapper.run(controller.signal);
+	controller.abort(new DOMException("Cancelled", "AbortError"));
+	// Immediately start a second bootstrap before the first fetch's rejection microtask settles.
+	const second = bootstrapper.run();
+	await expect(first).rejects.toThrow("Cancelled");
+	await expect(second).resolves.toBeUndefined();
+	expect(calls).toBe(2);
 });

@@ -88,7 +88,12 @@ test("JavaScript workspaces depend only on permitted internal and framework pack
 	]);
 	for (const [manifestPath, rule] of Object.entries(jsWorkspaceRules)) {
 		const manifest = await Bun.file(manifestPath).json();
-		const deps = Object.keys(manifest.dependencies ?? {});
+		const deps = [
+			...Object.keys(manifest.dependencies ?? {}),
+			...Object.keys(manifest.devDependencies ?? {}),
+			...Object.keys(manifest.peerDependencies ?? {}),
+			...Object.keys(manifest.optionalDependencies ?? {}),
+		];
 		for (const dep of deps) {
 			const edge = `${manifest.name} -> ${dep}`;
 			expect(rule.forbidden, edge).not.toContain(dep);

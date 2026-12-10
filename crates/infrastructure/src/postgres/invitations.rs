@@ -4,7 +4,10 @@ use super::{
     authority::{Prechecked, live_email, lock_actor},
     errors,
     notifications::claim_invitation_notice,
-    transaction::{TenantWork, select_tenant, set_invitation_recipient, set_notification_user},
+    transaction::{
+        TenantWork, set_invitation_recipient, set_recipient_and_notification_user,
+        set_tenant_and_clear_recipient,
+    },
 };
 use application::Actor;
 use application::authority::{PrecheckedAuthority, UsersLockedAdminAuthority};
@@ -257,10 +260,7 @@ impl Database {
         .ok_or(Error::NotFound)?;
 
         // Switch to exactly the discovered tenant, dropping mailbox visibility.
-        set_invitation_recipient(&mut tx, None)
-            .await
-            .map_err(storage)?;
-        select_tenant(&mut tx, organization)
+        set_tenant_and_clear_recipient(&mut tx, organization)
             .await
             .map_err(storage)?;
         let mut work = TenantWork {
@@ -289,10 +289,7 @@ impl Database {
         // Claim and dismiss the original notice while the verified mailbox can
         // still see it. Failure of the subsequent invitation transition (including
         // expiry), membership, or audit rolls the claim back in this transaction.
-        set_invitation_recipient(&mut work.tx, Some(&email))
-            .await
-            .map_err(storage)?;
-        set_notification_user(&mut work.tx, actor.user_id.into_uuid())
+        set_recipient_and_notification_user(&mut work.tx, &email, actor.user_id.into_uuid())
             .await
             .map_err(storage)?;
         claim_invitation_notice(&mut work.tx, id, organization, actor.user_id, outcome).await?;
@@ -366,6 +363,12 @@ struct LockedIssue<'a> {
 
 #[async_trait::async_trait]
 impl AuthorizedInvitationIssue for LockedIssue<'_> {
+    async fn abort_preserving_budget(self: Box<Self>) -> Result<(), Error> {
+        // No invitation rows have been written yet; committing persists only
+        // the durable organization budget debit and releases row locks.
+        self.work.tx.commit().await.map_err(storage)
+    }
+
     async fn publish(
         self: Box<Self>,
         id: InvitationId,

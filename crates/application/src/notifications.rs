@@ -29,8 +29,8 @@ pub trait NotificationTransaction: Send {
     async fn mark_notification_read(&mut self, id: NotificationId) -> Result<(), Error>;
     async fn dismiss_notification(&mut self, id: NotificationId) -> Result<(), Error>;
     async fn commit(self: Box<Self>) -> Result<(), Error>;
-    /// Revalidate the actor immediately before committing a state transition.
-    async fn commit_change(self: Box<Self>, actor: &Actor) -> Result<(), Error>;
+    /// Revalidate the bound actor immediately before committing a state transition.
+    async fn commit_change(self: Box<Self>) -> Result<(), Error>;
 }
 
 #[async_trait]
@@ -91,7 +91,7 @@ impl Notifications {
             return Err(Error::Conflict);
         }
         tx.mark_notification_read(id).await?;
-        tx.commit_change(actor).await
+        tx.commit_change().await
     }
 
     /// Dismiss a notification for this user only. Dismissal is idempotent and terminal.
@@ -104,6 +104,6 @@ impl Notifications {
         if tx.notification_state(id).await?.is_visible() {
             tx.dismiss_notification(id).await?;
         }
-        tx.commit_change(actor).await
+        tx.commit_change().await
     }
 }

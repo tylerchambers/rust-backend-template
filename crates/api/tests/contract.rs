@@ -239,26 +239,33 @@ fn every_request_body_schema_forbids_unknown_fields() {
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
     for (path, item) in contract["paths"].as_object().unwrap() {
         for (method, operation) in item.as_object().unwrap() {
-            let Some(reference) =
-                operation["requestBody"]["content"]["application/json"]["schema"]["$ref"].as_str()
-            else {
+            let Some(request_body) = operation.get("requestBody") else {
                 continue;
             };
-            let name = reference
-                .strip_prefix("#/components/schemas/")
-                .unwrap_or_else(|| panic!("{method} {path}: unexpected $ref {reference}"));
-            let schema = &contract["components"]["schemas"][name];
+            let schema_value = &request_body["content"]["application/json"]["schema"];
+            assert!(
+                schema_value.is_object(),
+                "{method} {path}: requestBody must define an application/json schema"
+            );
+            let (label, schema) = if let Some(reference) = schema_value["$ref"].as_str() {
+                let name = reference
+                    .strip_prefix("#/components/schemas/")
+                    .unwrap_or_else(|| panic!("{method} {path}: unexpected $ref {reference}"));
+                (name, &contract["components"]["schemas"][name])
+            } else {
+                ("inline schema", schema_value)
+            };
             if let Some(variants) = schema["oneOf"].as_array() {
                 for variant in variants {
                     assert_eq!(
                         variant["additionalProperties"], false,
-                        "{method} {path}: {name} variant must forbid unknown fields"
+                        "{method} {path}: {label} variant must forbid unknown fields"
                     );
                 }
             } else {
                 assert_eq!(
                     schema["additionalProperties"], false,
-                    "{method} {path}: {name} must forbid unknown fields"
+                    "{method} {path}: {label} must forbid unknown fields"
                 );
             }
         }

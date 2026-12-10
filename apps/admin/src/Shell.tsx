@@ -67,7 +67,7 @@ function SignedIn({
 			queryCache: new QueryCache({ onError: check }),
 			mutationCache: new MutationCache({ onError: check }),
 			defaultOptions: {
-				queries: { retry: false },
+				queries: { retry: false, refetchOnWindowFocus: false },
 				mutations: { retry: false, networkMode: "always" },
 			},
 		});
@@ -187,6 +187,9 @@ export function SessionGate({
 		queryFn: ({ signal }) => api.me(signal),
 		retry: false,
 		networkMode: "always",
+		staleTime: 0,
+		gcTime: 0,
+		refetchOnWindowFocus: false,
 	});
 	const { refetch } = session;
 	const channelRef = useRef<BroadcastChannel | null>(null);
@@ -194,7 +197,7 @@ export function SessionGate({
 	useEffect(() => {
 		const recheck = () => {
 			if (document.visibilityState === "hidden") return;
-			void refetch();
+			void refetch({ cancelRefetch: false });
 		};
 		window.addEventListener("focus", recheck);
 		document.addEventListener("visibilitychange", recheck);

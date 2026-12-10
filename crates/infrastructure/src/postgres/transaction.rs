@@ -70,6 +70,36 @@ pub(super) async fn set_notification_user(
     Ok(())
 }
 
+pub(super) async fn set_tenant_and_clear_recipient(
+    tx: &mut Transaction<'_, Postgres>,
+    organization: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT set_config('app.invitation_recipient','',true), \
+                set_config('app.organization_id',$1::uuid::text,true)",
+    )
+    .bind(organization)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn set_recipient_and_notification_user(
+    tx: &mut Transaction<'_, Postgres>,
+    email: &str,
+    user: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT set_config('app.invitation_recipient',$1,true), \
+                set_config('app.notification_user_id',$2::uuid::text,true)",
+    )
+    .bind(email)
+    .bind(user)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 pub(super) async fn set_discovery_and_recipient(
     tx: &mut Transaction<'_, Postgres>,
     user: Option<Uuid>,

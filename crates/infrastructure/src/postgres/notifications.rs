@@ -16,7 +16,7 @@ fn storage(error: sqlx::Error) -> Error {
 /// Account-scoped notification transaction bound to the validated caller.
 struct NotificationWork {
     tx: Transaction<'static, Postgres>,
-    user_id: UserId,
+    actor: application::Actor,
 }
 
 #[derive(sqlx::FromRow)]
@@ -109,7 +109,7 @@ impl NotificationUnitOfWork for Database {
             .map_err(storage)?;
         Ok(Box::new(NotificationWork {
             tx,
-            user_id: actor.user_id,
+            actor: actor.clone(),
         }))
     }
 }
@@ -142,7 +142,7 @@ impl NotificationTransaction for NotificationWork {
             ORDER BY n.occurred_at DESC,n.id DESC LIMIT 50
             ",
         )
-        .bind(self.user_id.into_uuid())
+        .bind(self.actor.user_id.into_uuid())
         .bind(after.map(|cursor| cursor.id.into_uuid()))
         .bind(filter.as_str())
         .bind(after.map(|cursor| jiff_sqlx::Timestamp::from(cursor.occurred_at)))
@@ -161,7 +161,7 @@ impl NotificationTransaction for NotificationWork {
             WHERE s.dismissed_at IS NULL
             ",
         )
-        .bind(self.user_id.into_uuid())
+        .bind(self.actor.user_id.into_uuid())
         .fetch_one(&mut *self.tx)
         .await
         .map_err(storage)?;
@@ -179,7 +179,7 @@ impl NotificationTransaction for NotificationWork {
                 WHERE n.id=$2
                 ",
             )
-            .bind(self.user_id.into_uuid())
+            .bind(self.actor.user_id.into_uuid())
             .bind(id.into_uuid())
             .fetch_optional(&mut *self.tx)
             .await
@@ -202,7 +202,7 @@ impl NotificationTransaction for NotificationWork {
             ",
         )
         .bind(id.into_uuid())
-        .bind(self.user_id.into_uuid())
+        .bind(self.actor.user_id.into_uuid())
         .execute(&mut *self.tx)
         .await
         .map_err(storage)?
@@ -224,7 +224,7 @@ impl NotificationTransaction for NotificationWork {
             ",
         )
         .bind(id.into_uuid())
-        .bind(self.user_id.into_uuid())
+        .bind(self.actor.user_id.into_uuid())
         .execute(&mut *self.tx)
         .await
         .map_err(storage)?;
@@ -235,8 +235,8 @@ impl NotificationTransaction for NotificationWork {
         self.tx.commit().await.map_err(storage)
     }
 
-    async fn commit_change(mut self: Box<Self>, actor: &application::Actor) -> Result<(), Error> {
-        super::authority::live_email(&mut self.tx, actor)
+    async fn commit_change(mut self: Box<Self>) -> Result<(), Error> {
+        super::authority::live_email(&mut self.tx, &self.actor)
             .await?
             .ok_or(Error::Unauthenticated)?;
         self.tx.commit().await.map_err(storage)

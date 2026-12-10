@@ -234,9 +234,7 @@ impl Database {
         proof: &str,
     ) -> Result<(), Error> {
         let hash = token_hash(session);
-        let mut tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let mut tx = self.begin("accounts").await?;
         let caller = Caller::resolve(&mut *tx, &hash).await?;
         caller.check_email_change(email)?;
         caller.lock_identity(&mut tx).await?;
@@ -291,9 +289,7 @@ impl Database {
         let hash = token_hash(session);
         let proof_hash = token_hash(proof);
         let (mut tx, caller, proposed, orgs) = loop {
-            let mut tx = riverqueue::database::begin_postgres(&self.pool)
-                .await
-                .map_err(storage)?;
+            let mut tx = self.begin("accounts").await?;
             let caller = Caller::resolve(&mut *tx, &hash).await?;
             // Re-read and consume after locks; never lock an address supplied by the confirmer.
             let proposed: String = sqlx::query_scalar(
@@ -356,9 +352,7 @@ impl Database {
         &self,
         actor: &application::Actor,
     ) -> Result<Vec<application::authentication::DeletionBlocker>, Error> {
-        let mut tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let mut tx = self.begin("accounts").await?;
         super::authority::lock_actor(&mut tx, actor).await?;
         super::authority::live_email(&mut tx, actor)
             .await?
@@ -396,9 +390,7 @@ impl Database {
         reviewed_archived: bool,
         correlation: Uuid,
     ) -> Result<(), Error> {
-        let mut tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let mut tx = self.begin("accounts").await?;
         sqlx::query("SELECT public.delete_account_exit_organization($1,$2,$3,$4)")
             .bind(organization.into_uuid())
             .bind(session)
@@ -431,9 +423,7 @@ impl Database {
     ) -> Result<(), Error> {
         let hash = token_hash(session);
         loop {
-            let mut tx = riverqueue::database::begin_postgres(&self.pool)
-                .await
-                .map_err(storage)?;
+            let mut tx = self.begin("accounts").await?;
             let caller = Caller::resolve(&mut *tx, &hash).await?;
             caller.require_recent_sign_in(&mut tx).await?;
             let Some(current) = caller.lock_for_release(&mut tx, None).await? else {

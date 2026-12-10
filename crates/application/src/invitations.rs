@@ -35,6 +35,9 @@ pub trait AuthorizedInvitationIssue: Send {
         expires_at: jiff::Timestamp,
         correlation_id: Uuid,
     ) -> Result<Box<dyn TenantTransaction>, Error>;
+    /// Commit only the durable organization budget debit when an external check
+    /// rejects after issuance authorization, before any invitation is written.
+    async fn abort_preserving_budget(self: Box<Self>) -> Result<(), Error>;
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AcceptedInvitation {
@@ -181,8 +184,11 @@ impl Invitations {
             .await?
             .authorize_issuance(actor, &email)
             .await?;
-        if let Some(limiter) = &self.limiter {
-            limiter.admit(RateLimitKey::Invite(&email)).await?;
+        if let Some(limiter) = &self.limiter
+            && let Err(error) = limiter.admit(RateLimitKey::Invite(&email)).await
+        {
+            issuer.abort_preserving_budget().await?;
+            return Err(error);
         }
         let id = self.ids.invitation();
         let mut tx = issuer

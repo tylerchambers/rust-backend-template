@@ -300,7 +300,7 @@ macro_rules! lifecycle {
     ($handler:ident, $path:literal, $body:ident, $id:ty, $command:ident) => {
         #[utoipa::path(post, path=$path, tag="Platform administration", security(("operator"=[])), params(("id"=Uuid,Path), ("Origin"=String,Header,description="Exact configured admin origin"), ("x-csrf-token"=String,Header,description="Must match the CSRF cookie")), request_body=$body,
             responses((status=204,description="Transition and administrative audit event committed"),(status="default",description="Request rejected or unavailable",body=ErrorBody)))]
-        pub(crate) async fn $handler(Extract(state): Extract<State>, Path(id): Path<Uuid>, OperatorToken(token): OperatorToken, CorrelationId(correlation): CorrelationId, Json(body): Json<$body>) -> Result<StatusCode, ApiError> {
+        pub(crate) async fn $handler(Extract(state): Extract<State>, OperatorToken(token): OperatorToken, Path(id): Path<Uuid>, CorrelationId(correlation): CorrelationId, Json(body): Json<$body>) -> Result<StatusCode, ApiError> {
             let command = PlatformCommand::$command(<$id>::from(id));
             state.platform.change(&token, command, correlation, &body.reason).await?;
             Ok(StatusCode::NO_CONTENT)
@@ -309,7 +309,7 @@ macro_rules! lifecycle {
     ($handler:ident, $path:literal, $body:ident, $id:ty, $command:ident, version) => {
         #[utoipa::path(post, path=$path, tag="Platform administration", security(("operator"=[])), params(("id"=Uuid,Path), ("Origin"=String,Header,description="Exact configured admin origin"), ("x-csrf-token"=String,Header,description="Must match the CSRF cookie")), request_body=$body,
             responses((status=204,description="Transition and administrative audit event committed"),(status="default",description="Request rejected or unavailable",body=ErrorBody)))]
-        pub(crate) async fn $handler(Extract(state): Extract<State>, Path(id): Path<Uuid>, OperatorToken(token): OperatorToken, CorrelationId(correlation): CorrelationId, Json(body): Json<$body>) -> Result<StatusCode, ApiError> {
+        pub(crate) async fn $handler(Extract(state): Extract<State>, OperatorToken(token): OperatorToken, Path(id): Path<Uuid>, CorrelationId(correlation): CorrelationId, Json(body): Json<$body>) -> Result<StatusCode, ApiError> {
             let command = PlatformCommand::$command { id: <$id>::from(id), version: body.version };
             state.platform.change(&token, command, correlation, &body.reason).await?;
             Ok(StatusCode::NO_CONTENT)

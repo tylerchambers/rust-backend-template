@@ -83,3 +83,62 @@ pub(crate) fn operator_signed_out_response() -> Response {
     )
         .into_response()
 }
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "Test assertions must fail immediately on unexpected results"
+)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn single_header_accepts_only_one_utf8_value() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(single_header(&headers, header::ORIGIN), None);
+
+        headers.append(
+            header::ORIGIN,
+            HeaderValue::from_static("https://example.test"),
+        );
+        assert_eq!(
+            single_header(&headers, header::ORIGIN),
+            Some("https://example.test")
+        );
+
+        headers.append(
+            header::ORIGIN,
+            HeaderValue::from_static("https://other.test"),
+        );
+        assert_eq!(single_header(&headers, header::ORIGIN), None);
+
+        let mut invalid = HeaderMap::new();
+        invalid.insert(header::ORIGIN, HeaderValue::from_bytes(&[0xff]).unwrap());
+        assert_eq!(single_header(&invalid, header::ORIGIN), None);
+    }
+
+    #[test]
+    fn cookie_rejects_duplicate_and_malformed_values() {
+        let mut headers = HeaderMap::new();
+        headers.append(
+            header::COOKIE,
+            HeaderValue::from_static("__Host-operator=abc; other=1"),
+        );
+        assert_eq!(cookie(&headers, "__Host-operator").as_deref(), Some("abc"));
+        assert_eq!(cookie(&headers, "__Host-session"), None);
+
+        headers.append(
+            header::COOKIE,
+            HeaderValue::from_static("__Host-operator=def"),
+        );
+        assert_eq!(cookie(&headers, "__Host-operator"), None);
+
+        let mut same_header_dup = HeaderMap::new();
+        same_header_dup.insert(
+            header::COOKIE,
+            HeaderValue::from_static("__Host-session=a; __Host-session=b"),
+        );
+        assert_eq!(cookie(&same_header_dup, "__Host-session"), None);
+    }
+}
