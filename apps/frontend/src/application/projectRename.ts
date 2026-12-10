@@ -1,17 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useBackend } from "../../application/backend";
-import { useRenameProject } from "../../application/projectLifecycle";
-import { workspaceName } from "../../domain/workspace";
+import { workspaceName } from "../domain/workspace";
 import {
 	type Project,
 	projectConflictDetail,
-} from "../../infrastructure/projects";
+} from "../infrastructure/projects";
 import {
 	isVersionConflict,
 	isWorkspaceUnavailableToUser,
 	workspaceError,
-} from "../../infrastructure/workspaceResponse";
+} from "../infrastructure/workspaceResponse";
+import { useBackend } from "./backend";
+import { useRenameProject } from "./projectLifecycle";
 
 type Conflict =
 	| { kind: "pending"; fetching: boolean }

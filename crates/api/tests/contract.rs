@@ -4,12 +4,78 @@ const OPERATIONS: &[(&str, &str, &str)] = &[
     ("post", "/v1/auth/request", "request_login"),
     ("post", "/v1/auth/confirm", "confirm"),
     ("get", "/v1/auth/confirmation", "confirmation"),
+    ("post", "/v1/auth/logout", "logout"),
+    ("post", "/v1/admin/auth/request", "operator_request"),
+    ("post", "/v1/admin/auth/confirm", "operator_confirm"),
     (
         "get",
         "/v1/admin/auth/confirmation",
         "operator_confirmation",
     ),
-    ("post", "/v1/auth/logout", "logout"),
+    ("post", "/v1/admin/auth/logout", "operator_logout"),
+    ("get", "/v1/admin/me", "operator_me"),
+    ("post", "/v1/admin/operators", "provision_operator"),
+    ("get", "/v1/admin/operators", "platform_operators"),
+    ("get", "/v1/admin/operators/{id}", "platform_operator"),
+    ("post", "/v1/admin/operators/{id}/revoke", "revoke_operator"),
+    ("get", "/v1/admin/accounts", "platform_accounts"),
+    ("get", "/v1/admin/accounts/{id}", "platform_account"),
+    (
+        "get",
+        "/v1/admin/accounts/{id}/memberships",
+        "account_memberships",
+    ),
+    (
+        "post",
+        "/v1/admin/accounts/{id}/suspend",
+        "suspend_platform_account",
+    ),
+    (
+        "post",
+        "/v1/admin/accounts/{id}/restore",
+        "restore_platform_account",
+    ),
+    ("get", "/v1/admin/organizations", "platform_organizations"),
+    (
+        "get",
+        "/v1/admin/organizations/{id}",
+        "platform_organization",
+    ),
+    (
+        "get",
+        "/v1/admin/organizations/{id}/members",
+        "organization_members",
+    ),
+    (
+        "post",
+        "/v1/admin/organizations/{id}/archive",
+        "archive_platform_organization",
+    ),
+    (
+        "post",
+        "/v1/admin/organizations/{id}/restore",
+        "restore_platform_organization",
+    ),
+    ("get", "/v1/admin/projects", "platform_projects"),
+    ("get", "/v1/admin/projects/{id}", "platform_project"),
+    (
+        "post",
+        "/v1/admin/projects/{id}/archive",
+        "archive_platform_project",
+    ),
+    (
+        "post",
+        "/v1/admin/projects/{id}/restore",
+        "restore_platform_project",
+    ),
+    ("get", "/v1/admin/invitations", "platform_invitations"),
+    ("get", "/v1/admin/invitations/{id}", "platform_invitation"),
+    (
+        "post",
+        "/v1/admin/invitations/{id}/revoke",
+        "revoke_platform_invitation",
+    ),
+    ("get", "/v1/admin/audit-log", "platform_audit_log"),
     ("get", "/v1/me", "get_me"),
     ("delete", "/v1/me", "delete_account"),
     ("get", "/v1/me/deletion-blockers", "deletion_blockers"),
@@ -149,11 +215,60 @@ const OPERATIONS: &[(&str, &str, &str)] = &[
 #[test]
 fn resource_operations_keep_their_routes_and_operation_ids() {
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
+    let total_operations: usize = contract["paths"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|item| item.as_object().unwrap().len())
+        .sum();
+    assert_eq!(
+        total_operations,
+        OPERATIONS.len(),
+        "Every documented OpenAPI operation must be pinned in OPERATIONS"
+    );
     for &(method, path, operation_id) in OPERATIONS {
         assert_eq!(
             contract["paths"][path][method]["operationId"], operation_id,
             "{method} {path}"
         );
+    }
+}
+
+#[test]
+fn every_request_body_schema_forbids_unknown_fields() {
+    let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
+    for (path, item) in contract["paths"].as_object().unwrap() {
+        for (method, operation) in item.as_object().unwrap() {
+            let Some(request_body) = operation.get("requestBody") else {
+                continue;
+            };
+            let schema_value = &request_body["content"]["application/json"]["schema"];
+            assert!(
+                schema_value.is_object(),
+                "{method} {path}: requestBody must define an application/json schema"
+            );
+            let (label, schema) = if let Some(reference) = schema_value["$ref"].as_str() {
+                let name = reference
+                    .strip_prefix("#/components/schemas/")
+                    .unwrap_or_else(|| panic!("{method} {path}: unexpected $ref {reference}"));
+                (name, &contract["components"]["schemas"][name])
+            } else {
+                ("inline schema", schema_value)
+            };
+            if let Some(variants) = schema["oneOf"].as_array() {
+                for variant in variants {
+                    assert_eq!(
+                        variant["additionalProperties"], false,
+                        "{method} {path}: {label} variant must forbid unknown fields"
+                    );
+                }
+            } else {
+                assert_eq!(
+                    schema["additionalProperties"], false,
+                    "{method} {path}: {label} must forbid unknown fields"
+                );
+            }
+        }
     }
 }
 

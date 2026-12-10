@@ -1,15 +1,11 @@
+use crate::cookies::single_header;
 use application::authentication::SignInDetails;
 use axum::http::{HeaderMap, header};
-use std::{borrow::Cow, net::IpAddr};
+use std::borrow::Cow;
 
 /// Match recognizable families only: versions, models and arbitrary header text stay out of storage.
 pub(super) fn device_label(headers: &HeaderMap) -> Cow<'static, str> {
-    let mut agents = headers.get_all(header::USER_AGENT).iter();
-    let agent = agents
-        .next()
-        .filter(|_| agents.next().is_none())
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default();
+    let agent = single_header(headers, header::USER_AGENT).unwrap_or_default();
     let browser = [
         ("Edg/", "Edge"),
         ("EdgA/", "Edge"),
@@ -42,14 +38,6 @@ pub(super) fn device_label(headers: &HeaderMap) -> Cow<'static, str> {
         (Some(name), None) | (None, Some(name)) => Cow::Borrowed(name),
         (None, None) => Cow::Borrowed(SignInDetails::UNKNOWN.device_label),
     }
-}
-
-pub(super) fn country_code(db: &maxminddb::Reader<Vec<u8>>, source: IpAddr) -> Option<&str> {
-    db.lookup(source)
-        .ok()?
-        .decode_path::<&str>(&maxminddb::path!["country", "iso_code"])
-        .ok()?
-        .filter(|code| code.len() == 2 && code.bytes().all(|byte| byte.is_ascii_uppercase()))
 }
 
 #[cfg(test)]

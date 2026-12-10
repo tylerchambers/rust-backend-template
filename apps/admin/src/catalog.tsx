@@ -1,34 +1,31 @@
 import type { DataColumn } from "@repo/ui/components/data-table";
+import { Timestamp } from "@repo/ui/components/timestamp";
 import { Badge } from "@repo/ui/components/ui/badge";
 import type { ReactNode } from "react";
 import type { z } from "zod";
-import {
-	account,
-	auditEvent,
-	invitation,
-	membership,
-	operator,
-	organization,
-	project,
-	type Resource,
-	type Transition,
-} from "./models";
+import type { auditEvent, membership, Resource } from "./models";
 import { RecordLink } from "./navigation";
+import {
+	accountMembershipsSpec,
+	accountSpec,
+	auditSpec,
+	type CollectionSpec,
+	type EntitySpec,
+	invitationSpec,
+	operatorSpec,
+	organizationMembersSpec,
+	organizationSpec,
+	projectSpec,
+} from "./resources";
 
 export type Field<T> = { label: string; show: (row: T) => ReactNode };
-export type TableSpec<T extends Record<string, unknown>> = {
-	schema: z.ZodType<T>;
-	key: (row: T) => string;
+export type TableSpec<T extends Record<string, unknown>> = CollectionSpec<T> & {
 	columns: DataColumn<T>[];
 };
-type LifecycleAction = Transition | string | null;
-export type Entity<T extends { id: string }> = TableSpec<T> & {
-	resource: Resource;
-	noun: string;
-	name: (row: T) => string;
-	fields: Field<T>[];
-	change: (row: T) => LifecycleAction;
-};
+export type Entity<T extends { id: string }> = EntitySpec<T> &
+	TableSpec<T> & {
+		fields: Field<T>[];
+	};
 
 function columns<T extends Record<string, unknown>>(
 	fields: Field<T>[],
@@ -40,29 +37,21 @@ function columns<T extends Record<string, unknown>>(
 		meta: index === 0 ? { kind: "primary" } : { mobileLabel: label },
 	}));
 }
-function entity<T extends { id: string }>(
-	resource: Resource,
-	noun: string,
+
+function presentEntity<T extends { id: string }>(
+	spec: EntitySpec<T>,
 	primaryLabel: string,
-	schema: z.ZodType<T>,
-	name: (row: NoInfer<T>) => string,
 	fields: Field<NoInfer<T>>[],
-	change: (row: NoInfer<T>) => LifecycleAction,
 ): Entity<T> {
 	return {
-		resource,
-		noun,
-		schema,
-		name,
+		...spec,
 		fields,
-		change,
-		key: (row) => row.id,
 		columns: columns<T>([
 			{
 				label: primaryLabel,
 				show: (row) => (
-					<RecordLink resource={resource} id={row.id}>
-						{name(row)}
+					<RecordLink resource={spec.resource} id={row.id}>
+						{spec.name(row)}
 					</RecordLink>
 				),
 			},
@@ -70,17 +59,7 @@ function entity<T extends { id: string }>(
 		]),
 	};
 }
-const dateFormat = new Intl.DateTimeFormat(undefined, {
-	dateStyle: "medium",
-	timeStyle: "medium",
-});
-function time(value: string): ReactNode {
-	return (
-		<time dateTime={value} title={value}>
-			{dateFormat.format(new Date(value))}
-		</time>
-	);
-}
+
 function state(active: boolean, yes: string, no: string): ReactNode {
 	return (
 		<Badge variant={active ? "success" : "secondary"}>
@@ -88,6 +67,7 @@ function state(active: boolean, yes: string, no: string): ReactNode {
 		</Badge>
 	);
 }
+
 function owner(row: {
 	organization_id: string;
 	organization_name: string;
@@ -98,127 +78,70 @@ function owner(row: {
 		</RecordLink>
 	);
 }
+
 function role(row: { is_admin: boolean }): string {
 	return row.is_admin ? "Administrator" : "Member";
 }
 
-export const accounts = entity(
-	"accounts",
-	"Account",
-	"Email",
-	account,
-	(row) => row.email,
-	[
-		{
-			label: "Status",
-			show: (row) => state(!row.disabled, "Active", "Suspended"),
-		},
-		{ label: "Verified", show: (row) => time(row.verified_at) },
-	],
-	(row) => ({
-		resource: "accounts",
-		id: row.id,
-		action: row.disabled ? "restore" : "suspend",
-	}),
-);
-export const organizations = entity(
-	"organizations",
-	"Organization",
-	"Name",
-	organization,
-	(row) => row.name,
-	[
-		{
-			label: "Status",
-			show: (row) => state(!row.archived, "Active", "Archived"),
-		},
-	],
-	(row) => ({
-		resource: "organizations",
-		id: row.id,
-		action: row.archived ? "restore" : "archive",
-	}),
-);
-export const projects = entity(
-	"projects",
-	"Project",
-	"Name",
-	project,
-	(row) => row.name,
-	[
-		{ label: "Organization", show: owner },
-		{
-			label: "Status",
-			show: (row) => state(!row.archived, "Active", "Archived"),
-		},
-		{ label: "Version", show: (row) => row.version },
-	],
-	(row) =>
-		row.organization_archived
-			? "Restore the organization before changing this project."
-			: {
-					resource: "projects",
-					id: row.id,
-					version: row.version,
-					action: row.archived ? "restore" : "archive",
-				},
-);
-export const invitations = entity(
-	"invitations",
-	"Invitation",
-	"Recipient",
-	invitation,
-	(row) => row.email,
-	[
-		{ label: "Organization", show: owner },
-		{ label: "Role", show: role },
-		{
-			label: "Status",
-			show: (row) => (
-				<Badge variant="outline" className="capitalize">
-					{row.status}
-				</Badge>
-			),
-		},
-		{ label: "Expires", show: (row) => time(row.expires_at) },
-	],
-	(row) => {
-		if (row.status !== "pending") return null;
-		return row.organization_archived
-			? "Restore the organization before revoking this invitation."
-			: { resource: "invitations", id: row.id, action: "revoke" };
+export const accounts = presentEntity(accountSpec, "Email", [
+	{
+		label: "Status",
+		show: (row) => state(!row.disabled, "Active", "Suspended"),
 	},
-);
-export const operators = entity(
-	"operators",
-	"Operator",
-	"Email",
-	operator,
-	(row) => row.email,
-	[
-		{
-			label: "Access",
-			show: (row) => state(!row.revoked, "Active", "Revoked"),
-		},
-		{ label: "Provisioned", show: (row) => time(row.created_at) },
-	],
-	(row) =>
-		row.revoked
-			? null
-			: { resource: "operators", id: row.id, action: "revoke" },
-);
+	{ label: "Verified", show: (row) => <Timestamp value={row.verified_at} /> },
+]);
+
+export const organizations = presentEntity(organizationSpec, "Name", [
+	{
+		label: "Status",
+		show: (row) => state(!row.archived, "Active", "Archived"),
+	},
+]);
+
+export const projects = presentEntity(projectSpec, "Name", [
+	{ label: "Organization", show: owner },
+	{
+		label: "Status",
+		show: (row) => state(!row.archived, "Active", "Archived"),
+	},
+	{ label: "Version", show: (row) => row.version },
+]);
+
+export const invitations = presentEntity(invitationSpec, "Recipient", [
+	{ label: "Organization", show: owner },
+	{ label: "Role", show: role },
+	{
+		label: "Status",
+		show: (row) => (
+			<Badge variant="outline" className="capitalize">
+				{row.status}
+			</Badge>
+		),
+	},
+	{ label: "Expires", show: (row) => <Timestamp value={row.expires_at} /> },
+]);
+
+export const operators = presentEntity(operatorSpec, "Email", [
+	{
+		label: "Access",
+		show: (row) => state(!row.revoked, "Active", "Revoked"),
+	},
+	{
+		label: "Provisioned",
+		show: (row) => <Timestamp value={row.created_at} />,
+	},
+]);
 
 export const accountMemberships: TableSpec<z.infer<typeof membership>> = {
-	schema: membership,
-	key: (row) => row.organization_id,
+	...accountMembershipsSpec,
 	columns: columns<z.infer<typeof membership>>([
 		{ label: "Organization", show: owner },
 		{ label: "Role", show: role },
 	]),
 };
+
 export const organizationMembers: TableSpec<z.infer<typeof membership>> = {
-	schema: membership,
-	key: (row) => row.account_id,
+	...organizationMembersSpec,
 	columns: columns<z.infer<typeof membership>>([
 		{
 			label: "Account",
@@ -243,15 +166,15 @@ const targetCollections: Readonly<Record<string, Resource>> = {
 	invitation: "invitations",
 	operator: "operators",
 };
+
 export const audit: TableSpec<z.infer<typeof auditEvent>> = {
-	schema: auditEvent,
-	key: (row) => row.id,
+	...auditSpec,
 	columns: columns([
 		{
 			label: "When / Action",
 			show: (row) => (
 				<div>
-					{time(row.occurred_at)}
+					<Timestamp value={row.occurred_at} />
 					<div className="text-xs font-normal text-secondary-foreground">
 						{row.action}
 					</div>

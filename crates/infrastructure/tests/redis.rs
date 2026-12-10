@@ -4,9 +4,9 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
-use application::authentication::SecurityLimiter;
+use application::authentication::{RateLimitKey, SecurityLimiter};
 use application::projects::ProjectCache;
-use domain::Project;
+use domain::{EmailAddress, Project};
 use infrastructure::redis::RedisAdapters;
 use uuid::Uuid;
 #[tokio::test]
@@ -31,15 +31,15 @@ async fn cache_is_tenant_scoped_and_security_limiter_fails_closed() {
     assert!(redis.get(b).await.unwrap().is_none());
     redis.invalidate(a).await.unwrap();
     assert!(redis.get(a).await.unwrap().is_none());
-    let key = Uuid::now_v7().to_string();
+    let email = EmailAddress::parse(&format!("{}@example.test", Uuid::now_v7())).unwrap();
     for _ in 0..5 {
-        redis.admit(&key).await.unwrap();
+        redis.admit(RateLimitKey::Login(&email)).await.unwrap();
     }
-    assert!(redis.admit(&key).await.is_err());
-    let broken = format!("broken-{key}");
+    assert!(redis.admit(RateLimitKey::Login(&email)).await.is_err());
+    let broken = EmailAddress::parse(&format!("broken-{}@example.test", Uuid::now_v7())).unwrap();
     let redis_key = format!(
         "rust-backend-template:integration:auth:{}",
-        hex::encode(infrastructure::postgres::token_hash(&broken))
+        hex::encode(infrastructure::postgres::token_hash(broken.as_str()))
     );
     redis::cmd("SET")
         .arg(&redis_key)
@@ -47,7 +47,7 @@ async fn cache_is_tenant_scoped_and_security_limiter_fails_closed() {
         .query_async::<()>(&mut connection)
         .await
         .unwrap();
-    assert!(redis.admit(&broken).await.is_err());
+    assert!(redis.admit(RateLimitKey::Login(&broken)).await.is_err());
     let mut registry = prometheus_client::registry::Registry::default();
     redis.register_metrics(&mut registry);
     let mut metrics = String::new();

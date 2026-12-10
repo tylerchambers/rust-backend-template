@@ -1,11 +1,15 @@
 import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { createBackendClient } from "rust-backend-template-sdk";
+import { createAdminClient } from "rust-backend-template-sdk";
 import { buildAuditFilter } from "../src/AuditFilter";
 import { AdminApi } from "../src/api";
-import { accountMemberships, invitations, projects } from "../src/catalog";
 import { project } from "../src/models";
 import { resourcePages } from "../src/resourcePages";
+import {
+	accountMembershipsSpec,
+	invitationSpec,
+	projectSpec,
+} from "../src/resources";
 
 const origin = "https://installation.example.test";
 const org = "019d2fa2-99f8-7d09-87ba-12df307e99ed";
@@ -20,7 +24,7 @@ test("account memberships page by organization ID rather than repeatedly fetchin
 		is_admin: false,
 		email: "account@example.test",
 	}));
-	const client = createBackendClient(
+	const client = createAdminClient(
 		origin,
 		() => "",
 		async (request) => {
@@ -40,7 +44,7 @@ test("account memberships page by organization ID rather than repeatedly fetchin
 		...resourcePages(
 			new AdminApi(client, origin, () => ""),
 			{ resource: "memberships", id },
-			accountMemberships,
+			accountMembershipsSpec,
 			"",
 			{},
 		),
@@ -59,7 +63,7 @@ test("organization-scoped project searches do not reuse global or differently fi
 		archived: false,
 		version: 1,
 	};
-	const client = createBackendClient(
+	const client = createAdminClient(
 		origin,
 		() => "",
 		async (request) => {
@@ -77,7 +81,7 @@ test("organization-scoped project searches do not reuse global or differently fi
 	const api = new AdminApi(client, origin, () => "");
 	const local = { resource: "projects", organization: org } as const;
 	const search = (scope: typeof local | { resource: "projects" }, q: string) =>
-		cache.fetchInfiniteQuery(resourcePages(api, scope, projects, q, {}));
+		cache.fetchInfiniteQuery(resourcePages(api, scope, projectSpec, q, {}));
 	expect((await search(local, "export")).pages.flat()).toEqual([row]);
 	expect(
 		(await search({ resource: "projects" }, "export")).pages.flat(),
@@ -95,7 +99,7 @@ test("an organization detail rejects another tenant’s project instead of offer
 		archived: false,
 		version: 1,
 	};
-	const client = createBackendClient(
+	const client = createAdminClient(
 		origin,
 		() => "",
 		async () => Response.json([row]),
@@ -113,7 +117,7 @@ test("an organization detail rejects another tenant’s project instead of offer
 
 test("a malformed lifecycle version or mismatched detail cannot become an actionable project", async () => {
 	for (const patch of [{ version: "7" }, { id: org }]) {
-		const client = createBackendClient(
+		const client = createAdminClient(
 			origin,
 			() => "",
 			async () =>
@@ -147,10 +151,12 @@ test("archived organizations must be restored before changing their projects or 
 	};
 	for (const archived of [false, true]) {
 		const row = { ...owner, id, name: "Export", version: 3, archived };
-		expect(projects.change(row)).toBe(
+		expect(projectSpec.change(row)).toBe(
 			"Restore the organization before changing this project.",
 		);
-		expect(projects.change({ ...row, organization_archived: false })).toEqual({
+		expect(
+			projectSpec.change({ ...row, organization_archived: false }),
+		).toEqual({
 			resource: "projects",
 			id,
 			action: archived ? "restore" : "archive",
@@ -165,11 +171,11 @@ test("archived organizations must be restored before changing their projects or 
 		status: "pending" as const,
 		expires_at: "2026-12-10T00:00:00Z",
 	};
-	expect(invitations.change(pending)).toBe(
+	expect(invitationSpec.change(pending)).toBe(
 		"Restore the organization before revoking this invitation.",
 	);
 	expect(
-		invitations.change({ ...pending, organization_archived: false }),
+		invitationSpec.change({ ...pending, organization_archived: false }),
 	).toEqual({
 		resource: "invitations",
 		id,
@@ -177,7 +183,7 @@ test("archived organizations must be restored before changing their projects or 
 	});
 	for (const organization_archived of [true, false]) {
 		expect(
-			invitations.change({
+			invitationSpec.change({
 				...pending,
 				organization_archived,
 				status: "expired",

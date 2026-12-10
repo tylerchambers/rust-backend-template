@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
-import { createBackendClient } from "rust-backend-template-sdk";
+import { createCustomerClient } from "rust-backend-template-sdk";
 import {
 	Authentication,
-	AuthenticationError,
 	authenticationMessage,
 } from "../src/infrastructure/authentication";
 import { parseCsrfCookie } from "../src/infrastructure/browser";
 import { createWorkspaceServices } from "../src/infrastructure/workspaceClient";
 import {
+	AuthenticationError,
 	WorkspaceHttpError,
 	workspaceError,
 } from "../src/infrastructure/workspaceResponse";
@@ -33,7 +33,7 @@ function adapter(
 	serve: (request: Request) => Response | Promise<Response>,
 	csrf: () => string = () => cookie,
 ): Authentication {
-	const client = createBackendClient(origin, csrf);
+	const client = createCustomerClient(origin, csrf);
 	client.use({ onRequest: ({ request }) => serve(request) });
 	return new Authentication(client, () => ({
 		Origin: origin,
@@ -204,6 +204,7 @@ test("CSRF cookie parsing tolerates whitespace and rejects duplicate csrf cookie
 		parseCsrfCookie(`__Host-csrf=${cookie}; __Host-csrf=${"b".repeat(64)}`),
 	).toBe("");
 	expect(parseCsrfCookie(`csrf=${cookie}`)).toBe("");
+	expect(parseCsrfCookie(`__Host-csrf=${"z".repeat(64)}`)).toBe("");
 	expect(parseCsrfCookie("other=1")).toBe("");
 });
 

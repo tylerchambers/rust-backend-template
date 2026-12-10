@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { createBackendClient } from "rust-backend-template-sdk";
+import { createCustomerClient } from "rust-backend-template-sdk";
 import {
 	projectList,
 	setProjectArchived,
@@ -18,7 +18,7 @@ test("each archive filter and search term starts its own cursor", async () => {
 		archived: false,
 		version: 4,
 	}));
-	const client = createBackendClient(origin, () => "");
+	const client = createCustomerClient(origin, () => "");
 	const requests: [string | null, string | null, string | null][] = [];
 	client.use({
 		onRequest: ({ request }) => {
@@ -54,7 +54,7 @@ test("each archive filter and search term starts its own cursor", async () => {
 
 test("restoring sends the reviewed version and protected write headers", async () => {
 	const header = { Origin: origin, "x-csrf-token": "current" };
-	const client = createBackendClient(origin, () => header["x-csrf-token"]);
+	const client = createCustomerClient(origin, () => header["x-csrf-token"]);
 	const writes: { method: string; path: string; body: unknown }[] = [];
 	const reviewed = {
 		organizationId: org,

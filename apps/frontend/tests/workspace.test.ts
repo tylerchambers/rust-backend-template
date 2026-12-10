@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import {
-	type BackendClient,
-	createBackendClient,
+	type CustomerClient,
+	createCustomerClient,
 } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { createAccountQueryClient } from "../src/application/accountSession";
@@ -29,8 +29,8 @@ const wireProject = {
 	version: 4,
 };
 
-function serve(read: (url: URL) => unknown): BackendClient {
-	const client = createBackendClient("https://workspace.test", () => "");
+function serve(read: (url: URL) => unknown): CustomerClient {
+	const client = createCustomerClient("https://workspace.test", () => "");
 	client.use({
 		onRequest: ({ request }) => Response.json(read(new URL(request.url))),
 	});
@@ -109,7 +109,7 @@ test("organization and project queries disable caching, reject redirects, and is
 		cache: RequestCache;
 		redirect: RequestRedirect;
 	}[] = [];
-	const client = createBackendClient("https://workspace.test", () => "");
+	const client = createCustomerClient("https://workspace.test", () => "");
 	client.use({
 		onRequest: ({ request }) => {
 			seen.push({
@@ -194,7 +194,7 @@ test("account query client disables focus refetching and invalidates organizatio
 		name: "Org",
 		isAdmin: true,
 	});
-	const forbiddenClient = createBackendClient(
+	const forbiddenClient = createCustomerClient(
 		"https://workspace.test",
 		() => "",
 	);

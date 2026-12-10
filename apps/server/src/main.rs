@@ -32,14 +32,15 @@ async fn server() -> Result<(), Failure> {
     let services = ServerServices::build(&config, &pool).await?;
     let mut state = services.state.with_trusted_proxies(config.trusted_proxies);
     if let Some(path) = config.session_country_db {
-        state = state
-            .with_session_country_db(&path)
+        let lookup = infrastructure::system::MaxMindCountryLookup::open(&path)
             .map_err(|_| Failure::Configuration)?;
+        state = state.with_session_countries(std::sync::Arc::new(lookup));
     }
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await
         .map_err(|_| Failure::ListenerBind)?;
     tracing::info!(operation = "server.ready");
+    let operator_issuer = services.operator_issuer;
     let router = monitored_router(state, services.db, services.redis);
     axum::serve(
         listener,
@@ -48,6 +49,9 @@ async fn server() -> Result<(), Failure> {
     .with_graceful_shutdown(shutdown())
     .await
     .map_err(|_| Failure::Serve)?;
+    if let Some(issuer) = operator_issuer {
+        issuer.close().await;
+    }
     pool.close().await;
     Ok(())
 }

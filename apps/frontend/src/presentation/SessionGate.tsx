@@ -118,6 +118,7 @@ function AccountWorkspace({
 				<div
 					ref={workspaceRef}
 					hidden={verifying}
+					inert={verifying}
 					onFocusCapture={(event) => {
 						if (!verifying && event.target instanceof HTMLElement) {
 							savedFocusRef.current = event.target;

@@ -55,6 +55,40 @@ pub(crate) fn unavailable(error: sqlx::Error, operation: &'static str) -> domain
     domain::Error::Unavailable
 }
 
+/// Map operator SQLSTATE codes (`OP401`/`OP404`/`OP409`) or log a sanitized storage failure.
+pub(crate) fn operator(error: sqlx::Error, operation: &'static str) -> domain::Error {
+    match error
+        .as_database_error()
+        .and_then(sqlx::error::DatabaseError::code)
+        .as_deref()
+    {
+        Some("OP401") => domain::Error::Unauthenticated,
+        Some("OP404") => domain::Error::NotFound,
+        Some("OP409") => domain::Error::Conflict,
+        _ => unavailable(error, operation),
+    }
+}
+
+/// Log a sanitized River queue enqueue failure and return `Unavailable`.
+pub(crate) fn river_unavailable(operation: &'static str) -> domain::Error {
+    tracing::error!(
+        operation,
+        storage_category = "queue",
+        "durable job enqueue failed"
+    );
+    domain::Error::Unavailable
+}
+
+/// Log an unconfigured optional dependency and return `Unavailable`.
+pub(crate) fn unconfigured(operation: &'static str) -> domain::Error {
+    tracing::error!(
+        operation,
+        storage_category = "unconfigured",
+        "optional adapter dependency is not configured"
+    );
+    domain::Error::Unavailable
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

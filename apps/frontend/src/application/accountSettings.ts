@@ -1,10 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-	AuthenticationError,
-	type DeletionBlocker,
-} from "../infrastructure/authentication";
+import type { DeletionBlocker } from "../infrastructure/authentication";
 import { organizationDetailKey } from "../infrastructure/organizations";
 import { sessionChangeKey } from "../infrastructure/sessions";
+import { AuthenticationError } from "../infrastructure/workspaceResponse";
 import { useAccountSession } from "./accountSession";
 import { useAuthentication, useBackend, useSessionNotifier } from "./backend";
 import {

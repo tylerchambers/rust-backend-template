@@ -1,10 +1,11 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
-import type { BackendClient } from "rust-backend-template-sdk";
+import type { CustomerClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { type WriteHeaders, writeHeaders } from "./browser";
 import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import {
 	AuthenticationError,
+	requireStatus,
 	type StatusCopy,
 	WorkspaceHttpError,
 } from "./workspaceResponse";
@@ -50,12 +51,7 @@ export function isSessionUnavailable(error: unknown): boolean {
 	);
 }
 
-function requireStatus(response: Response, expected: number): void {
-	if (response.status === expected) return;
-	throw new WorkspaceHttpError(response.status, sessionCopy);
-}
-
-export function sessionList(client: BackendClient) {
+export function sessionList(client: CustomerClient) {
 	return infiniteQueryOptions({
 		queryKey: sessionListKey,
 		initialPageParam: "",
@@ -67,7 +63,7 @@ export function sessionList(client: BackendClient) {
 				cache: "no-store",
 				redirect: "error",
 			});
-			requireStatus(response, 200);
+			requireStatus(response, 200, sessionCopy);
 			const page = sessionPage.safeParse(data);
 			if (!page.success)
 				throw new AuthenticationError(
@@ -84,7 +80,7 @@ export type SessionChange =
 	| { kind: "revokeAll" };
 
 export async function changeSession(
-	client: BackendClient,
+	client: CustomerClient,
 	change: SessionChange,
 	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
@@ -98,6 +94,7 @@ export async function changeSession(
 			requireStatus(
 				(await client.POST("/v1/auth/sessions/revoke-all", options)).response,
 				204,
+				sessionCopy,
 			);
 			break;
 		case "revoke":
@@ -109,6 +106,7 @@ export async function changeSession(
 					})
 				).response,
 				204,
+				sessionCopy,
 			);
 			break;
 	}

@@ -44,6 +44,241 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": ["apps/frontend/src/**/*.{ts,tsx}"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"rust-backend-template-sdk": {
+										"importNames": [
+											"AdminClient",
+											"AdminPaths",
+											"BackendClient",
+											"createAdminClient",
+											"createBackendClient"
+										],
+										"message": "apps/frontend must use CustomerClient / createCustomerClient so /v1/admin/* endpoints remain unreachable."
+									}
+								},
+								"patterns": [
+									{
+										"group": ["**/apps/admin/**", "**/../admin/**", "admin"],
+										"message": "apps/frontend must remain isolated from apps/admin."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/admin/src/**/*.{ts,tsx}"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"rust-backend-template-sdk": {
+										"importNames": [
+											"CustomerClient",
+											"CustomerPaths",
+											"BackendClient",
+											"createCustomerClient",
+											"createBackendClient"
+										],
+										"message": "apps/admin must use AdminClient / createAdminClient so customer /v1/* endpoints remain unreachable."
+									}
+								},
+								"patterns": [
+									{
+										"group": [
+											"**/apps/frontend/**",
+											"**/../frontend/**",
+											"frontend"
+										],
+										"message": "apps/admin must remain isolated from apps/frontend."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/frontend/src/domain/**/*.{ts,tsx}"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["**/apps/admin/**", "**/../admin/**", "admin"],
+										"message": "apps/frontend must remain isolated from apps/admin."
+									},
+									{
+										"group": [
+											"react",
+											"react-dom",
+											"@tanstack/react-query",
+											"@tanstack/react-router",
+											"@repo/ui",
+											"@repo/ui/**",
+											"rust-backend-template-sdk",
+											"**/infrastructure/**",
+											"**/application/**",
+											"**/presentation/**",
+											"**/bootstrap/**"
+										],
+										"message": "apps/frontend/src/domain must remain pure and independent of React, UI, routing, and infrastructure."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/frontend/src/infrastructure/**/*.{ts,tsx}"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"rust-backend-template-sdk": {
+										"importNames": [
+											"AdminClient",
+											"AdminPaths",
+											"BackendClient",
+											"createAdminClient",
+											"createBackendClient"
+										],
+										"message": "apps/frontend must use CustomerClient / createCustomerClient so /v1/admin/* endpoints remain unreachable."
+									}
+								},
+								"patterns": [
+									{
+										"group": ["**/apps/admin/**", "**/../admin/**", "admin"],
+										"message": "apps/frontend must remain isolated from apps/admin."
+									},
+									{
+										"group": [
+											"react",
+											"react-dom",
+											"@tanstack/react-router",
+											"@repo/ui/components/**",
+											"**/application/**",
+											"**/presentation/**",
+											"**/bootstrap/**"
+										],
+										"message": "apps/frontend/src/infrastructure must not depend on React, routing, UI, application, or presentation layers."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/frontend/src/presentation/**/*.{ts,tsx}"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"rust-backend-template-sdk": {
+										"importNames": [
+											"AdminClient",
+											"AdminPaths",
+											"BackendClient",
+											"createAdminClient",
+											"createBackendClient"
+										],
+										"message": "apps/frontend must use CustomerClient / createCustomerClient so /v1/admin/* endpoints remain unreachable."
+									},
+									"@tanstack/react-query": {
+										"importNames": ["useQueryClient"],
+										"message": "Route cache invalidation and mutations through apps/frontend/src/application/* hooks instead of touching QueryClient from presentation components."
+									}
+								},
+								"patterns": [
+									{
+										"group": ["**/apps/admin/**", "**/../admin/**", "admin"],
+										"message": "apps/frontend must remain isolated from apps/admin."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/admin/src/**/*.ts"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"rust-backend-template-sdk": {
+										"importNames": [
+											"CustomerClient",
+											"CustomerPaths",
+											"BackendClient",
+											"createCustomerClient",
+											"createBackendClient"
+										],
+										"message": "apps/admin must use AdminClient / createAdminClient so customer /v1/* endpoints remain unreachable."
+									}
+								},
+								"patterns": [
+									{
+										"group": [
+											"**/apps/frontend/**",
+											"**/../frontend/**",
+											"frontend"
+										],
+										"message": "apps/admin must remain isolated from apps/frontend."
+									},
+									{
+										"group": [
+											"react-dom",
+											"@repo/ui/components/**",
+											"./catalog",
+											"./Shell",
+											"./Changes",
+											"./CollectionView",
+											"./ResourcePage",
+											"./SignIn",
+											"./AuditFilter",
+											"./navigation"
+										],
+										"message": "Keep apps/admin data, model, and query modules independent of presentation components."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
 		}
 	],
 	"css": {

@@ -1,6 +1,6 @@
 use crate::Actor;
 use async_trait::async_trait;
-use domain::{Error, Notification, NotificationFilter, NotificationId, NotificationState, UserId};
+use domain::{Error, Notification, NotificationFilter, NotificationId, NotificationState};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotificationView {
@@ -15,30 +15,22 @@ pub struct NotificationCursor {
     pub id: NotificationId,
 }
 
+/// Account-scoped notification transaction bound to the authenticated actor from
+/// `NotificationUnitOfWork::begin_notifications`.
 #[async_trait]
 pub trait NotificationTransaction: Send {
     async fn list_notifications(
         &mut self,
-        user: UserId,
         after: Option<NotificationCursor>,
         filter: NotificationFilter,
     ) -> Result<Vec<NotificationView>, Error>;
-    async fn active_notification_count(&mut self, user: UserId) -> Result<u64, Error>;
-    async fn notification_state(
-        &mut self,
-        user: UserId,
-        id: NotificationId,
-    ) -> Result<NotificationState, Error>;
-    async fn mark_notification_read(
-        &mut self,
-        user: UserId,
-        id: NotificationId,
-    ) -> Result<(), Error>;
-    async fn dismiss_notification(&mut self, user: UserId, id: NotificationId)
-    -> Result<(), Error>;
+    async fn active_notification_count(&mut self) -> Result<u64, Error>;
+    async fn notification_state(&mut self, id: NotificationId) -> Result<NotificationState, Error>;
+    async fn mark_notification_read(&mut self, id: NotificationId) -> Result<(), Error>;
+    async fn dismiss_notification(&mut self, id: NotificationId) -> Result<(), Error>;
     async fn commit(self: Box<Self>) -> Result<(), Error>;
-    /// Revalidate the actor immediately before committing a state transition.
-    async fn commit_change(self: Box<Self>, actor: &Actor) -> Result<(), Error>;
+    /// Revalidate the bound actor immediately before committing a state transition.
+    async fn commit_change(self: Box<Self>) -> Result<(), Error>;
 }
 
 #[async_trait]
@@ -72,7 +64,7 @@ impl Notifications {
         filter: NotificationFilter,
     ) -> Result<Vec<NotificationView>, Error> {
         let mut tx = self.uow.begin_notifications(actor).await?;
-        let notifications = tx.list_notifications(actor.user_id, after, filter).await?;
+        let notifications = tx.list_notifications(after, filter).await?;
         tx.commit().await?;
         Ok(notifications)
     }
@@ -83,7 +75,7 @@ impl Notifications {
     /// Rejects stale sessions and propagates storage failures.
     pub async fn active_count(&self, actor: &Actor) -> Result<u64, Error> {
         let mut tx = self.uow.begin_notifications(actor).await?;
-        let count = tx.active_notification_count(actor.user_id).await?;
+        let count = tx.active_notification_count().await?;
         tx.commit().await?;
         Ok(count)
     }
@@ -95,11 +87,11 @@ impl Notifications {
     /// unknown notification or one not addressed to the actor.
     pub async fn mark_read(&self, actor: &Actor, id: NotificationId) -> Result<(), Error> {
         let mut tx = self.uow.begin_notifications(actor).await?;
-        if tx.notification_state(actor.user_id, id).await? == NotificationState::Dismissed {
+        if !tx.notification_state(id).await?.is_visible() {
             return Err(Error::Conflict);
         }
-        tx.mark_notification_read(actor.user_id, id).await?;
-        tx.commit_change(actor).await
+        tx.mark_notification_read(id).await?;
+        tx.commit_change().await
     }
 
     /// Dismiss a notification for this user only. Dismissal is idempotent and terminal.
@@ -109,10 +101,9 @@ impl Notifications {
     /// propagates session and storage failures.
     pub async fn dismiss(&self, actor: &Actor, id: NotificationId) -> Result<(), Error> {
         let mut tx = self.uow.begin_notifications(actor).await?;
-        let state = tx.notification_state(actor.user_id, id).await?;
-        if state != NotificationState::Dismissed {
-            tx.dismiss_notification(actor.user_id, id).await?;
+        if tx.notification_state(id).await?.is_visible() {
+            tx.dismiss_notification(id).await?;
         }
-        tx.commit_change(actor).await
+        tx.commit_change().await
     }
 }

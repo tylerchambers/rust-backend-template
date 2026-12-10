@@ -11,7 +11,22 @@ const layers = {
 	migrate: [],
 };
 
-const frameworkDeps = ["axum", "tower", "tokio", "reqwest", "lettre"];
+const coreForbiddenDeps = [
+	"axum",
+	"tower",
+	"tower-http",
+	"tokio",
+	"reqwest",
+	"lettre",
+	"utoipa",
+	"cookie",
+	"maxminddb",
+	"prometheus-client",
+];
+
+const httpAdapterDeps = ["axum", "tower", "tower-http", "utoipa", "cookie"];
+const persistenceDeps = ["sqlx", "riverqueue", "redis"];
+const apiForbiddenDeps = [...persistenceDeps, "lettre", "reqwest", "maxminddb"];
 
 test("workspace crates inherit lint policy and depend only on permitted layers", async () => {
 	const { packages } =
@@ -26,10 +41,64 @@ test("workspace crates inherit lint policy and depend only on permitted layers",
 			if (Object.hasOwn(layers, name))
 				expect(layers[pkg.name], edge).toContain(name);
 			if (["domain", "application"].includes(pkg.name)) {
-				expect(frameworkDeps, edge).not.toContain(name);
+				expect(coreForbiddenDeps, edge).not.toContain(name);
+				expect(persistenceDeps, edge).not.toContain(name);
 			}
-			if (["domain", "application", "api"].includes(pkg.name)) {
-				expect(["sqlx", "riverqueue", "redis"], edge).not.toContain(name);
+			if (pkg.name === "api") {
+				expect(apiForbiddenDeps, edge).not.toContain(name);
+			}
+			if (["infrastructure", "worker", "migrate"].includes(pkg.name)) {
+				expect(httpAdapterDeps, edge).not.toContain(name);
+			}
+		}
+	}
+});
+
+const jsWorkspaceRules = {
+	"packages/ui/package.json": {
+		allowedInternal: [],
+		forbidden: [
+			"rust-backend-template-sdk",
+			"frontend",
+			"admin",
+			"@tanstack/react-router",
+			"@tanstack/react-query",
+		],
+	},
+	"sdk/package.json": {
+		allowedInternal: [],
+		forbidden: ["@repo/ui", "frontend", "admin", "react", "react-dom"],
+	},
+	"apps/frontend/package.json": {
+		allowedInternal: ["@repo/ui", "rust-backend-template-sdk"],
+		forbidden: ["admin"],
+	},
+	"apps/admin/package.json": {
+		allowedInternal: ["@repo/ui", "rust-backend-template-sdk"],
+		forbidden: ["frontend"],
+	},
+};
+
+test("JavaScript workspaces depend only on permitted internal and framework packages", async () => {
+	const internalNames = new Set([
+		"@repo/ui",
+		"rust-backend-template-sdk",
+		"frontend",
+		"admin",
+	]);
+	for (const [manifestPath, rule] of Object.entries(jsWorkspaceRules)) {
+		const manifest = await Bun.file(manifestPath).json();
+		const deps = [
+			...Object.keys(manifest.dependencies ?? {}),
+			...Object.keys(manifest.devDependencies ?? {}),
+			...Object.keys(manifest.peerDependencies ?? {}),
+			...Object.keys(manifest.optionalDependencies ?? {}),
+		];
+		for (const dep of deps) {
+			const edge = `${manifest.name} -> ${dep}`;
+			expect(rule.forbidden, edge).not.toContain(dep);
+			if (internalNames.has(dep)) {
+				expect(rule.allowedInternal, edge).toContain(dep);
 			}
 		}
 	}

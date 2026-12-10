@@ -1,17 +1,18 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
+import { nextPageCursor } from "rust-backend-template-sdk";
 import type { AdminApi } from "./api";
-import type { TableSpec } from "./catalog";
 import type { AuditFilters, ListScope } from "./models";
+import { type CollectionSpec, resourceListKey } from "./resources";
 
 export function resourcePages<T extends Record<string, unknown>>(
 	api: AdminApi,
 	scope: ListScope,
-	spec: TableSpec<T>,
+	spec: CollectionSpec<T>,
 	q: string,
 	filters: AuditFilters,
 ) {
 	return infiniteQueryOptions({
-		queryKey: ["list", scope, q, filters] as const,
+		queryKey: resourceListKey(scope, q, filters),
 		initialPageParam: "",
 		gcTime: 0,
 		queryFn: ({ pageParam, signal }) =>
@@ -21,11 +22,6 @@ export function resourcePages<T extends Record<string, unknown>>(
 				spec.schema,
 				signal,
 			),
-		getNextPageParam: (page) => {
-			const last = page.at(-1);
-			return page.length === 50 && last !== undefined
-				? spec.key(last)
-				: undefined;
-		},
+		getNextPageParam: (page) => nextPageCursor(page, spec.key),
 	});
 }

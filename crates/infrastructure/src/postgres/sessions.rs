@@ -1,4 +1,5 @@
-use super::{Database, authentication::token_hash};
+use super::Database;
+use crate::crypto::token_hash;
 use application::Actor;
 use application::authentication::{CurrentAccount, SessionSummary, SignInDetails};
 use domain::{Error, SessionId};
@@ -149,9 +150,7 @@ impl Database {
             return Err(Error::Unauthenticated);
         }
         let hash = token_hash(token);
-        let mut tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let mut tx = self.begin("sessions").await?;
         let (user_id, caller_id) = lock_live_caller_user(&mut tx, &hash).await?;
         touch_live_session(&mut tx, user_id, caller_id, &hash).await?;
         let rows = sqlx::query_as::<_, SessionRow>(concat!(
@@ -191,9 +190,7 @@ impl Database {
             return Err(Error::Unauthenticated);
         }
         let old_hash = token_hash(old);
-        let mut tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let mut tx = self.begin("sessions").await?;
         let (user_id, session_id) = lock_live_caller_user(&mut tx, &old_hash).await?;
         let n = sqlx::query(concat!(
             r"
@@ -242,9 +239,7 @@ impl Database {
         }
         let hash = token_hash(token);
         let target = session.into_uuid();
-        let mut tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let mut tx = self.begin("sessions").await?;
         let (user_id, caller_id) = lock_live_caller_user(&mut tx, &hash).await?;
         // Lock involved sessions in deterministic UUID order to prevent cross-session deadlocks.
         sqlx::query(
@@ -287,9 +282,7 @@ impl Database {
             return Err(Error::Unauthenticated);
         }
         let hash = token_hash(token);
-        let mut tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let mut tx = self.begin("sessions").await?;
         // Login holds this identity lock from its upsert through session insertion.
         // Take it before any session locks; the next statement sees preceding logins.
         let user_id: Uuid = sqlx::query_scalar(

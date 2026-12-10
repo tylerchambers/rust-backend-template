@@ -49,7 +49,7 @@ pub(crate) async fn live_email(
     .map_err(storage)
 }
 
-use super::transaction::TenantWork;
+use super::transaction::{TenantWork, set_notification_user};
 use application::authority::{
     OrganizationLockedAuthority, PrecheckedAuthority, TenantAuthority, UsersLockedAdminAuthority,
 };
@@ -235,9 +235,7 @@ impl TenantWork {
             .await?
             .ok_or(Error::Unauthenticated)?;
         let is_admin = is_admin.ok_or(Error::Forbidden)?;
-        sqlx::query("SELECT set_config('app.notification_user_id',$1,true)")
-            .bind(actor.user_id.into_uuid().to_string())
-            .execute(&mut *self.tx)
+        set_notification_user(&mut self.tx, actor.user_id.into_uuid())
             .await
             .map_err(storage)?;
         Ok(is_admin)

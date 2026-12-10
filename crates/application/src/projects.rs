@@ -1,4 +1,8 @@
-use crate::{Actor, authority::TenantAuthority, transaction::TenantTransaction};
+use crate::{
+    Actor,
+    authority::TenantAuthority,
+    transaction::{NotificationPublisher, TenantTransaction},
+};
 use async_trait::async_trait;
 use domain::{Error, OrganizationId, Project, ProjectId};
 use std::sync::Arc;
@@ -59,7 +63,9 @@ pub trait ProjectRepository: Send {
 /// membership rows; any future project feature that does must adopt the
 /// phased ladder instead of extending this trait.
 #[async_trait]
-pub trait ProjectTransaction: TenantAuthority + ProjectRepository + TenantTransaction {
+pub trait ProjectTransaction:
+    TenantAuthority + ProjectRepository + TenantTransaction + NotificationPublisher
+{
     /// After potential project/queue lock waits, check the already-locked actor's
     /// database-time session validity before publishing a write.
     async fn commit_change(self: Box<Self>, actor: &Actor) -> Result<(), Error>;

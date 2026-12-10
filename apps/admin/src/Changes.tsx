@@ -10,6 +10,7 @@ import { ChangeError, errorMessage } from "./api";
 import { useAdminApi } from "./context";
 import { auditReason, type Transition } from "./models";
 import { OperatorSessionChecking } from "./operatorSession";
+import { resourceDetailKey, resourceListKey } from "./resources";
 
 const changes = {
 	suspend: "Suspend account",
@@ -58,8 +59,8 @@ function ChangeDialog({
 		) {
 			const queryKey =
 				draft.change === "provision"
-					? ["list", { resource: "operators" }]
-					: ["detail", draft.change.resource, draft.change.id];
+					? resourceListKey({ resource: "operators" })
+					: resourceDetailKey(draft.change.resource, draft.change.id);
 			void cache.invalidateQueries({ queryKey });
 		}
 		close();

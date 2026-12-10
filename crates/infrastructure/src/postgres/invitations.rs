@@ -1,8 +1,13 @@
 use super::{
     Database,
-    authentication::{admit_budget, lock_mailboxes},
+    authentication::{charge_budget, lock_mailboxes},
     authority::{Prechecked, live_email, lock_actor},
-    transaction::TenantWork,
+    errors,
+    notifications::claim_invitation_notice,
+    transaction::{
+        TenantWork, set_invitation_recipient, set_recipient_and_notification_user,
+        set_tenant_and_clear_recipient,
+    },
 };
 use application::Actor;
 use application::authority::{PrecheckedAuthority, UsersLockedAdminAuthority};
@@ -10,9 +15,8 @@ use application::invitations::{
     AcceptedInvitation, AuthorizedInvitationIssue, AuthorizedInvitationTransaction,
     InvitationDelivery, InvitationTransaction, InvitationUnitOfWork, ReceivedInvitation,
 };
-use application::transaction::TenantTransaction;
-use domain::notifications::InvitationOutcome;
-use domain::{EmailAddress, Error, InvitationId, OrganizationId};
+use application::transaction::{NotifyingTenantTransaction, TenantTransaction};
+use domain::{EmailAddress, Error, InvitationId, InvitationOutcome, OrganizationId};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 /// Single authoritative SQL predicate for a still-pending invitation.
@@ -117,9 +121,7 @@ async fn recipient_scope(
     actor: &Actor,
 ) -> Result<String, Error> {
     let email = live_email(tx, actor).await?.ok_or(Error::Unauthenticated)?;
-    sqlx::query("SELECT set_config('app.invitation_recipient',$1,true)")
-        .bind(&email)
-        .execute(&mut **tx)
+    set_invitation_recipient(tx, Some(&email))
         .await
         .map_err(storage)?;
     Ok(email)
@@ -139,7 +141,7 @@ impl InvitationUnitOfWork for Database {
         actor: &Actor,
         after: Option<InvitationId>,
     ) -> Result<Vec<ReceivedInvitation>, Error> {
-        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let mut tx = self.begin("invitations").await?;
         lock_actor(&mut tx, actor).await?;
         recipient_scope(&mut tx, actor).await?;
         let rows = sqlx::query_as::<_, (Uuid, Uuid, String, String, bool, jiff_sqlx::Timestamp)>(
@@ -174,7 +176,7 @@ impl InvitationUnitOfWork for Database {
         &self,
         actor: &Actor,
         id: InvitationId,
-    ) -> Result<(Box<dyn TenantTransaction>, AcceptedInvitation), Error> {
+    ) -> Result<(Box<dyn NotifyingTenantTransaction>, AcceptedInvitation), Error> {
         let (mut work, email) = self
             .claim_recipient_offer(actor, id, InvitationOutcome::Accepted)
             .await?;
@@ -244,7 +246,7 @@ impl Database {
         outcome: InvitationOutcome,
     ) -> Result<(TenantWork, String), Error> {
         // An unknown or foreign offer must not acquire locks in another tenant.
-        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let mut tx = self.begin("invitations").await?;
         let email = recipient_scope(&mut tx, actor).await?;
         let organization: Uuid = sqlx::query_scalar(concat!(
             "SELECT organization_id FROM invitations WHERE id=$1 AND email=$2 AND ",
@@ -258,9 +260,7 @@ impl Database {
         .ok_or(Error::NotFound)?;
 
         // Switch to exactly the discovered tenant, dropping mailbox visibility.
-        sqlx::query("SELECT set_config('app.invitation_recipient','',true), set_config('app.organization_id',$1,true)")
-            .bind(organization.to_string())
-            .execute(&mut *tx)
+        set_tenant_and_clear_recipient(&mut tx, organization)
             .await
             .map_err(storage)?;
         let mut work = TenantWork {
@@ -289,37 +289,10 @@ impl Database {
         // Claim and dismiss the original notice while the verified mailbox can
         // still see it. Failure of the subsequent invitation transition (including
         // expiry), membership, or audit rolls the claim back in this transaction.
-        sqlx::query(
-            "SELECT set_config('app.invitation_recipient',$1,true),
-                    set_config('app.notification_user_id',$2,true)",
-        )
-        .bind(&email)
-        .bind(actor.user_id.to_string())
-        .execute(&mut *work.tx)
-        .await
-        .map_err(storage)?;
-        let claimed = sqlx::query(
-            "WITH claimed AS (
-                 UPDATE notifications n SET audience='user', recipient_user_id=$3,
-                     payload=n.payload || jsonb_build_object('organization_name',o.name,'outcome',$4::text)
-                 FROM organizations o WHERE o.id=$2 AND n.organization_id=o.id
-                     AND n.id=$1 AND n.audience='mailbox'
-                 RETURNING n.id
-             ) INSERT INTO notification_user_states(notification_id,user_id,dismissed_at)
-               SELECT id,$3,clock_timestamp() FROM claimed
-               ON CONFLICT(notification_id,user_id) DO UPDATE SET
-                   dismissed_at=coalesce(notification_user_states.dismissed_at,clock_timestamp())",
-        )
-        .bind(id.into_uuid())
-        .bind(organization)
-        .bind(actor.user_id.into_uuid())
-        .bind(outcome.as_str())
-        .execute(&mut *work.tx)
-        .await
-        .map_err(storage)?;
-        if claimed.rows_affected() != 1 {
-            return Err(Error::NotFound);
-        }
+        set_recipient_and_notification_user(&mut work.tx, &email, actor.user_id.into_uuid())
+            .await
+            .map_err(storage)?;
+        claim_invitation_notice(&mut work.tx, id, organization, actor.user_id, outcome).await?;
         Ok((work, email))
     }
 }
@@ -358,7 +331,7 @@ impl TenantWork {
             .opts(riverqueue::InsertOpts::default().with_max_attempts(5))
             .tx(&mut self.tx)
             .await
-            .map_err(|_| Error::Unavailable)?;
+            .map_err(|_| errors::river_unavailable("invitations"))?;
         Ok(())
     }
 
@@ -390,6 +363,12 @@ struct LockedIssue<'a> {
 
 #[async_trait::async_trait]
 impl AuthorizedInvitationIssue for LockedIssue<'_> {
+    async fn abort_preserving_budget(self: Box<Self>) -> Result<(), Error> {
+        // No invitation rows have been written yet; committing persists only
+        // the durable organization budget debit and releases row locks.
+        self.work.tx.commit().await.map_err(storage)
+    }
+
     async fn publish(
         self: Box<Self>,
         id: InvitationId,
@@ -403,7 +382,14 @@ impl AuthorizedInvitationIssue for LockedIssue<'_> {
             recipient,
         } = *self;
         let email = recipient.as_str();
-        admit_budget(&work.db.pool, &format!("invite-email:{email}"), 5).await?;
+        // Charge inside the already-open transaction so concurrent invitations
+        // never check out a second pool connection and self-deadlock the pool.
+        // No invitation rows have been written yet, so committing on exhaustion
+        // persists only the durable budget debit.
+        if !charge_budget(&mut *work.tx, &format!("invite-email:{email}"), 5).await? {
+            work.tx.commit().await.map_err(storage)?;
+            return Err(Error::RateLimited);
+        }
         sqlx::query(
             r"
             INSERT INTO invitations(
@@ -443,12 +429,18 @@ impl InvitationTransaction for TenantWork {
         }
         // An exhausted organization must not spend another tenant's recipient
         // budget, including when the supplemental Redis limiter is configured.
-        admit_budget(
-            &self.db.pool,
+        // Charge inside this transaction to avoid checking out a second pool
+        // connection while holding tenant/mailbox locks.
+        if !charge_budget(
+            &mut *self.tx,
             &format!("invite-org:{}", self.organization),
             20,
         )
-        .await?;
+        .await?
+        {
+            self.tx.commit().await.map_err(storage)?;
+            return Err(Error::RateLimited);
+        }
         Ok(Box::new(LockedIssue {
             work: self,
             recipient,

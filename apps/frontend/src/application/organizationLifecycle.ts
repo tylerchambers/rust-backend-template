@@ -1,5 +1,9 @@
-import type { QueryClient } from "@tanstack/react-query";
-import type { BackendClient } from "rust-backend-template-sdk";
+import {
+	type QueryClient,
+	useMutation,
+	useQueryClient,
+} from "@tanstack/react-query";
+import type { CustomerClient } from "rust-backend-template-sdk";
 import type { WriteHeaders } from "../infrastructure/browser";
 import {
 	invitationListKey,
@@ -9,6 +13,7 @@ import { memberListKey } from "../infrastructure/members";
 import { notificationPrefix } from "../infrastructure/notifications";
 import {
 	changeOrganizationArchive,
+	createOrganization,
 	leaveOrganization,
 	organizationDetailKey,
 	organizationListKey,
@@ -18,6 +23,7 @@ import {
 	organizationProjectDetailPrefix,
 	projectListKey,
 } from "../infrastructure/projects";
+import { useBackend } from "./backend";
 
 export type OrganizationAction =
 	| { kind: "rename"; name: string }
@@ -45,7 +51,7 @@ export async function refreshAfterMembershipLoss(
 }
 
 export async function applyOrganizationChange(
-	client: BackendClient,
+	client: CustomerClient,
 	cache: QueryClient,
 	organizationId: string,
 	action: OrganizationAction,
@@ -73,4 +79,30 @@ export async function applyOrganizationChange(
 		);
 	await refreshAfterMembershipLoss(cache, organizationId);
 	cache.removeQueries({ queryKey: detailKey });
+}
+
+export async function applyOrganizationCreation(
+	client: CustomerClient,
+	cache: QueryClient,
+	name: string,
+): Promise<string> {
+	const id = await createOrganization(client, name);
+	await cache.invalidateQueries({ queryKey: organizationListKey });
+	return id;
+}
+
+export function useOrganizationCreation() {
+	const client = useBackend();
+	const cache = useQueryClient();
+	return useMutation({
+		mutationFn: (name: string) =>
+			applyOrganizationCreation(client, cache, name),
+	});
+}
+
+export function useOrganizationChange() {
+	const client = useBackend();
+	const cache = useQueryClient();
+	return (organizationId: string, action: OrganizationAction): Promise<void> =>
+		applyOrganizationChange(client, cache, organizationId, action);
 }

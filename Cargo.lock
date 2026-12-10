@@ -28,7 +28,6 @@ dependencies = [
  "domain",
  "infrastructure",
  "jiff",
- "maxminddb",
  "migrate",
  "prometheus-client",
  "serde",
@@ -49,7 +48,6 @@ dependencies = [
  "async-trait",
  "domain",
  "jiff",
- "serde",
  "tokio",
  "uuid",
 ]
@@ -903,6 +901,7 @@ dependencies = [
  "jiff",
  "jiff-sqlx",
  "lettre",
+ "maxminddb",
  "migrate",
  "prometheus-client",
  "rand",

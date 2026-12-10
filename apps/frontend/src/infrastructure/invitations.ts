@@ -1,5 +1,5 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
-import type { BackendClient } from "rust-backend-template-sdk";
+import type { CustomerClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { type InvitationDraft, invitationStatus } from "../domain/team";
 import { workspaceName } from "../domain/workspace";
@@ -29,7 +29,7 @@ export function invitationListKey(organizationId: string) {
 	return ["workspace", "invitations", organizationId] as const;
 }
 
-export function invitationList(client: BackendClient, organizationId: string) {
+export function invitationList(client: CustomerClient, organizationId: string) {
 	return infiniteQueryOptions({
 		queryKey: invitationListKey(organizationId),
 		initialPageParam: "",
@@ -78,7 +78,7 @@ export const receivedInvitationsKey = [
 	"received-invitations",
 ] as const;
 
-export function receivedInvitations(client: BackendClient, mailbox: string) {
+export function receivedInvitations(client: CustomerClient, mailbox: string) {
 	return infiniteQueryOptions({
 		queryKey: [...receivedInvitationsKey, mailbox],
 		initialPageParam: "",
@@ -111,7 +111,7 @@ export function receivedInvitations(client: BackendClient, mailbox: string) {
 }
 
 export async function declineInvitation(
-	client: BackendClient,
+	client: CustomerClient,
 	id: string,
 	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
@@ -124,7 +124,7 @@ export async function declineInvitation(
 }
 
 export async function createInvitation(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 	draft: InvitationDraft,
 	header: WriteHeaders = writeHeaders(),
@@ -141,7 +141,7 @@ export async function createInvitation(
 }
 
 export async function revokeInvitation(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 	id: string,
 	header: WriteHeaders = writeHeaders(),
@@ -161,7 +161,7 @@ export async function revokeInvitation(
 }
 
 export async function acceptInvitation(
-	client: BackendClient,
+	client: CustomerClient,
 	id: string,
 	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {

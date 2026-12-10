@@ -12,7 +12,6 @@ domain.workspace = true
 async-trait.workspace = true
 uuid.workspace = true
 jiff.workspace = true
-serde.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true

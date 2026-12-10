@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createBackendClient } from "rust-backend-template-sdk";
+import { CsrfBootstrapper, createAdminClient } from "rust-backend-template-sdk";
 import { AdminApi, ChangeError, csrfCookie } from "../src/api";
 import { projects } from "../src/catalog";
 
@@ -16,7 +16,7 @@ test("sign-in prepares CSRF then submits the six-digit mailbox proof only to the
 		body: unknown;
 	}[] = [];
 	const readCookie = () => csrfCookie(cookies);
-	const client = createBackendClient(origin, readCookie, async (request) => {
+	const client = createAdminClient(origin, readCookie, async (request) => {
 		const url = new URL(request.url);
 		expect(url.origin).toBe(origin);
 		requests.push({
@@ -61,7 +61,7 @@ test("sign-in prepares CSRF then submits the six-digit mailbox proof only to the
 test("ambiguous CSRF cookies prevent confirmation, even with a valid-looking mailbox proof", async () => {
 	const token = () => csrfCookie(`__Host-csrf=${csrf}; __Host-csrf=${csrf}`);
 	const paths: string[] = [];
-	const client = createBackendClient(origin, token, async (request) => {
+	const client = createAdminClient(origin, token, async (request) => {
 		paths.push(new URL(request.url).pathname);
 		return new Response(null, { status: 200 });
 	});
@@ -76,7 +76,7 @@ test("ambiguous CSRF cookies prevent confirmation, even with a valid-looking mai
 
 test("a project confirmation retains its reviewed version and explains a rejected conflict", async () => {
 	const requestBodies: unknown[] = [];
-	const client = createBackendClient(
+	const client = createAdminClient(
 		origin,
 		() => csrf,
 		async (request) => {
@@ -109,7 +109,7 @@ test("a project confirmation retains its reviewed version and explains a rejecte
 
 test("blank, multiline and overlong reasons cannot submit an operator revocation", async () => {
 	const requests: string[] = [];
-	const client = createBackendClient(
+	const client = createAdminClient(
 		origin,
 		() => csrf,
 		async (request) => {
@@ -130,7 +130,7 @@ test("blank, multiline and overlong reasons cannot submit an operator revocation
 });
 
 test("rejecting removal of the final operator explains how to preserve platform access", async () => {
-	const client = createBackendClient(
+	const client = createAdminClient(
 		origin,
 		() => csrf,
 		async () => Response.json({ code: "conflict" }, { status: 409 }),
@@ -146,7 +146,7 @@ test("rejecting removal of the final operator explains how to preserve platform 
 test("an unconfirmed provision directs the operator to verify before retrying", async () => {
 	for (const status of [502, 503, 504, null]) {
 		const token = () => csrf;
-		const client = createBackendClient(origin, token, async () => {
+		const client = createAdminClient(origin, token, async () => {
 			if (status === null) throw new TypeError("Connection lost");
 			return new Response(null, { status });
 		});
@@ -167,7 +167,7 @@ test("an unconfirmed provision directs the operator to verify before retrying", 
 test("a failed CSRF preflight is not an unconfirmed or rejected write", async () => {
 	const methods: string[] = [];
 	const token = () => "";
-	const client = createBackendClient(origin, token, async (request) => {
+	const client = createAdminClient(origin, token, async (request) => {
 		methods.push(request.method);
 		return new Response(null, { status: 503 });
 	});
@@ -178,4 +178,60 @@ test("a failed CSRF preflight is not an unconfirmed or rejected write", async ()
 	await expect(failed).rejects.toMatchObject({ status: 503 });
 	await expect(failed).rejects.not.toBeInstanceOf(ChangeError);
 	expect(methods).toEqual(["GET"]);
+});
+
+test("concurrent operator writes share a single CSRF bootstrap request", async () => {
+	let cookies = "";
+	let bootstraps = 0;
+	let releaseBootstrap = () => {};
+	const gate = new Promise<void>((resolve) => {
+		releaseBootstrap = resolve;
+	});
+	const token = () => csrfCookie(cookies);
+	const client = createAdminClient(origin, token, async (request) => {
+		const path = new URL(request.url).pathname;
+		if (path === "/v1/admin/auth/confirmation") {
+			bootstraps += 1;
+			await gate;
+			cookies = `__Host-csrf=${csrf}`;
+			return new Response("<html/>", { status: 200 });
+		}
+		return new Response(null, { status: 202 });
+	});
+	const api = new AdminApi(client, origin, token);
+	const first = api.requestCode("a@example.test");
+	const second = api.requestCode("b@example.test");
+	releaseBootstrap();
+	await Promise.all([first, second]);
+	expect(bootstraps).toBe(1);
+});
+
+test("a new CSRF bootstrap starts cleanly immediately after the final waiter aborts", async () => {
+	let calls = 0;
+	const bootstrapper = new CsrfBootstrapper(
+		(signal) =>
+			new Promise<void>((resolve, reject) => {
+				calls += 1;
+				if (calls === 1) {
+					signal.addEventListener(
+						"abort",
+						() =>
+							reject(
+								signal.reason ?? new DOMException("Aborted", "AbortError"),
+							),
+						{ once: true },
+					);
+					return;
+				}
+				resolve();
+			}),
+	);
+	const controller = new AbortController();
+	const first = bootstrapper.run(controller.signal);
+	controller.abort(new DOMException("Cancelled", "AbortError"));
+	// Immediately start a second bootstrap before the first fetch's rejection microtask settles.
+	const second = bootstrapper.run();
+	await expect(first).rejects.toThrow("Cancelled");
+	await expect(second).resolves.toBeUndefined();
+	expect(calls).toBe(2);
 });

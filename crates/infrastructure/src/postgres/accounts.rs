@@ -1,10 +1,13 @@
 use super::{
     Database,
-    authentication::{charge_budget, lock_mailboxes, token_hash},
+    authentication::{charge_budget, lock_mailboxes},
     invitations::pending_invitation_predicate,
     sessions::{live_session_predicate, retire_user_sessions, touch_live_session},
-    transaction::select_tenant,
+    transaction::{
+        lock_organizations, select_tenant, set_discovery_and_recipient, set_discovery_user,
+    },
 };
+use crate::crypto::token_hash;
 use domain::Error;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
@@ -98,8 +101,9 @@ impl Caller {
         tx: &mut Tx<'_>,
         membership_owner: Option<Uuid>,
     ) -> Result<Vec<Uuid>, Error> {
-        sqlx::query("SELECT set_config('app.discovery_user_id',COALESCE($1::uuid::text,''),true), set_config('app.invitation_recipient',$2,true)")
-            .bind(membership_owner).bind(&self.email).execute(&mut **tx).await.map_err(storage)?;
+        set_discovery_and_recipient(tx, membership_owner, Some(&self.email))
+            .await
+            .map_err(storage)?;
         let orgs = sqlx::query_scalar(concat!(
             "SELECT organization_id FROM memberships WHERE user_id=$1 UNION ",
             "SELECT organization_id FROM invitations WHERE email=$2 AND ",
@@ -111,8 +115,9 @@ impl Caller {
         .fetch_all(&mut **tx)
         .await
         .map_err(storage)?;
-        sqlx::query("SELECT set_config('app.discovery_user_id','',true), set_config('app.invitation_recipient','',true)")
-            .execute(&mut **tx).await.map_err(storage)?;
+        set_discovery_and_recipient(tx, None, None)
+            .await
+            .map_err(storage)?;
         Ok(orgs)
     }
 
@@ -129,14 +134,7 @@ impl Caller {
         // tenants where the account is a member but has no pending offers.
         let membership_owner = new_email.is_none().then_some(self.user_id);
         let locked = self.affected_organizations(tx, membership_owner).await?;
-        for &org in &locked {
-            select_tenant(tx, org).await.map_err(storage)?;
-            sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR NO KEY UPDATE")
-                .bind(org)
-                .execute(&mut **tx)
-                .await
-                .map_err(storage)?;
-        }
+        lock_organizations(tx, &locked).await.map_err(storage)?;
         lock_mailboxes(tx, &self.email, new_email).await?;
         self.lock_identity(tx).await?;
         let current = self.affected_organizations(tx, membership_owner).await?;
@@ -236,9 +234,7 @@ impl Database {
         proof: &str,
     ) -> Result<(), Error> {
         let hash = token_hash(session);
-        let mut tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let mut tx = self.begin("accounts").await?;
         let caller = Caller::resolve(&mut *tx, &hash).await?;
         caller.check_email_change(email)?;
         caller.lock_identity(&mut tx).await?;
@@ -293,9 +289,7 @@ impl Database {
         let hash = token_hash(session);
         let proof_hash = token_hash(proof);
         let (mut tx, caller, proposed, orgs) = loop {
-            let mut tx = riverqueue::database::begin_postgres(&self.pool)
-                .await
-                .map_err(storage)?;
+            let mut tx = self.begin("accounts").await?;
             let caller = Caller::resolve(&mut *tx, &hash).await?;
             // Re-read and consume after locks; never lock an address supplied by the confirmer.
             let proposed: String = sqlx::query_scalar(
@@ -358,16 +352,12 @@ impl Database {
         &self,
         actor: &application::Actor,
     ) -> Result<Vec<application::authentication::DeletionBlocker>, Error> {
-        let mut tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let mut tx = self.begin("accounts").await?;
         super::authority::lock_actor(&mut tx, actor).await?;
         super::authority::live_email(&mut tx, actor)
             .await?
             .ok_or(Error::Unauthenticated)?;
-        sqlx::query("SELECT set_config('app.discovery_user_id',$1,true)")
-            .bind(actor.user_id.to_string())
-            .execute(&mut *tx)
+        set_discovery_user(&mut tx, Some(actor.user_id.into_uuid()))
             .await
             .map_err(storage)?;
         let rows = sqlx::query_as::<_, (Uuid, String, bool, bool)>(
@@ -400,9 +390,7 @@ impl Database {
         reviewed_archived: bool,
         correlation: Uuid,
     ) -> Result<(), Error> {
-        let mut tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let mut tx = self.begin("accounts").await?;
         sqlx::query("SELECT public.delete_account_exit_organization($1,$2,$3,$4)")
             .bind(organization.into_uuid())
             .bind(session)
@@ -435,9 +423,7 @@ impl Database {
     ) -> Result<(), Error> {
         let hash = token_hash(session);
         loop {
-            let mut tx = riverqueue::database::begin_postgres(&self.pool)
-                .await
-                .map_err(storage)?;
+            let mut tx = self.begin("accounts").await?;
             let caller = Caller::resolve(&mut *tx, &hash).await?;
             caller.require_recent_sign_in(&mut tx).await?;
             let Some(current) = caller.lock_for_release(&mut tx, None).await? else {

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { createBackendClient } from "rust-backend-template-sdk";
+import { createCustomerClient } from "rust-backend-template-sdk";
+import { applyOrganizationCreation } from "../src/application/organizationLifecycle";
 import {
-	applyOrganizationCreation,
 	applyProjectChange,
 	applyProjectCreation,
 	applyProjectRename,
@@ -35,7 +35,7 @@ type Write = { method: string; path: string; body: unknown };
 
 function respond(handler: (method: string) => Response) {
 	const writes: Write[] = [];
-	const client = createBackendClient(origin, () => csrfToken);
+	const client = createCustomerClient(origin, () => csrfToken);
 	client.use({
 		onRequest: async ({ request }) => {
 			expect(request.headers.get("Origin")).toBe(origin);

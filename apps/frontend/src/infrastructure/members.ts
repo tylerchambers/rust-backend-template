@@ -1,5 +1,5 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
-import type { BackendClient } from "rust-backend-template-sdk";
+import type { CustomerClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import type { Member } from "../domain/team";
 import { type WriteHeaders, writeHeaders } from "./browser";
@@ -17,7 +17,7 @@ export function memberListKey(organizationId: string) {
 }
 
 export function memberList(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 	isAdmin: boolean,
 ) {
@@ -67,7 +67,7 @@ export function memberList(
 }
 
 export async function changeMemberRole(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 	userId: string,
 	isAdmin: boolean,
@@ -86,7 +86,7 @@ export async function changeMemberRole(
 }
 
 export async function removeMember(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 	userId: string,
 	header: WriteHeaders = writeHeaders(),

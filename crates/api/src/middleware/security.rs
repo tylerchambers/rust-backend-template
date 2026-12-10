@@ -1,22 +1,16 @@
 use crate::{
-    cookies::cookie,
+    cookies::{cookie, single_header},
     error::{ApiError, ErrorBody},
     state::State,
 };
 use axum::{
     Json,
     extract::{Request, State as Extract},
-    http::{HeaderMap, StatusCode, header},
+    http::{StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
 };
 use domain::Error;
-
-fn single_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
-    let mut values = headers.get_all(name).iter();
-    let value = values.next()?.to_str().ok()?;
-    values.next().is_none().then_some(value)
-}
 
 fn source_address(request: &Request, state: &State) -> Result<std::net::IpAddr, Error> {
     let peer = request
@@ -51,7 +45,7 @@ pub(super) async fn security(
         .map_or("unmatched", axum::extract::MatchedPath::as_str);
     let mut csrf_denied = false;
     if is_mutation {
-        let expected_origin = if route.starts_with("/v1/admin/") {
+        let expected_origin = if route == "/v1/admin" || route.starts_with("/v1/admin/") {
             &state.admin_origin
         } else {
             &state.origin

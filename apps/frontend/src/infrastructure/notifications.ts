@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import type { BackendClient } from "rust-backend-template-sdk";
+import type { CustomerClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { type WriteHeaders, writeHeaders } from "./browser";
 import { workspacePageSize } from "./workspacePage";
@@ -116,7 +116,7 @@ function notificationPage(filter: NotificationFilter) {
 export const notificationPrefix = ["workspace", "notifications"] as const;
 
 export function notificationList(
-	client: BackendClient,
+	client: CustomerClient,
 	mailbox: string,
 	filter: NotificationFilter = "active",
 ) {
@@ -156,7 +156,7 @@ const activeCount = z.object({
 });
 
 export function activeNotificationCount(
-	client: BackendClient,
+	client: CustomerClient,
 	mailbox: string,
 ) {
 	return queryOptions({
@@ -177,7 +177,7 @@ export function activeNotificationCount(
 }
 
 export async function dismissNotification(
-	client: BackendClient,
+	client: CustomerClient,
 	id: string,
 	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {

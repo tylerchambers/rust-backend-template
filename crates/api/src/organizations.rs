@@ -1,12 +1,12 @@
 use crate::{
-    authentication::actor,
     error::{ApiError, ErrorBody},
+    extractors::AuthenticatedActor,
     state::State,
 };
 use axum::{
     Json,
     extract::{Path, Query, State as Extract},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -48,10 +48,9 @@ pub struct OrganizationDetailResponse {
 )]
 pub(crate) async fn create_org(
     Extract(state): Extract<State>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
     Json(input): Json<CreateOrganizationRequest>,
 ) -> Result<(StatusCode, Json<OrganizationResponse>), ApiError> {
-    let actor = actor(&state, &headers).await?;
     let id = state.organizations.create(&actor, input.name).await?;
     Ok((
         StatusCode::CREATED,
@@ -83,9 +82,8 @@ pub(crate) struct OrganizationPage {
 pub(crate) async fn list_organizations(
     Extract(state): Extract<State>,
     Query(page): Query<OrganizationPage>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<Json<Vec<OrganizationSummaryResponse>>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     Ok(Json(
         state
             .organizations
@@ -116,9 +114,8 @@ pub(crate) async fn list_organizations(
 pub(crate) async fn get_organization(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<Json<OrganizationDetailResponse>, ApiError> {
-    let actor = actor(&state, &headers).await?;
     let summary = state.organizations.get(&actor, org.into()).await?;
     Ok(Json(OrganizationDetailResponse {
         id: summary.id.into_uuid(),
@@ -157,10 +154,9 @@ pub struct RenameOrganizationRequest {
 pub(crate) async fn rename_organization(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
     Json(input): Json<RenameOrganizationRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let actor = actor(&state, &headers).await?;
     state
         .organizations
         .rename(&actor, org.into(), &input.name)
@@ -185,9 +181,8 @@ pub(crate) async fn rename_organization(
 pub(crate) async fn archive_organization(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<StatusCode, ApiError> {
-    let actor = actor(&state, &headers).await?;
     state
         .organizations
         .set_archived(&actor, org.into(), true)
@@ -212,9 +207,8 @@ pub(crate) async fn archive_organization(
 pub(crate) async fn restore_organization(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
-    headers: HeaderMap,
+    AuthenticatedActor(actor): AuthenticatedActor,
 ) -> Result<StatusCode, ApiError> {
-    let actor = actor(&state, &headers).await?;
     state
         .organizations
         .set_archived(&actor, org.into(), false)

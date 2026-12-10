@@ -17,5 +17,6 @@ mod projects;
 mod sessions;
 mod transaction;
 
-pub use authentication::token_hash;
+pub use crate::crypto::token_hash;
 pub use database::Database;
+pub use operator_auth::OperatorIdentity;

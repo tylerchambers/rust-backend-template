@@ -1,22 +1,13 @@
-use super::{Database, authentication::admit_budget};
+use super::{Database, authentication::admit_budget, errors};
+use crate::crypto::{code_mac, token_hash_bytes};
 use application::{Secrets, operator_auth::OperatorRepository, platform::PlatformOperator};
 use async_trait::async_trait;
-use domain::Error;
-use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Transaction};
+use domain::{Error, OperatorId};
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 fn storage(error: sqlx::Error) -> Error {
-    match error
-        .as_database_error()
-        .and_then(sqlx::error::DatabaseError::code)
-        .as_deref()
-    {
-        Some("OP401") => Error::Unauthenticated,
-        Some("OP404") => Error::NotFound,
-        Some("OP409") => Error::Conflict,
-        _ => super::errors::unavailable(error, "operator_auth"),
-    }
+    errors::operator(error, "operator_auth")
 }
 
 /// The database holds shared locks on the live session and operator until the
@@ -63,19 +54,38 @@ pub(super) async fn append_operator_audit(
     Ok(())
 }
 
-impl Database {
+/// Operator identity adapter combining the runtime database with the API-only
+/// `template_operator_issuer` pool used for mailbox challenges and sessions.
+#[derive(Clone)]
+pub struct OperatorIdentity {
+    db: Database,
+    issuer: Option<PgPool>,
+}
+
+impl OperatorIdentity {
+    #[must_use]
+    pub const fn new(db: Database, issuer: Option<PgPool>) -> Self {
+        Self { db, issuer }
+    }
+
     fn operator_code_tag(&self, email: &str, code: &str) -> ring::hmac::Tag {
-        let mut mac = ring::hmac::Context::with_key(&self.login_code_key);
-        mac.update(b"platform-operator-code-v1\0");
-        mac.update(email.as_bytes());
-        mac.update(&[0]);
-        mac.update(code.as_bytes());
-        mac.sign()
+        code_mac(
+            &self.db.login_code_key,
+            b"platform-operator-code-v1\0",
+            email,
+            code,
+        )
+    }
+
+    fn issuer(&self) -> Result<&PgPool, Error> {
+        self.issuer
+            .as_ref()
+            .ok_or_else(|| errors::unconfigured("operator_auth.issuer"))
     }
 }
 
 #[async_trait]
-impl OperatorRepository for Database {
+impl OperatorRepository for OperatorIdentity {
     async fn issue_code(
         &self,
         email: &str,
@@ -83,8 +93,8 @@ impl OperatorRepository for Database {
     ) -> Result<Option<String>, Error> {
         // Charge both known and unknown mailboxes identically. The debit persists
         // even if there is no operator, code consumption fails, or SMTP is down.
-        admit_budget(&self.pool, &format!("operator-request:{email}"), 5).await?;
-        let issuer = self.operator_issuer.as_ref().ok_or(Error::Unavailable)?;
+        admit_budget(&self.db.pool, &format!("operator-request:{email}"), 5).await?;
+        let issuer = self.issuer()?;
         loop {
             let code = secrets.login_code();
             let deliver =
@@ -101,12 +111,13 @@ impl OperatorRepository for Database {
     }
 
     async fn consume_code(&self, email: &str, code: &str, session: &str) -> Result<(), Error> {
-        admit_budget(&self.pool, &format!("operator-confirm:{email}"), 5).await?;
-        let issuer = self.operator_issuer.as_ref().ok_or(Error::Unavailable)?;
+        admit_budget(&self.db.pool, &format!("operator-confirm:{email}"), 5).await?;
+        let issuer = self.issuer()?;
+        let session_hash = token_hash_bytes(session);
         let accepted: bool = sqlx::query_scalar("SELECT public.consume_operator_code($1,$2,$3)")
             .bind(email)
             .bind(self.operator_code_tag(email, code).as_ref())
-            .bind(&Sha256::digest(session.as_bytes())[..])
+            .bind(&session_hash[..])
             .fetch_one(issuer)
             .await
             .map_err(storage)?;
@@ -121,12 +132,12 @@ impl OperatorRepository for Database {
             "SELECT id,email,created_at FROM public.current_platform_operator($1)",
         )
         .bind(token)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&self.db.pool)
         .await
         .map_err(storage)?
         .ok_or(Error::Unauthenticated)?;
         Ok(PlatformOperator {
-            id,
+            id: OperatorId::from(id),
             email,
             revoked: false,
             created_at: created_at.to_jiff(),
@@ -136,7 +147,7 @@ impl OperatorRepository for Database {
     async fn logout_operator(&self, token: &str) -> Result<(), Error> {
         let removed: bool = sqlx::query_scalar("SELECT public.logout_platform_operator($1)")
             .bind(token)
-            .fetch_one(&self.pool)
+            .fetch_one(&self.db.pool)
             .await
             .map_err(storage)?;
         if !removed {
@@ -157,7 +168,7 @@ impl OperatorRepository for Database {
             .bind(email)
             .bind(correlation)
             .bind(reason)
-            .execute(&self.pool)
+            .execute(&self.db.pool)
             .await
             .map_err(storage)?;
         Ok(())
@@ -166,16 +177,16 @@ impl OperatorRepository for Database {
     async fn revoke_operator(
         &self,
         token: &str,
-        target: Uuid,
+        target: OperatorId,
         correlation: Uuid,
         reason: &str,
     ) -> Result<(), Error> {
         sqlx::query("SELECT public.revoke_platform_operator($1,$2,$3,$4)")
             .bind(token)
-            .bind(target)
+            .bind(target.into_uuid())
             .bind(correlation)
             .bind(reason)
-            .execute(&self.pool)
+            .execute(&self.db.pool)
             .await
             .map_err(storage)?;
         Ok(())

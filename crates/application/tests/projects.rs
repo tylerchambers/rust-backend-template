@@ -5,8 +5,10 @@
 )]
 
 use application::{
-    Actor, IdGenerator, Projects, authority::TenantAuthority, projects::*,
-    transaction::TenantTransaction,
+    Actor, IdGenerator, Projects,
+    authority::TenantAuthority,
+    projects::*,
+    transaction::{NotificationPublisher, TenantTransaction},
 };
 use async_trait::async_trait;
 use domain::{Error, InvitationId, OrganizationId, Project, ProjectId, UserId};
@@ -183,12 +185,15 @@ impl ProjectTransaction for Work {
     }
 }
 #[async_trait]
-impl TenantTransaction for Work {
+impl NotificationPublisher for Work {
     async fn notify(&mut self, notification: &domain::Notification) -> Result<(), Error> {
         self.state.notifications.push(notification.clone());
         Ok(())
     }
+}
 
+#[async_trait]
+impl TenantTransaction for Work {
     async fn audit(&mut self, _: &Actor, action: &str, _: Uuid) -> Result<(), Error> {
         if self.fail_audit {
             return Err(Error::Unavailable);

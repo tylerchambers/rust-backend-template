@@ -83,12 +83,13 @@ pub struct State {
     pub(crate) origin: Arc<str>,
     pub(crate) admin_origin: Arc<str>,
     pub(crate) trusted_proxies: Arc<[TrustedProxy]>,
-    pub(crate) session_countries: Option<Arc<maxminddb::Reader<Vec<u8>>>>,
+    pub(crate) session_countries:
+        Option<Arc<dyn application::authentication::SessionCountryLookup>>,
     pub(crate) invitations: Arc<Invitations>,
     pub(crate) memberships: Arc<Memberships>,
     pub(crate) administration: Arc<Administration>,
-    pub(crate) platform: Arc<application::platform::PlatformAdministration>,
-    pub(crate) operator_auth: Arc<application::operator_auth::OperatorAuthentication>,
+    pub(crate) platform: Arc<application::PlatformAdministration>,
+    pub(crate) operator_auth: Arc<application::OperatorAuthentication>,
 }
 impl State {
     /// Register this application's instruments in the composition root's registry.
@@ -102,16 +103,14 @@ impl State {
         self
     }
 
-    /// Load the operator's local country database once, without contacting any network service.
-    ///
-    /// # Errors
-    /// Returns an error if the configured file cannot be opened as a `MaxMind` database.
-    pub fn with_session_country_db(
+    /// Attach an optional local IP-to-country lookup adapter for sign-in session metadata.
+    #[must_use]
+    pub fn with_session_countries(
         mut self,
-        path: &std::path::Path,
-    ) -> Result<Self, maxminddb::MaxMindDbError> {
-        self.session_countries = Some(Arc::new(maxminddb::Reader::open_readfile(path)?));
-        Ok(self)
+        lookup: Arc<dyn application::authentication::SessionCountryLookup>,
+    ) -> Self {
+        self.session_countries = Some(lookup);
+        self
     }
 
     #[expect(
@@ -129,8 +128,8 @@ impl State {
         memberships: Arc<Memberships>,
         invitations: Arc<Invitations>,
         administration: Arc<Administration>,
-        platform: Arc<application::platform::PlatformAdministration>,
-        operator_auth: Arc<application::operator_auth::OperatorAuthentication>,
+        platform: Arc<application::PlatformAdministration>,
+        operator_auth: Arc<application::OperatorAuthentication>,
     ) -> Self {
         Self {
             metrics: Arc::new(HttpMetrics::default()),

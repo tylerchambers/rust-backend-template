@@ -3,11 +3,9 @@ import { StackedForm } from "@repo/ui/components/form-layout";
 import { SettingsPage, SettingsSection } from "@repo/ui/components/page-header";
 import { Button } from "@repo/ui/components/ui/button";
 import { Input } from "@repo/ui/components/ui/input";
-import { useQueryClient } from "@tanstack/react-query";
 import { Navigate } from "@tanstack/react-router";
 import { type JSX, useId, useRef, useState } from "react";
-import { useBackend } from "../application/backend";
-import { applyOrganizationChange } from "../application/organizationLifecycle";
+import { useOrganizationChange } from "../application/organizationLifecycle";
 import { workspaceName } from "../domain/workspace";
 import type { Organization } from "../infrastructure/organizations";
 import { ConfirmAction } from "./ConfirmAction";
@@ -15,8 +13,7 @@ import { Invitations } from "./Invitations";
 import { Members } from "./Members";
 
 function OrganizationNameForm({ org }: { org: Organization }): JSX.Element {
-	const client = useBackend();
-	const cache = useQueryClient();
+	const changeOrganization = useOrganizationChange();
 	const id = useId();
 	const input = useRef<HTMLInputElement>(null);
 	const [name, setName] = useState<string | null>(null);
@@ -57,7 +54,7 @@ function OrganizationNameForm({ org }: { org: Organization }): JSX.Element {
 					label="Rename organization"
 					description={`Rename ${org.name} to ${reviewedName}?`}
 					submit={() =>
-						applyOrganizationChange(client, cache, org.id, {
+						changeOrganization(org.id, {
 							kind: "rename",
 							name: reviewedName,
 						})
@@ -75,8 +72,7 @@ function OrganizationNameForm({ org }: { org: Organization }): JSX.Element {
 }
 
 function OrganizationLifecycle({ org }: { org: Organization }): JSX.Element {
-	const client = useBackend();
-	const cache = useQueryClient();
+	const changeOrganization = useOrganizationChange();
 	const [action, setAction] = useState<"archive" | "leave" | null>(null);
 	const [departed, setDeparted] = useState(false);
 	if (departed) return <Navigate to="/" replace />;
@@ -108,9 +104,7 @@ function OrganizationLifecycle({ org }: { org: Organization }): JSX.Element {
 							? `Archive ${org.name}? Members won't be able to open it until an administrator restores it.`
 							: `Leave ${org.name} and lose access to its projects?`
 					}
-					submit={() =>
-						applyOrganizationChange(client, cache, org.id, { kind: action })
-					}
+					submit={() => changeOrganization(org.id, { kind: action })}
 					onCancel={() => setAction(null)}
 					onSuccess={() => setDeparted(true)}
 				/>

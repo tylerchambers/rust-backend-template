@@ -3,7 +3,7 @@ import {
 	type QueryKey,
 	useQueryClient,
 } from "@tanstack/react-query";
-import type { BackendClient } from "rust-backend-template-sdk";
+import type { CustomerClient } from "rust-backend-template-sdk";
 import type { InvitationDraft } from "../domain/team";
 import type { Account } from "../infrastructure/authentication";
 import type { SessionNotifier, WriteHeaders } from "../infrastructure/browser";
@@ -33,7 +33,7 @@ export type MemberChange =
 	| { action: "remove_member" };
 
 type MemberMutationContext = {
-	client: BackendClient;
+	client: CustomerClient;
 	cache: QueryClient;
 	accountId: string;
 	organizationId: string;
@@ -133,7 +133,7 @@ export function useInvitationManagement(organizationId: string) {
 }
 
 export async function respondToInvitation(
-	client: BackendClient,
+	client: CustomerClient,
 	cache: QueryClient,
 	action: "join" | "decline",
 	offer: { id: string; organizationId: string },
@@ -163,4 +163,13 @@ export async function respondToInvitation(
 			keys.map((queryKey) => cache.invalidateQueries({ queryKey })),
 		);
 	}
+}
+
+export function useRespondToInvitation() {
+	const client = useBackend();
+	const cache = useQueryClient();
+	return (
+		action: "join" | "decline",
+		offer: { id: string; organizationId: string },
+	): Promise<void> => respondToInvitation(client, cache, action, offer);
 }

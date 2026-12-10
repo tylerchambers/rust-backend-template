@@ -51,7 +51,13 @@ impl OperatorRepository for Directory {
     async fn provision_operator(&self, _: &str, _: &str, _: Uuid, _: &str) -> Result<(), Error> {
         unreachable!()
     }
-    async fn revoke_operator(&self, _: &str, _: Uuid, _: Uuid, _: &str) -> Result<(), Error> {
+    async fn revoke_operator(
+        &self,
+        _: &str,
+        _: domain::OperatorId,
+        _: Uuid,
+        _: &str,
+    ) -> Result<(), Error> {
         unreachable!()
     }
 }

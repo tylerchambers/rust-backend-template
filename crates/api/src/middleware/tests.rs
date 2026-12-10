@@ -73,8 +73,11 @@ fn test_state() -> State {
         infrastructure::smtp::SmtpMailer::local_capture("127.0.0.1", 1, "http://localhost")
             .unwrap(),
     );
-    let operator_auth = application::operator_auth::OperatorAuthentication::new(
-        db.clone(),
+    let operator_auth = application::OperatorAuthentication::new(
+        Arc::new(infrastructure::postgres::OperatorIdentity::new(
+            db.as_ref().clone(),
+            None,
+        )),
         Arc::new(infrastructure::smtp::operator::OperatorMailQueue::start(
             mail.clone(),
         )),
@@ -143,6 +146,12 @@ async fn every_documented_method_is_mounted_on_the_router() {
                 "{method} {path}: {allowed}"
             );
         }
+    }
+    for &path in crate::router::AUTH_ADMISSION_ROUTES {
+        assert!(
+            contract["paths"][path]["post"].is_object(),
+            "AUTH_ADMISSION_ROUTES entry {path} must be a documented POST route"
+        );
     }
 }
 

@@ -59,10 +59,44 @@ pub struct IssuedSession {
     pub id: SessionId,
 }
 
-/// Supplemental fail-closed login admission, not a replacement for durable budgets.
+impl IssuedSession {
+    const fn from_actor(token: String, actor: &Actor) -> Self {
+        Self {
+            token,
+            user_id: actor.user_id,
+            id: actor.session_id,
+        }
+    }
+}
+
+/// Typed supplemental rate-limit bucket key preventing accidental namespace collisions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RateLimitKey<'a> {
+    Login(&'a domain::EmailAddress),
+    EmailChange(UserId),
+    Invite(&'a domain::EmailAddress),
+}
+
+impl<'a> RateLimitKey<'a> {
+    #[must_use]
+    pub fn as_key(self) -> std::borrow::Cow<'a, str> {
+        match self {
+            Self::Login(email) => std::borrow::Cow::Borrowed(email.as_str()),
+            Self::EmailChange(user) => std::borrow::Cow::Owned(format!("change-email:{user}")),
+            Self::Invite(email) => std::borrow::Cow::Owned(format!("invite:{}", email.as_str())),
+        }
+    }
+}
+
+/// Optional local IP-to-country lookup used to enrich sign-in session metadata.
+pub trait SessionCountryLookup: Send + Sync {
+    fn country_code(&self, source: std::net::IpAddr) -> Option<String>;
+}
+
+/// Supplemental fail-closed admission, not a replacement for durable budgets.
 #[async_trait]
 pub trait SecurityLimiter: Send + Sync {
-    async fn admit(&self, key: &str) -> Result<(), Error>;
+    async fn admit(&self, key: RateLimitKey<'_>) -> Result<(), Error>;
 }
 
 /// Alternative proofs for one login. Never serialize or log these credentials.
@@ -81,7 +115,7 @@ pub enum LoginProof<'a> {
     Token(&'a str),
     Code {
         email: domain::EmailAddress,
-        code: &'a str,
+        code: domain::LoginCode<'a>,
     },
 }
 
@@ -91,12 +125,9 @@ impl<'a> LoginProof<'a> {
     /// # Errors
     /// Rejects invalid email addresses or codes other than six ASCII digits.
     pub fn code(email: &str, code: &'a str) -> Result<Self, Error> {
-        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(Error::Invalid);
-        }
         Ok(Self::Code {
+            code: domain::LoginCode::parse(code)?,
             email: domain::EmailAddress::parse(email)?,
-            code,
         })
     }
 }
@@ -221,10 +252,10 @@ impl Authentication {
     /// Rejects invalid email or exhausted budgets; propagates storage and delivery errors.
     pub async fn request(&self, email: &str) -> Result<(), Error> {
         let email = domain::EmailAddress::parse(email)?;
-        let email = email.as_str();
         if let Some(limiter) = &self.limiter {
-            limiter.admit(email).await?;
+            limiter.admit(RateLimitKey::Login(&email)).await?;
         }
+        let email = email.as_str();
         let (challenge, audience) = self
             .identities
             .issue_login(email, self.secrets.as_ref())
@@ -245,11 +276,7 @@ impl Authentication {
             .identities
             .consume_login(proof, &session, details)
             .await?;
-        Ok(IssuedSession {
-            token: session,
-            user_id: actor.user_id,
-            id: actor.session_id,
-        })
+        Ok(IssuedSession::from_actor(session, &actor))
     }
     /// Resolve a currently valid session.
     ///
@@ -286,7 +313,7 @@ impl Authentication {
                 .identities
                 .email_change_requester(session, email.as_str())
                 .await?;
-            limiter.admit(&format!("change-email:{user}")).await?;
+            limiter.admit(RateLimitKey::EmailChange(user)).await?;
         }
         let proof = self.secrets.token();
         self.identities
@@ -382,11 +409,7 @@ impl Authentication {
     pub async fn rotate(&self, token: &str) -> Result<IssuedSession, Error> {
         let new = self.secrets.token();
         let actor = self.identities.rotate(token, &new).await?;
-        Ok(IssuedSession {
-            token: new,
-            user_id: actor.user_id,
-            id: actor.session_id,
-        })
+        Ok(IssuedSession::from_actor(new, &actor))
     }
     /// Revoke a session through its current token or revocation lineage.
     ///

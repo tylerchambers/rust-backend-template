@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { createBackendClient } from "rust-backend-template-sdk";
+import { createCustomerClient } from "rust-backend-template-sdk";
 import { applyOrganizationChange } from "../src/application/organizationLifecycle";
 import {
 	invitationListKey,
@@ -27,7 +27,7 @@ const header = {
 
 function respond(status: number) {
 	const requests: { method: string; path: string; body: unknown }[] = [];
-	const client = createBackendClient(
+	const client = createCustomerClient(
 		header.Origin,
 		() => header["x-csrf-token"],
 	);

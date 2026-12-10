@@ -5,6 +5,7 @@ pub struct Config {
     pub(crate) database: String,
     login_code_key: [u8; 32],
     pub(crate) origin: String,
+    environment: Option<String>,
     pub(crate) mail: MailConfig,
 }
 
@@ -23,7 +24,7 @@ pub(crate) struct SmtpConfig {
 impl MailConfig {
     fn load(mail: &str) -> InfraResult<Self> {
         if mail == "capture" {
-            let port = std::env::var("SMTP_PORT").ok();
+            let port = optional_env("SMTP_PORT")?;
             return Ok(Self::Capture {
                 port: Config::capture_port(port.as_deref())?,
             });
@@ -41,7 +42,11 @@ impl MailConfig {
     }
 }
 
-fn optional_env(name: &str) -> InfraResult<Option<String>> {
+/// Read an optional UTF-8 environment variable, failing on invalid Unicode.
+///
+/// # Errors
+/// Returns an error if the environment variable is set to non-UTF-8 data.
+pub fn optional_env(name: &str) -> InfraResult<Option<String>> {
     match std::env::var(name) {
         Ok(value) => Ok(Some(value)),
         Err(VarError::NotPresent) => Ok(None),
@@ -113,6 +118,12 @@ impl Config {
         &self.origin
     }
 
+    /// Configured `ENVIRONMENT` value, if set.
+    #[must_use]
+    pub fn environment(&self) -> Option<&str> {
+        self.environment.as_deref()
+    }
+
     /// Shared API/worker key; never persist it with the login verifiers.
     #[must_use]
     pub fn login_code_key(&self) -> &[u8; 32] {
@@ -161,10 +172,11 @@ impl Config {
     pub fn load() -> InfraResult<Self> {
         let origin = std::env::var("PUBLIC_ORIGIN")?;
         let mail = std::env::var("MAIL_MODE")?;
+        let environment = optional_env("ENVIRONMENT")?;
         Self::validate(
             &origin,
             &mail,
-            std::env::var("ENVIRONMENT").as_deref() == Ok("development"),
+            environment.as_deref() == Some("development"),
         )?;
         let database = std::env::var("DATABASE_URL")?;
         let mut login_code_key = [0u8; 32];
@@ -173,6 +185,7 @@ impl Config {
             database,
             login_code_key,
             origin,
+            environment,
             mail: MailConfig::load(&mail)?,
         })
     }

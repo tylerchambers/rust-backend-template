@@ -10,8 +10,8 @@ import { Button } from "@repo/ui/components/ui/button";
 import { Input } from "@repo/ui/components/ui/input";
 import { AlertTriangle } from "lucide-react";
 import { type JSX, useId, useRef } from "react";
+import { useProjectRename } from "../../application/projectRename";
 import type { Project } from "../../infrastructure/projects";
-import { useProjectRename } from "./useProjectRename";
 
 export function RenameProject({ project }: { project: Project }): JSX.Element {
 	const input = useRef<HTMLInputElement>(null);

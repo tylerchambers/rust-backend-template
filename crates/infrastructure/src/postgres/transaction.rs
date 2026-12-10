@@ -1,6 +1,6 @@
 use super::{Database, errors};
 use application::Actor;
-use application::transaction::TenantTransaction;
+use application::transaction::{NotificationPublisher, TenantTransaction};
 use async_trait::async_trait;
 use domain::Error;
 use sqlx::{Postgres, Transaction};
@@ -37,7 +37,127 @@ pub(super) async fn select_tenant(
     Ok(())
 }
 
+pub(super) async fn set_discovery_user(
+    tx: &mut Transaction<'_, Postgres>,
+    user: Option<Uuid>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT set_config('app.discovery_user_id',COALESCE($1::uuid::text,''),true)")
+        .bind(user)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn set_invitation_recipient(
+    tx: &mut Transaction<'_, Postgres>,
+    email: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT set_config('app.invitation_recipient',COALESCE($1,''),true)")
+        .bind(email)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn set_notification_user(
+    tx: &mut Transaction<'_, Postgres>,
+    user: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT set_config('app.notification_user_id',$1::uuid::text,true)")
+        .bind(user)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn set_tenant_and_clear_recipient(
+    tx: &mut Transaction<'_, Postgres>,
+    organization: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT set_config('app.invitation_recipient','',true), \
+                set_config('app.organization_id',$1::uuid::text,true)",
+    )
+    .bind(organization)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn set_recipient_and_notification_user(
+    tx: &mut Transaction<'_, Postgres>,
+    email: &str,
+    user: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT set_config('app.invitation_recipient',$1,true), \
+                set_config('app.notification_user_id',$2::uuid::text,true)",
+    )
+    .bind(email)
+    .bind(user)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn set_discovery_and_recipient(
+    tx: &mut Transaction<'_, Postgres>,
+    user: Option<Uuid>,
+    email: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT set_config('app.discovery_user_id',COALESCE($1::uuid::text,''),true), \
+                set_config('app.invitation_recipient',COALESCE($2,''),true)",
+    )
+    .bind(user)
+    .bind(email)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn set_notification_scope(
+    tx: &mut Transaction<'_, Postgres>,
+    user: Uuid,
+    email: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT set_config('app.notification_user_id',$1::uuid::text,true), \
+                set_config('app.discovery_user_id',$1::uuid::text,true), \
+                set_config('app.invitation_recipient',$2,true)",
+    )
+    .bind(user)
+    .bind(email)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Acquire `FOR NO KEY UPDATE` on each tenant in caller-supplied deterministic order.
+pub(super) async fn lock_organizations(
+    tx: &mut Transaction<'_, Postgres>,
+    orgs: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    for &org in orgs {
+        select_tenant(tx, org).await?;
+        sqlx::query("SELECT id FROM organizations WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(org)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
 impl Database {
+    pub(super) async fn begin(
+        &self,
+        operation: &'static str,
+    ) -> Result<Transaction<'static, Postgres>, Error> {
+        riverqueue::database::begin_postgres(&self.pool)
+            .await
+            .map_err(|error| errors::unavailable(error, operation))
+    }
+
     pub(super) async fn tenant_work(
         &self,
         organization: domain::OrganizationId,
@@ -54,9 +174,7 @@ impl Database {
     }
 
     async fn discovery_work(&self) -> Result<DiscoveryWork, Error> {
-        let tx = riverqueue::database::begin_postgres(&self.pool)
-            .await
-            .map_err(storage)?;
+        let tx = self.begin("tenant").await?;
         Ok(DiscoveryWork { tx })
     }
     /// Begin a cancellation-safe transaction with transaction-local tenant context.
@@ -119,7 +237,7 @@ impl application::memberships::MembershipUnitOfWork for Database {
     }
 }
 #[async_trait]
-impl TenantTransaction for TenantWork {
+impl NotificationPublisher for TenantWork {
     async fn notify(&mut self, notification: &domain::Notification) -> Result<(), Error> {
         sqlx::query(
             r"
@@ -149,7 +267,10 @@ impl TenantTransaction for TenantWork {
         .map_err(storage)?;
         Ok(())
     }
+}
 
+#[async_trait]
+impl TenantTransaction for TenantWork {
     async fn audit(&mut self, actor: &Actor, action: &str, subject: Uuid) -> Result<(), Error> {
         sqlx::query(
             r"

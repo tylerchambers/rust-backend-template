@@ -2,6 +2,7 @@ mod audit_events;
 mod authentication;
 mod cookies;
 mod error;
+mod extractors;
 mod invitations;
 mod memberships;
 mod metrics;

@@ -6,7 +6,7 @@ use application::administration::Administration;
 use application::invitations::Invitations;
 use application::memberships::Memberships;
 use bootstrap::Failure;
-use infrastructure::postgres::Database;
+use infrastructure::postgres::{Database, OperatorIdentity};
 use infrastructure::redis::RedisAdapters;
 use infrastructure::system::{SystemClock, SystemIds, SystemSecrets};
 use sqlx::PgPool;
@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 pub(crate) struct ServerServices {
     pub(crate) db: Arc<Database>,
+    pub(crate) operator_issuer: Option<PgPool>,
     pub(crate) state: api::State,
     pub(crate) redis: Option<Arc<RedisAdapters>>,
 }
@@ -26,22 +27,27 @@ impl ServerServices {
         );
         let secrets = Arc::new(SystemSecrets);
         let mail = config.runtime.mail().map_err(|_| Failure::Configuration)?;
-        let operator_identity = if let Some(password) = &config.operator_issuer_password {
-            let issuer = bootstrap::operator_issuer_pool(pool, password)
-                .await
-                .map_err(|_| Failure::RuntimeRole)?;
-            Arc::new(db.as_ref().clone().with_operator_issuer(issuer))
+        let operator_issuer = if let Some(password) = &config.operator_issuer_password {
+            Some(
+                bootstrap::operator_issuer_pool(pool, password)
+                    .await
+                    .map_err(|_| Failure::RuntimeRole)?,
+            )
         } else {
-            db.clone()
+            None
         };
-        let operator_auth = application::operator_auth::OperatorAuthentication::new(
+        let operator_identity = Arc::new(OperatorIdentity::new(
+            db.as_ref().clone(),
+            operator_issuer.clone(),
+        ));
+        let operator_auth = application::OperatorAuthentication::new(
             operator_identity,
             Arc::new(infrastructure::smtp::operator::OperatorMailQueue::start(
                 mail.clone(),
             )),
             secrets.clone(),
         );
-        let mut platform = application::platform::PlatformAdministration::new(db.clone());
+        let mut platform = application::PlatformAdministration::new(db.clone());
         let mut auth = Authentication::new(db.clone(), mail, secrets.clone());
         let mut projects = Projects::new(db.clone(), Arc::new(SystemIds), Arc::new(SystemClock));
         let mut invitations =
@@ -75,6 +81,7 @@ impl ServerServices {
         );
         Ok(Self {
             db,
+            operator_issuer,
             state,
             redis: redis_metrics,
         })

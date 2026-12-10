@@ -53,8 +53,11 @@ fn test_app(db: &Arc<Database>) -> axum::Router {
 
 fn test_state(db: &Arc<Database>, mail: Arc<Mail>) -> api::State {
     let secrets = Arc::new(infrastructure::system::SystemSecrets);
-    let operator_auth = application::operator_auth::OperatorAuthentication::new(
-        db.clone(),
+    let operator_auth = application::OperatorAuthentication::new(
+        Arc::new(infrastructure::postgres::OperatorIdentity::new(
+            db.as_ref().clone(),
+            Some(db.pool.clone()),
+        )),
         Arc::new(OperatorMailQueue::start(mail.clone())),
         secrets.clone(),
     );
@@ -102,11 +105,7 @@ async fn customer_and_operator_mutations_require_their_own_exact_origin() {
         .await
         .unwrap();
     migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(
-        Database::new(pool.clone(), &[17; 32])
-            .unwrap()
-            .with_operator_issuer(pool),
-    );
+    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
     let app = test_app(&db);
     let csrf = "a".repeat(64);
     let email = format!("{}@example.test", uuid::Uuid::now_v7());
@@ -164,11 +163,11 @@ async fn sessions_report_sign_in_devices_and_only_use_the_admitted_source_for_co
     let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
     let countries = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/GeoIP2-Country-Test.mmdb");
+    let lookup = Arc::new(infrastructure::system::MaxMindCountryLookup::open(&countries).unwrap());
     let app = api::router(
         test_state(&db, Arc::new(Mail::default()))
             .with_trusted_proxies(vec!["172.30.0.2/32".parse().unwrap()])
-            .with_session_country_db(&countries)
-            .unwrap(),
+            .with_session_countries(lookup),
     );
     let email = format!("{}@example.test", uuid::Uuid::now_v7());
     let csrf = "a".repeat(64);
@@ -757,12 +756,26 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
             .body(Body::from("{}"))
             .unwrap()
     };
-    for path in [
-        "/v1/auth/request",
-        "/v1/me/email/request",
-        "/v1/me/email/confirm",
+    for (path, origin) in [
+        ("/v1/auth/request", "http://localhost:58039"),
+        ("/v1/me/email/request", "http://localhost:58039"),
+        ("/v1/me/email/confirm", "http://localhost:58039"),
+        ("/v1/admin/auth/request", "http://admin.localhost:58039"),
+        ("/v1/admin/auth/confirm", "http://admin.localhost:58039"),
     ] {
-        let limited = app.clone().oneshot(post_request(path)).await.unwrap();
+        let request = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("origin", origin)
+            .header(
+                "cookie",
+                format!("__Host-csrf={csrf}; __Host-session={session}"),
+            )
+            .header("x-csrf-token", csrf)
+            .header("content-type", "application/json")
+            .body(Body::from("{}"))
+            .unwrap();
+        let limited = app.clone().oneshot(request).await.unwrap();
         assert_eq!(limited.status(), 429, "{path} must share socket admission");
     }
     // Hold the rotated response in the test instead of delivering its cookie to
@@ -1040,25 +1053,48 @@ async fn mutating_endpoints_enforce_source_and_invitation_rate_limits() {
 }
 
 async fn assert_lifecycle_admission_buckets(app: &axum::Router, csrf: &str) {
-    // A full write-source bucket does not block sign-in or either email-proof route.
-    for (method, path, body, expected) in [
-        ("POST", "/v1/auth/confirm", r#"{"token":"invalid"}"#, 401),
+    // A full write-source bucket does not block customer/operator sign-in or email-proof routes.
+    for (method, path, origin, body, expected) in [
+        (
+            "POST",
+            "/v1/auth/confirm",
+            "http://localhost:58039",
+            r#"{"token":"invalid"}"#,
+            401,
+        ),
         (
             "POST",
             "/v1/me/email/request",
+            "http://localhost:58039",
             r#"{"email":"test@example.test"}"#,
             401,
         ),
         (
             "POST",
             "/v1/me/email/confirm",
+            "http://localhost:58039",
             r#"{"token":"invalid"}"#,
             401,
         ),
-        ("DELETE", "/v1/me", "", 429),
+        (
+            "POST",
+            "/v1/admin/auth/request",
+            "http://admin.localhost:58039",
+            r#"{"email":"test@example.test"}"#,
+            202,
+        ),
+        (
+            "POST",
+            "/v1/admin/auth/confirm",
+            "http://admin.localhost:58039",
+            r#"{"email":"test@example.test","code":"000000"}"#,
+            401,
+        ),
+        ("DELETE", "/v1/me", "http://localhost:58039", "", 429),
         (
             "POST",
             "/v1/organizations/00000000-0000-0000-0000-000000000001/leave",
+            "http://localhost:58039",
             "",
             429,
         ),
@@ -1066,7 +1102,7 @@ async fn assert_lifecycle_admission_buckets(app: &axum::Router, csrf: &str) {
         let request = Request::builder()
             .method(method)
             .uri(path)
-            .header("origin", "http://localhost:58039")
+            .header("origin", origin)
             .header("cookie", format!("__Host-csrf={csrf}"))
             .header("x-csrf-token", csrf)
             .header("content-type", "application/json")

@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import type { BackendClient } from "rust-backend-template-sdk";
+import type { CustomerClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { workspaceName } from "../domain/workspace";
 import { writeHeaders } from "./browser";
@@ -48,7 +48,7 @@ export function projectDetailKey(organizationId: string, projectId: string) {
 }
 
 export function projectList(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 	query = "",
 	archived = false,
@@ -87,7 +87,7 @@ export function projectList(
 }
 
 export function projectDetail(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 	projectId: string,
 ) {
@@ -100,7 +100,7 @@ export function projectDetail(
 }
 
 export function projectConflictDetail(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 	projectId: string,
 	conflictVersion: number,
@@ -119,7 +119,7 @@ export function projectConflictDetail(
 }
 
 async function fetchProjectDetail(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 	projectId: string,
 	signal: AbortSignal,
@@ -139,7 +139,7 @@ async function fetchProjectDetail(
 }
 
 export async function createProject(
-	client: BackendClient,
+	client: CustomerClient,
 	organizationId: string,
 	name: string,
 ): Promise<Project> {
@@ -158,7 +158,7 @@ export async function createProject(
 }
 
 export async function renameProject(
-	client: BackendClient,
+	client: CustomerClient,
 	project: Pick<Project, "organizationId" | "id" | "version">,
 	name: string,
 ): Promise<Project> {
@@ -179,7 +179,7 @@ export async function renameProject(
 }
 
 export async function setProjectArchived(
-	client: BackendClient,
+	client: CustomerClient,
 	project: Project,
 	archived: boolean,
 	header = writeHeaders(),

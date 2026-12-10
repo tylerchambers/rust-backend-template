@@ -1,12 +1,12 @@
 import { type DataColumn, DataTable } from "@repo/ui/components/data-table";
 import { PageHeader } from "@repo/ui/components/page-header";
 import { Button } from "@repo/ui/components/ui/button";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { type JSX, useMemo, useRef, useState } from "react";
 import { useBackend } from "../application/backend";
-import { applyOrganizationChange } from "../application/organizationLifecycle";
+import { useOrganizationChange } from "../application/organizationLifecycle";
 import {
 	type Organization,
 	organizationList,
@@ -35,7 +35,7 @@ const activeColumns: DataColumn<ListedOrganization>[] = [
 
 export function Organizations(): JSX.Element {
 	const client = useBackend();
-	const cache = useQueryClient();
+	const changeOrganization = useOrganizationChange();
 	const [archived, setArchived] = useState(false);
 	const [restoreId, setRestoreId] = useState<string | null>(null);
 	const filter = useRef<HTMLButtonElement>(null);
@@ -138,9 +138,7 @@ export function Organizations(): JSX.Element {
 										label="Restore organization"
 										description={`Restore ${restore.name} so members can access it again?`}
 										submit={() =>
-											applyOrganizationChange(client, cache, restore.id, {
-												kind: "restore",
-											})
+											changeOrganization(restore.id, { kind: "restore" })
 										}
 										onCancel={() => setRestoreId(null)}
 										onSuccess={() => setRestoreId(null)}

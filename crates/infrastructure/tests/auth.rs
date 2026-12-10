@@ -242,11 +242,21 @@ async fn only_authorized_email_changes_charge_redis_and_never_debit_the_login_ke
         .await
         .unwrap(),
     );
-    let caller_key = format!("change-email:{}", fresh.user_id);
+    let target_email = domain::EmailAddress::parse(&target).unwrap();
     // Leave exactly one admission in each independent bucket.
     for _ in 0..4 {
-        limiter.admit(&target).await.unwrap();
-        limiter.admit(&caller_key).await.unwrap();
+        limiter
+            .admit(application::authentication::RateLimitKey::Login(
+                &target_email,
+            ))
+            .await
+            .unwrap();
+        limiter
+            .admit(application::authentication::RateLimitKey::EmailChange(
+                fresh.user_id,
+            ))
+            .await
+            .unwrap();
     }
     let auth = auth.with_limiter(limiter);
     for (session, email, error) in [

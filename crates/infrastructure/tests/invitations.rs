@@ -4,14 +4,15 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
-use application::administration::{Administration, InvitationStatus};
+use application::administration::Administration;
 use application::authentication::IdentityRepository;
 use application::authentication::LoginProof;
 use application::invitations::Invitations;
 use application::notifications::NotificationCursor;
 use application::{Actor, Notifications, Organizations, Projects, Secrets};
-use domain::notifications::InvitationOutcome;
-use domain::{Error, InvitationId, NotificationFilter, OrganizationId};
+use domain::{
+    Error, InvitationId, InvitationOutcome, InvitationStatus, NotificationFilter, OrganizationId,
+};
 use infrastructure::postgres::Database;
 use infrastructure::system::{SystemIds, SystemSecrets};
 use sqlx::PgPool;
@@ -993,4 +994,49 @@ async fn dismissed_unanswered_offers_disappear_on_revocation_or_expiry() {
             Err(Error::NotFound)
         );
     }
+}
+
+struct RejectingLimiter;
+
+#[async_trait::async_trait]
+impl application::authentication::SecurityLimiter for RejectingLimiter {
+    async fn admit(&self, _: application::authentication::RateLimitKey<'_>) -> Result<(), Error> {
+        Err(Error::RateLimited)
+    }
+}
+
+#[tokio::test]
+async fn invite_preserves_org_budget_when_supplemental_limiter_rejects() {
+    let f = InboxFixture::new().await;
+    let org = f.organization("Rate Limited").await;
+    let limited = Invitations::new(
+        f.db.clone(),
+        Arc::new(SystemIds),
+        Arc::new(FixedClock("2026-01-01T00:00:00Z".parse().unwrap())),
+    )
+    .with_limiter(Arc::new(RejectingLimiter));
+
+    for _ in 0..20 {
+        assert_eq!(
+            limited.invite(&f.sender, org, &f.email, false).await,
+            Err(Error::RateLimited)
+        );
+    }
+
+    // All 20 durable organization slots were consumed despite the supplemental
+    // limiter rejecting every attempt, so even a different recipient is blocked.
+    assert_eq!(
+        f.offers
+            .invite(&f.sender, org, "other@example.test", false)
+            .await,
+        Err(Error::RateLimited)
+    );
+
+    let created: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM invitations WHERE organization_id=$1")
+            .bind(org.into_uuid())
+            .fetch_one(&f.setup)
+            .await
+            .unwrap();
+    assert_eq!(created, 0);
 }

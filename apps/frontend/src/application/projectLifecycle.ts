@@ -5,12 +5,8 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback } from "react";
-import type { BackendClient } from "rust-backend-template-sdk";
+import type { CustomerClient } from "rust-backend-template-sdk";
 import { notificationPrefix } from "../infrastructure/notifications";
-import {
-	createOrganization,
-	organizationListKey,
-} from "../infrastructure/organizations";
 import {
 	createProject,
 	type Project,
@@ -26,8 +22,8 @@ import {
 } from "../infrastructure/workspaceResponse";
 import { useBackend } from "./backend";
 
-// Workspace lifecycle writes. Organization creation and every project mutation
-// run through this module so presentation components never touch the cache.
+// Project lifecycle writes run through this module so presentation components
+// never touch the cache directly.
 
 type ProjectPages = InfiniteData<Project[], string>;
 type ProjectIdentity = Pick<Project, "organizationId" | "id" | "version">;
@@ -67,7 +63,7 @@ export function applyProjectRecord(cache: QueryClient, updated: Project): void {
 }
 
 export async function applyProjectRename(
-	client: BackendClient,
+	client: CustomerClient,
 	cache: QueryClient,
 	project: ProjectIdentity,
 	name: string,
@@ -78,7 +74,7 @@ export async function applyProjectRename(
 }
 
 export async function applyProjectCreation(
-	client: BackendClient,
+	client: CustomerClient,
 	cache: QueryClient,
 	organizationId: string,
 	name: string,
@@ -92,7 +88,7 @@ export async function applyProjectCreation(
 }
 
 export async function applyProjectChange(
-	client: BackendClient,
+	client: CustomerClient,
 	cache: QueryClient,
 	project: Project,
 	archived: boolean,
@@ -117,31 +113,12 @@ export async function applyProjectChange(
 	}
 }
 
-export async function applyOrganizationCreation(
-	client: BackendClient,
-	cache: QueryClient,
-	name: string,
-): Promise<string> {
-	const id = await createOrganization(client, name);
-	await cache.invalidateQueries({ queryKey: organizationListKey });
-	return id;
-}
-
 export function useProjectCreation(organizationId: string) {
 	const client = useBackend();
 	const cache = useQueryClient();
 	return useMutation({
 		mutationFn: (name: string) =>
 			applyProjectCreation(client, cache, organizationId, name),
-	});
-}
-
-export function useOrganizationCreation() {
-	const client = useBackend();
-	const cache = useQueryClient();
-	return useMutation({
-		mutationFn: (name: string) =>
-			applyOrganizationCreation(client, cache, name),
 	});
 }
 

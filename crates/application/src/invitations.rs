@@ -1,8 +1,8 @@
 use crate::{
     Actor,
-    authentication::{LoginAudience, LoginChallenge, SecurityLimiter},
+    authentication::{LoginAudience, LoginChallenge, RateLimitKey, SecurityLimiter},
     authority::{PrecheckedAuthority, UsersLockedAdminAuthority, authorize_admin_mutation},
-    transaction::TenantTransaction,
+    transaction::{NotifyingTenantTransaction, TenantTransaction},
 };
 use async_trait::async_trait;
 use domain::{EmailAddress, Error, InvitationId, OrganizationId};
@@ -35,6 +35,9 @@ pub trait AuthorizedInvitationIssue: Send {
         expires_at: jiff::Timestamp,
         correlation_id: Uuid,
     ) -> Result<Box<dyn TenantTransaction>, Error>;
+    /// Commit only the durable organization budget debit when an external check
+    /// rejects after issuance authorization, before any invitation is written.
+    async fn abort_preserving_budget(self: Box<Self>) -> Result<(), Error>;
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AcceptedInvitation {
@@ -128,7 +131,7 @@ pub trait InvitationUnitOfWork: Send + Sync {
         &self,
         actor: &Actor,
         id: InvitationId,
-    ) -> Result<(Box<dyn TenantTransaction>, AcceptedInvitation), Error>;
+    ) -> Result<(Box<dyn NotifyingTenantTransaction>, AcceptedInvitation), Error>;
     /// Discover a matching offer without locks, serialize tenant writers, then
     /// revalidate the locked account, session and offer before the transition.
     /// Return its tenant transaction for atomic audit and commit.
@@ -181,8 +184,11 @@ impl Invitations {
             .await?
             .authorize_issuance(actor, &email)
             .await?;
-        if let Some(limiter) = &self.limiter {
-            limiter.admit(&format!("invite:{}", email.as_str())).await?;
+        if let Some(limiter) = &self.limiter
+            && let Err(error) = limiter.admit(RateLimitKey::Invite(&email)).await
+        {
+            issuer.abort_preserving_budget().await?;
+            return Err(error);
         }
         let id = self.ids.invitation();
         let mut tx = issuer

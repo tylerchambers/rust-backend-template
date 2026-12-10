@@ -1,4 +1,4 @@
-use super::transaction::{AuthorizedDiscoveryWork, DiscoveryWork, TenantWork};
+use super::transaction::{AuthorizedDiscoveryWork, DiscoveryWork, TenantWork, set_discovery_user};
 use application::Actor;
 use application::memberships::MembershipRepository;
 use application::organizations::{
@@ -22,9 +22,7 @@ impl DiscoveryTransaction for DiscoveryWork {
         super::authority::live_email(&mut self.tx, actor)
             .await?
             .ok_or(Error::Unauthenticated)?;
-        sqlx::query("SELECT set_config('app.discovery_user_id',$1,true)")
-            .bind(actor.user_id.to_string())
-            .execute(&mut *self.tx)
+        set_discovery_user(&mut self.tx, Some(actor.user_id.into_uuid()))
             .await
             .map_err(storage)?;
         Ok(Box::new(AuthorizedDiscoveryWork {
