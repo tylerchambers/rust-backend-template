@@ -9,6 +9,98 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/v1/account/sign-in-methods": {
+      "get": {
+        "tags": [
+          "federation_settings"
+        ],
+        "operationId": "sign_in_methods",
+        "responses": {
+          "200": {
+            "description": "Verified local mailbox and linked public sign-in methods",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInMethodsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/account/sign-in-methods/{connection}/disconnect": {
+      "post": {
+        "tags": [
+          "federation_settings"
+        ],
+        "operationId": "disconnect_method",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "description": "Registered connection ID, not the internal link UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact configured customer origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "description": "Must match the __Host-csrf cookie",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Link disconnected and its issued sessions retired"
+          },
+          "default": {
+            "description": "Request rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/accounts": {
       "get": {
         "tags": [
@@ -1414,6 +1506,73 @@
         ]
       }
     },
+    "/v1/admin/organizations/{organization}/sso/recover": {
+      "post": {
+        "tags": [
+          "federation_settings"
+        ],
+        "operationId": "recover_work_sso",
+        "parameters": [
+          {
+            "name": "organization",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact configured operator origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "description": "Must match the __Host-csrf cookie",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverWorkSsoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Work SSO disabled with a recorded operator reason"
+          },
+          "default": {
+            "description": "Request rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "operator": []
+          }
+        ]
+      }
+    },
     "/v1/admin/projects": {
       "get": {
         "tags": [
@@ -1769,6 +1928,341 @@
           },
           "default": {
             "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/connections": {
+      "get": {
+        "tags": [
+          "crate::federation"
+        ],
+        "operationId": "public_connections",
+        "responses": {
+          "200": {
+            "description": "Enabled public customer connections",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicConnection"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/federation/mailbox": {
+      "post": {
+        "tags": [
+          "federation_settings"
+        ],
+        "operationId": "request_federation_mailbox",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact configured customer origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "description": "Must match the __Host-csrf cookie",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FederationMailboxRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Mailbox challenge accepted; confirm using the existing customer email flow"
+          },
+          "default": {
+            "description": "Request rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/federation/pending": {
+      "get": {
+        "tags": [
+          "federation_settings"
+        ],
+        "operationId": "pending_federation",
+        "responses": {
+          "200": {
+            "description": "Provider and account label pending confirmation in this browser",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingFederationResponse"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No pending identity in this browser"
+          },
+          "default": {
+            "description": "Request rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "federation_settings"
+        ],
+        "operationId": "confirm_pending_federation",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact configured customer origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "description": "Must match the __Host-csrf cookie",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Pending binding confirmed by its mailbox-authenticated browser"
+          },
+          "default": {
+            "description": "Request rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/auth/federation/{connection}/callback": {
+      "get": {
+        "tags": [
+          "crate::federation"
+        ],
+        "operationId": "federation_landing",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inert landing response; browser removes the query before its CSRF-protected POST",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "crate::federation"
+        ],
+        "operationId": "finish_federation",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderCallback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Server-selected local destination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationDestination"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Attempt could not be completed; start again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/federation/{connection}/start": {
+      "post": {
+        "tags": [
+          "crate::federation"
+        ],
+        "operationId": "start_federation",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartFederationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Navigate to the registered identity provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizationRedirect"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -4358,6 +4852,238 @@
           }
         ]
       }
+    },
+    "/v1/organizations/{organization}/sso": {
+      "get": {
+        "tags": [
+          "federation_settings"
+        ],
+        "operationId": "organization_sso",
+        "parameters": [
+          {
+            "name": "organization",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configured work sign-in choices for this organization and its current required connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationSsoResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organization}/sso/disable": {
+      "post": {
+        "tags": [
+          "federation_settings"
+        ],
+        "operationId": "disable_work_sso",
+        "parameters": [
+          {
+            "name": "organization",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact configured customer origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "description": "Must match the __Host-csrf cookie",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Requirement disabled by an authorized administrator"
+          },
+          "default": {
+            "description": "Request rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization}/sso/require": {
+      "post": {
+        "tags": [
+          "federation_settings"
+        ],
+        "operationId": "require_work_sso",
+        "parameters": [
+          {
+            "name": "organization",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact configured customer origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "description": "Must match the __Host-csrf cookie",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequireWorkSsoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Tested connection now required for workspace access"
+          },
+          "default": {
+            "description": "Request rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization}/sso/reset": {
+      "post": {
+        "tags": [
+          "federation_settings"
+        ],
+        "operationId": "reset_work_binding",
+        "parameters": [
+          {
+            "name": "organization",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "description": "Exact configured customer origin",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "description": "Must match the __Host-csrf cookie",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetWorkBindingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Member work binding and its proofs reset"
+          },
+          "default": {
+            "description": "Request rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -4405,6 +5131,27 @@
             "format": "uuid"
           }
         }
+      },
+      "AuthorizationRedirect": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "BrowserPurpose": {
+        "type": "string",
+        "enum": [
+          "sign_in",
+          "link",
+          "enroll",
+          "unlock",
+          "test"
+        ]
       },
       "ChangeMemberRoleRequest": {
         "type": "object",
@@ -4542,6 +5289,50 @@
             "type": "string"
           }
         }
+      },
+      "FederationDestination": {
+        "type": "object",
+        "required": [
+          "destination"
+        ],
+        "properties": {
+          "destination": {
+            "type": "string"
+          }
+        }
+      },
+      "FederationMailboxPurpose": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "link",
+          "disconnect",
+          "enroll",
+          "test"
+        ]
+      },
+      "FederationMailboxRequest": {
+        "type": "object",
+        "required": [
+          "email",
+          "purpose"
+        ],
+        "properties": {
+          "connection_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required for every purpose except pending, which uses this browser's pending cookie."
+          },
+          "email": {
+            "type": "string"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/FederationMailboxPurpose"
+          }
+        },
+        "additionalProperties": false
       },
       "IdentityResponse": {
         "type": "object",
@@ -4930,9 +5721,31 @@
           }
         }
       },
+      "OrganizationSsoResponse": {
+        "type": "object",
+        "required": [
+          "connections",
+          "required"
+        ],
+        "properties": {
+          "connections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignInConnection"
+            }
+          },
+          "required": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "OrganizationSummaryResponse": {
         "type": "object",
         "required": [
+          "work_sso_required",
           "id",
           "name",
           "is_admin"
@@ -4947,6 +5760,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "work_sso_required": {
+            "type": "boolean",
+            "description": "This session must prove work identity before opening the organization."
           }
         }
       },
@@ -4967,6 +5784,24 @@
           },
           "requested_in_this_session": {
             "type": "boolean"
+          }
+        }
+      },
+      "PendingFederationResponse": {
+        "type": "object",
+        "required": [
+          "connection",
+          "account_label"
+        ],
+        "properties": {
+          "account_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection": {
+            "$ref": "#/components/schemas/SignInConnection"
           }
         }
       },
@@ -5278,9 +6113,43 @@
         },
         "additionalProperties": false
       },
+      "ProviderCallback": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PublicConnection": {
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
       "ReceivedInvitationResponse": {
         "type": "object",
         "required": [
+          "work_sso_required",
           "id",
           "organization_id",
           "organization_name",
@@ -5309,8 +6178,26 @@
           },
           "organization_name": {
             "type": "string"
+          },
+          "work_sso_required": {
+            "type": "boolean",
+            "description": "This session must prove work identity before opening the organization."
           }
         }
+      },
+      "RecoverWorkSsoRequest": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
       },
       "RenameOrganizationRequest": {
         "type": "object",
@@ -5349,6 +6236,35 @@
         "properties": {
           "email": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequireWorkSsoRequest": {
+        "type": "object",
+        "required": [
+          "connection_id"
+        ],
+        "properties": {
+          "connection_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ResetWorkBindingRequest": {
+        "type": "object",
+        "required": [
+          "connection_id",
+          "user_id"
+        ],
+        "properties": {
+          "connection_id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "additionalProperties": false
@@ -5398,6 +6314,58 @@
             "format": "date-time"
           }
         }
+      },
+      "SignInConnection": {
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "SignInMethodsResponse": {
+        "type": "object",
+        "required": [
+          "email",
+          "linked"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "linked": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignInConnection"
+            }
+          }
+        }
+      },
+      "StartFederationRequest": {
+        "type": "object",
+        "required": [
+          "purpose"
+        ],
+        "properties": {
+          "organization_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/BrowserPurpose"
+          }
+        },
+        "additionalProperties": false
       }
     },
     "securitySchemes": {

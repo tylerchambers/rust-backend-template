@@ -10,6 +10,7 @@ import {
 	type Router,
 } from "@tanstack/react-router";
 import type { JSX } from "react";
+import { useAccountSession } from "../application/accountSession";
 import { AccountDeletion } from "../presentation/AccountDeletion";
 import { AccountSettings } from "../presentation/AccountSettings";
 import { AppearanceSettings } from "../presentation/AppearanceSettings";
@@ -21,6 +22,8 @@ import { ProjectPage } from "../presentation/projects/ProjectPage";
 import { RecipientInvitations } from "../presentation/RecipientInvitations";
 import { SessionGate } from "../presentation/SessionGate";
 import { Sessions } from "../presentation/Sessions";
+import { SignInMethods } from "../presentation/SignInMethods";
+import { WorkEntry } from "../presentation/WorkSso";
 import { WorkspaceBreadcrumbs } from "../presentation/WorkspaceBreadcrumbs";
 
 function NotFound(): JSX.Element {
@@ -38,6 +41,10 @@ function NotFound(): JSX.Element {
 }
 
 const rootRoute = createRootRoute({
+	validateSearch: (search): { federation?: "pending" | "account" } =>
+		search.federation === "pending" || search.federation === "account"
+			? { federation: search.federation }
+			: {},
 	component: () => (
 		<SessionGate>
 			<Outlet />
@@ -60,6 +67,7 @@ const accountSettings = createRoute({
 			title="Account settings"
 			description="Manage your sign-in email, sessions, and appearance."
 		>
+			<SignInMethods />
 			<AccountSettings />
 			<Sessions />
 			<AppearanceSettings />
@@ -106,6 +114,16 @@ const organization = createRoute({
 				organizationId={organizationId}
 			/>
 		);
+	},
+});
+
+const workSso = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/organizations/$organizationId/sso",
+	component: function WorkSsoRoute() {
+		const { organizationId } = workSso.useParams();
+		const { account } = useAccountSession();
+		return <WorkEntry organizationId={organizationId} email={account.email} />;
 	},
 });
 
@@ -177,6 +195,7 @@ const routeTree = rootRoute.addChildren([
 	notifications,
 	newOrganization,
 	organization,
+	workSso,
 	organizationSettings,
 	newProject,
 	project,

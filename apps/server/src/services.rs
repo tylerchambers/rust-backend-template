@@ -48,6 +48,32 @@ impl ServerServices {
             secrets.clone(),
         );
         let mut platform = application::PlatformAdministration::new(db.clone());
+        let providers = Arc::new(
+            infrastructure::federation::Registry::load(
+                config.federation_config.as_deref(),
+                config.runtime.origin(),
+            )
+            .map_err(|_| Failure::Configuration)?,
+        );
+        for connection in application::federation_flow::Providers::connections(providers.as_ref()) {
+            application::federation::FederationRepository::register_connection(
+                db.as_ref(),
+                &connection,
+            )
+            .await
+            .map_err(|_| Failure::Configuration)?;
+        }
+        let flow = Arc::new(application::federation_flow::FederationFlow {
+            providers,
+            repository: db.clone(),
+            attempts: db.clone(),
+            secrets: secrets.clone(),
+            mailbox: application::federation::FederationMailbox::new(
+                db.clone(),
+                mail.clone(),
+                secrets.clone(),
+            ),
+        });
         let mut auth = Authentication::new(db.clone(), mail, secrets.clone());
         let mut projects = Projects::new(db.clone(), Arc::new(SystemIds), Arc::new(SystemClock));
         let mut invitations =
@@ -78,7 +104,8 @@ impl ServerServices {
             Arc::new(Administration::new(db.clone())),
             Arc::new(platform),
             Arc::new(operator_auth),
-        );
+        )
+        .with_federation(flow);
         Ok(Self {
             db,
             operator_issuer,

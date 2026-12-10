@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Project desk sign-in</title>
+<p id="status" role="status">Finishing sign-in…</p>
+<a href="/sign-in">Return to sign-in</a>
+<script>
+(async () => {
+  const query = new URLSearchParams(location.search);
+  history.replaceState(null, '', location.pathname);
+  const one = name => query.getAll(name).length === 1 ? query.get(name) : null;
+  const state = one('state');
+  if (!state) throw new Error();
+  const csrf = document.cookie.split('; ').find(cookie => cookie.startsWith('__Host-csrf='));
+  if (!csrf) throw new Error();
+  const response = await fetch(location.pathname, {
+    method: 'POST', credentials: 'same-origin', redirect: 'error',
+    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf.slice('__Host-csrf='.length)},
+    body: JSON.stringify({state, code: query.has('error') ? null : one('code')})
+  });
+  if (!response.ok) throw new Error();
+  const {destination} = await response.json();
+  const target = new URL(destination, location.origin);
+  if (target.origin === location.origin) location.replace(target.href);
+})().catch(() => { document.getElementById('status').textContent = 'Sign-in could not finish. Start a new attempt.'; });
+</script>

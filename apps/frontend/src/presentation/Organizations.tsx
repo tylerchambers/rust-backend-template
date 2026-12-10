@@ -14,7 +14,9 @@ import {
 import { ConfirmAction } from "./ConfirmAction";
 import { PagedQuery } from "./shared/PagedQuery";
 
-type ListedOrganization = Pick<Organization, "id" | "name" | "isAdmin">;
+type ListedOrganization = Pick<Organization, "id" | "name" | "isAdmin"> & {
+	workSsoRequired: boolean;
+};
 
 const activeColumns: DataColumn<ListedOrganization>[] = [
 	{
@@ -23,11 +25,16 @@ const activeColumns: DataColumn<ListedOrganization>[] = [
 		meta: { kind: "primary" },
 		cell: ({ row: { original: org } }) => (
 			<Link
-				to="/organizations/$organizationId"
+				to={
+					org.workSsoRequired
+						? "/organizations/$organizationId/sso"
+						: "/organizations/$organizationId"
+				}
 				params={{ organizationId: org.id }}
 				className="text-link"
 			>
 				{org.name}
+				{org.workSsoRequired && " — Work SSO required"}
 			</Link>
 		),
 	},

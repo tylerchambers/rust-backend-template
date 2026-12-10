@@ -4,6 +4,8 @@ use domain::{Error, OrganizationId, UserId, validate_name};
 use std::sync::Arc;
 
 pub struct OrganizationSummary {
+    /// This session must prove work identity before opening the organization.
+    pub work_sso_required: bool,
     pub id: OrganizationId,
     pub name: String,
     pub is_admin: bool,
@@ -76,7 +78,8 @@ pub trait OrganizationRepository: Send {
         is_admin: bool,
     ) -> Result<OrganizationDetail, Error>;
     async fn list_members(&mut self, after: Option<UserId>) -> Result<Vec<MemberSummary>, Error>;
-    async fn validate_actor(&mut self, actor: &Actor) -> Result<(), Error>;
+    /// Creating a tenant is an account action: a work-only session cannot authorize it.
+    async fn require_account_session(&mut self, actor: &Actor) -> Result<(), Error>;
     async fn insert_organization(&mut self, id: OrganizationId, name: &str) -> Result<(), Error>;
     async fn insert_admin(
         &mut self,
@@ -241,7 +244,7 @@ impl Organizations {
         validate_name(&name)?;
         let id = self.ids.organization();
         let mut tx = self.uow.begin_organization(id).await?;
-        tx.validate_actor(actor).await?;
+        tx.require_account_session(actor).await?;
         tx.insert_organization(id, &name).await?;
         tx.insert_admin(id, actor.user_id).await?;
         tx.audit(actor, "organization.created", id.into_uuid())

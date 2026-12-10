@@ -72,6 +72,7 @@ impl AuthorizedDiscoveryTransaction for AuthorizedDiscoveryWork {
         let id = Uuid::from_u128(2).into();
         Ok(if !archived && after.is_none_or(|cursor| cursor < id) {
             vec![OrganizationSummary {
+                work_sso_required: false,
                 id,
                 name: "Discovered".into(),
                 is_admin: false,

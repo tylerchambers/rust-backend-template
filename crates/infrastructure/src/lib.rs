@@ -1,5 +1,6 @@
 //! Production adapters, grouped by external system.
 pub mod crypto;
+pub mod federation;
 pub mod postgres;
 pub mod redis;
 pub mod river;

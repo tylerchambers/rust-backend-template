@@ -17,6 +17,7 @@ import { isWorkspaceUnavailableToUser } from "../infrastructure/workspaceRespons
 import { ConfirmAction } from "./ConfirmAction";
 import { PagedQuery } from "./shared/PagedQuery";
 import { RoleBadge } from "./shared/StatusBadge";
+import { ResetWorkBinding } from "./WorkPolicy";
 
 type Props = { organizationId: string; isAdmin: boolean; canLeave: boolean };
 
@@ -133,13 +134,22 @@ function OrganizationMembers({
 				header: "Actions",
 				meta: { kind: "actions" },
 				cell: ({ row: { original: member } }) =>
-					members.isSuccess && (member.userId !== account.id || canLeave) ? (
-						<MemberActions
-							organizationId={organizationId}
-							member={member}
-							onSuccess={setNotice}
-							fallbackFocusRef={section}
-						/>
+					members.isSuccess ? (
+						<>
+							<ResetWorkBinding
+								organizationId={organizationId}
+								userId={member.userId}
+								label={member.email ?? "member"}
+							/>
+							{(member.userId !== account.id || canLeave) && (
+								<MemberActions
+									organizationId={organizationId}
+									member={member}
+									onSuccess={setNotice}
+									fallbackFocusRef={section}
+								/>
+							)}
+						</>
 					) : null,
 			},
 		];

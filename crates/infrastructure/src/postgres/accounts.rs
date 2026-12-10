@@ -25,14 +25,15 @@ struct Caller {
     session_id: Uuid,
     email: String,
     recent_sign_in: bool,
+    unrestricted: bool,
 }
 
 impl Caller {
     // Non-locking precheck before discovering which mailbox and tenant locks
     // we need. This snapshot alone never authorizes a mutation.
     async fn resolve<'e>(executor: impl sqlx::PgExecutor<'e>, hash: &[u8]) -> Result<Self, Error> {
-        sqlx::query_as(concat!(
-            "SELECT u.id AS user_id,s.id AS session_id,u.email,
+        let caller: Self = sqlx::query_as(concat!(
+            "SELECT u.id AS user_id,s.id AS session_id,u.email,s.work_organization_id IS NULL AS unrestricted,
             s.created_at > clock_timestamp() - make_interval(mins => $2) AS recent_sign_in
             FROM sessions s JOIN users u ON u.id=s.user_id
             WHERE s.token_hash=$1 AND ",
@@ -43,7 +44,12 @@ impl Caller {
         .fetch_optional(executor)
         .await
         .map_err(storage)?
-        .ok_or(Error::Unauthenticated)
+        .ok_or(Error::Unauthenticated)?;
+        if caller.unrestricted {
+            Ok(caller)
+        } else {
+            Err(Error::Forbidden)
+        }
     }
 
     fn check_email_change(&self, email: &str) -> Result<(), Error> {
@@ -357,15 +363,22 @@ impl Database {
         super::authority::live_email(&mut tx, actor)
             .await?
             .ok_or(Error::Unauthenticated)?;
+        super::authority::require_account_scope(
+            &mut tx,
+            actor.user_id.into_uuid(),
+            actor.session_id.into_uuid(),
+        )
+        .await?;
         set_discovery_user(&mut tx, Some(actor.user_id.into_uuid()))
             .await
             .map_err(storage)?;
         let rows = sqlx::query_as::<_, (Uuid, String, bool, bool)>(
             "SELECT b.id,b.name,b.archived,b.only_member FROM memberships own
              CROSS JOIN LATERAL public.account_deletion_blocker(own.organization_id,own.user_id) b
-             WHERE own.user_id=$1 AND own.is_admin ORDER BY b.name,b.id",
+             WHERE own.user_id=$1 AND own.is_admin AND public.work_access_until($1,$2,b.id)>clock_timestamp() ORDER BY b.name,b.id",
         )
         .bind(actor.user_id.into_uuid())
+        .bind(actor.session_id.into_uuid())
         .fetch_all(&mut *tx)
         .await
         .map_err(storage)?;
@@ -406,6 +419,7 @@ impl Database {
                     match code.as_ref() {
                         "AE401" => return Error::Unauthenticated,
                         "AE403" => return Error::RecentSignInRequired,
+                        "AE423" => return Error::Forbidden,
                         "AE404" => return Error::NotFound,
                         "AE409" => return Error::Conflict,
                         _ => {}

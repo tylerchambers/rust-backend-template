@@ -74,6 +74,7 @@ impl TenantTarget {
             return Err(Error::Conflict);
         }
         Ok(TenantWork {
+            authority_until: None,
             tx,
             organization,
             db: db.clone(),

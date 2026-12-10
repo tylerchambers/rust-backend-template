@@ -59,3 +59,10 @@ cookie = "0.18.3"
 prometheus-client = "0.26"
 tower-http = { version = "0.7.1", features = ["trace", "set-header"] }
 maxminddb = "0.33"
+huskarl = "=0.11.11"
+bytes = "1"
+http = "1"
+url = "2"
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls"] }
+base64 = "=0.23.1"
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }

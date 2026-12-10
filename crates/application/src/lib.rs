@@ -5,6 +5,8 @@ pub mod administration;
 pub mod authentication;
 pub mod authority;
 pub mod clock;
+pub mod federation;
+pub mod federation_flow;
 pub mod ids;
 pub mod invitations;
 pub mod memberships;

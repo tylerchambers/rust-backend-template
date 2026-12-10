@@ -107,6 +107,8 @@ pub trait AuthorizedInvitationTransaction: TenantTransaction {
 /// A pending offer addressed to the current account, independent of membership.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ReceivedInvitation {
+    /// This session must prove work identity before opening the organization.
+    pub work_sso_required: bool,
     pub id: InvitationId,
     pub organization_id: OrganizationId,
     pub organization_name: String,
@@ -121,19 +123,23 @@ pub trait InvitationUnitOfWork: Send + Sync {
         &self,
         organization: OrganizationId,
     ) -> Result<Box<dyn InvitationTransaction>, Error>;
-    /// Read only the live caller's pending offers, under locked identity and session authority.
+    /// Return only addressed offers in scope. A locked workspace can disclose
+    /// its name and a work-sign-in prompt, not the inviter or admin role.
     async fn received_invitations(
         &self,
         actor: &Actor,
         after: Option<InvitationId>,
     ) -> Result<Vec<ReceivedInvitation>, Error>;
+    /// Require a live, mailbox-addressed offer and the same session-bound work
+    /// authority as opening the tenant, without requiring membership *before*
+    /// acceptance. Creating a proof does not consume the invitation.
     async fn accept_invitation(
         &self,
         actor: &Actor,
         id: InvitationId,
     ) -> Result<(Box<dyn NotifyingTenantTransaction>, AcceptedInvitation), Error>;
     /// Discover a matching offer without locks, serialize tenant writers, then
-    /// revalidate the locked account, session and offer before the transition.
+    /// revalidate the locked account, session, work policy and offer before the transition.
     /// Return its tenant transaction for atomic audit and commit.
     async fn decline_invitation(
         &self,

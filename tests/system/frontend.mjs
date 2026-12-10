@@ -47,6 +47,7 @@ const state = {
 			organization_id: "0199cf64-3983-790b-8f65-1c61039eb763",
 			organization_name: "Design team",
 			inviter_name: USER_B.email,
+			work_sso_required: false,
 			is_admin: false,
 			expires_at: "2026-12-31T00:00:00Z",
 		},
@@ -181,6 +182,22 @@ const server = Bun.serve({
 				},
 			});
 		}
+
+		if (pathname === "/v1/auth/connections" && request.method === "GET")
+			return Response.json([]);
+		if (pathname === "/v1/auth/federation/pending" && request.method === "GET")
+			return new Response(null, { status: 204 });
+		if (
+			pathname === `/v1/organizations/${ORG_A}/sso` &&
+			request.method === "GET"
+		)
+			return Response.json({ connections: [], required: null });
+		if (
+			pathname === "/v1/account/sign-in-methods" &&
+			request.method === "GET" &&
+			state.currentUser
+		)
+			return Response.json({ email: state.currentUser.email, linked: [] });
 
 		if (pathname === "/v1/auth/request" && request.method === "POST") {
 			const body = await request.json();
@@ -338,7 +355,9 @@ const server = Bun.serve({
 			) {
 				return Response.json([]);
 			}
-			return Response.json(state.orgs);
+			return Response.json(
+				state.orgs.map((row) => ({ ...row, work_sso_required: false })),
+			);
 		}
 
 		if (pathname === "/v1/organizations" && request.method === "POST") {
@@ -1064,10 +1083,13 @@ try {
 		.click();
 	await page.getByLabel("Email address").waitFor();
 	assert.equal(new URL(page.url()).pathname, "/");
-	assert.deepEqual(state.requestLog, [
-		`POST /v1/organizations/${ORG_A}/members/${USER_A.user_id}/role`,
-		"GET /v1/me",
-	]);
+	assert.deepEqual(
+		state.requestLog.filter((entry) => entry !== "GET /v1/auth/connections"),
+		[
+			`POST /v1/organizations/${ORG_A}/members/${USER_A.user_id}/role`,
+			"GET /v1/me",
+		],
+	);
 
 	// 8. Joining requires a live session and a single explicit confirmation.
 	state.currentUser = USER_A;
@@ -1079,6 +1101,19 @@ try {
 		.getByRole("dialog", { name: "Accept invitation" })
 		.getByRole("button", { name: "Accept invitation", exact: true });
 	await inviteTab.goto("/invites");
+	// A locked invitation routes to its own work connection rather than issuing an acceptance.
+	state.receivedInvitations[0].work_sso_required = true;
+	await inviteTab.reload();
+	const enroll = inviteTab.getByRole("link", { name: "Set up work SSO" });
+	await enroll.waitFor();
+	assert.equal(await joinOffer.count(), 0);
+	assert.equal(
+		await enroll.getAttribute("href"),
+		`/organizations/${state.receivedInvitations[0].organization_id}/sso`,
+	);
+	assert.equal(state.acceptCalls, 0);
+	state.receivedInvitations[0].work_sso_required = false;
+	await inviteTab.reload();
 	const offers = inviteTab.getByRole("table", {
 		name: "Invites",
 		exact: true,

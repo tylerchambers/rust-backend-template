@@ -19,6 +19,8 @@ pub struct OrganizationResponse {
 
 #[derive(Serialize, ToSchema)]
 pub struct OrganizationSummaryResponse {
+    /// This session must prove work identity before opening the organization.
+    work_sso_required: bool,
     id: Uuid,
     name: String,
     is_admin: bool,
@@ -91,6 +93,7 @@ pub(crate) async fn list_organizations(
             .await?
             .into_iter()
             .map(|row| OrganizationSummaryResponse {
+                work_sso_required: row.work_sso_required,
                 id: row.id.into_uuid(),
                 name: row.name,
                 is_admin: row.is_admin,

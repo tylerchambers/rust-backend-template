@@ -59,6 +59,7 @@ const receivedPage = z
 				organization_id: z.uuid(),
 				organization_name: workspaceName,
 				inviter_name: z.string().min(1),
+				work_sso_required: z.boolean(),
 				is_admin: z.boolean(),
 				expires_at: z.iso.datetime({ offset: true }),
 			})
@@ -67,6 +68,7 @@ const receivedPage = z
 				organizationId: row.organization_id,
 				organizationName: row.organization_name,
 				inviterName: row.inviter_name,
+				workSsoRequired: row.work_sso_required,
 				isAdmin: row.is_admin,
 				expiresAt: row.expires_at,
 			})),

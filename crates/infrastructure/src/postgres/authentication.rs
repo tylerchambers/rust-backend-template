@@ -228,7 +228,7 @@ impl IdentityRepository for Database {
             "UPDATE magic_links SET consumed_at=clock_timestamp()
              WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>clock_timestamp()",
         )
-        .bind(stored_hash)
+        .bind(&stored_hash)
         .execute(&mut *tx)
         .await
         .map_err(storage)?;
@@ -243,6 +243,10 @@ impl IdentityRepository for Database {
         // and session creation are published by the single commit below.
         let session_id =
             super::sessions::insert_session(&mut tx, user_id, session, details).await?;
+        // Bind only the purpose attached to the consumed challenge. An expired
+        // intent must not prevent an otherwise valid ordinary email sign-in.
+        sqlx::query("UPDATE federation_mailbox_intents SET session_id=$1 WHERE challenge_hash=$2 AND session_id IS NULL AND (expected_user IS NULL OR expected_user=$3) AND expires_at>clock_timestamp()")
+            .bind(session_id).bind(&stored_hash).bind(user_id).execute(&mut *tx).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
         Ok(Actor {
             correlation_id: Uuid::now_v7(),
@@ -260,15 +264,27 @@ impl IdentityRepository for Database {
         &self,
         actor: &Actor,
     ) -> Result<Option<PendingEmailChange>, Error> {
+        let mut tx = self.begin("accounts").await?;
+        super::authority::lock_actor(&mut tx, actor).await?;
+        super::authority::live_email(&mut tx, actor)
+            .await?
+            .ok_or(Error::Unauthenticated)?;
+        super::authority::require_account_scope(
+            &mut tx,
+            actor.user_id.into_uuid(),
+            actor.session_id.into_uuid(),
+        )
+        .await?;
         let row = sqlx::query_as::<_, (String, jiff_sqlx::Timestamp, bool)>(
             "SELECT new_email, expires_at, session_id=$2 FROM email_change_proofs
              WHERE user_id=$1 AND expires_at>clock_timestamp()",
         )
         .bind(actor.user_id.into_uuid())
         .bind(actor.session_id.into_uuid())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
         Ok(row.map(
             |(email, expires_at, requested_in_this_session)| PendingEmailChange {
                 email,
@@ -345,6 +361,18 @@ impl Database {
     /// Deleting long-expired or long-revoked sessions cascades to
     /// `session_revocation_handles` while preserving `identity_audit`.
     pub(crate) async fn cleanup_identity_records(&self) -> Result<(), Error> {
+        sqlx::query("DELETE FROM federation_attempts WHERE expires_at <= clock_timestamp()")
+            .execute(&self.pool)
+            .await
+            .map_err(storage)?;
+        sqlx::query("DELETE FROM pending_federation_links WHERE expires_at<clock_timestamp()")
+            .execute(&self.pool)
+            .await
+            .map_err(storage)?;
+        sqlx::query("DELETE FROM federation_mailbox_intents WHERE expires_at<clock_timestamp()")
+            .execute(&self.pool)
+            .await
+            .map_err(storage)?;
         sqlx::query("DELETE FROM email_change_proofs WHERE expires_at<clock_timestamp()")
             .execute(&self.pool)
             .await

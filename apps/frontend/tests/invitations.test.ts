@@ -160,6 +160,7 @@ test("inbox pages use the last offer ID, not an organization or mailbox supplied
 		organization_id: org,
 		organization_name: "Example",
 		inviter_name: "Alex",
+		work_sso_required: true,
 		is_admin: true,
 		expires_at: row.expires_at,
 	};
@@ -187,6 +188,7 @@ test("inbox pages use the last offer ID, not an organization or mailbox supplied
 			organizationId: org,
 			organizationName: "Example",
 			inviterName: "Alex",
+			workSsoRequired: true,
 			isAdmin: true,
 			expiresAt: row.expires_at,
 		},
@@ -207,6 +209,7 @@ test("a verified mailbox change cannot reuse a fresh invitation page or badge co
 							organization_id: org,
 							organization_name: "Private organization",
 							inviter_name: "Alex",
+							work_sso_required: false,
 							is_admin: false,
 							expires_at: row.expires_at,
 						},
@@ -252,7 +255,16 @@ test("joining refreshes the badge and makes the new organization available witho
 				return Response.json({ count: pending ? 1 : 0 });
 			case "/v1/organizations":
 				return Response.json(
-					pending ? [] : [{ id: org, name: "Example", is_admin: true }],
+					pending
+						? []
+						: [
+								{
+									id: org,
+									name: "Example",
+									is_admin: true,
+									work_sso_required: false,
+								},
+							],
 				);
 			case `/v1/me/invitations/${row.id}/accept`:
 				pending = false;
@@ -283,6 +295,6 @@ test("joining refreshes the badge and makes the new organization available witho
 	);
 	expect(await cache.fetchQuery(badge)).toBe(0);
 	expect((await cache.fetchInfiniteQuery(organizations)).pages).toEqual([
-		[{ id: org, name: "Example", isAdmin: true }],
+		[{ id: org, name: "Example", isAdmin: true, workSsoRequired: false }],
 	]);
 });

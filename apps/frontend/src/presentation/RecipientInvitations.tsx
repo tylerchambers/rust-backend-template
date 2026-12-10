@@ -61,14 +61,25 @@ export function RecipientInvitations(): JSX.Element {
 				meta: { kind: "actions" },
 				cell: ({ row: { original: offer } }) => (
 					<div className="inline-flex items-center gap-1">
-						<Button
-							size="sm"
-							disabled={!inbox.isSuccess}
-							aria-label={`Accept invitation from ${offer.organizationName}`}
-							onClick={() => setSelection({ id: offer.id, action: "join" })}
-						>
-							Accept
-						</Button>
+						{offer.workSsoRequired ? (
+							<Button asChild size="sm" variant="outline">
+								<Link
+									to="/organizations/$organizationId/sso"
+									params={{ organizationId: offer.organizationId }}
+								>
+									Set up work SSO
+								</Link>
+							</Button>
+						) : (
+							<Button
+								size="sm"
+								disabled={!inbox.isSuccess}
+								aria-label={`Accept invitation from ${offer.organizationName}`}
+								onClick={() => setSelection({ id: offer.id, action: "join" })}
+							>
+								Accept
+							</Button>
+						)}
 						<Button
 							variant="destructiveGhost"
 							size="sm"
@@ -133,34 +144,37 @@ export function RecipientInvitations(): JSX.Element {
 								empty="No pending invitations."
 								narrowLayout="stacked"
 							/>
-							{selection && selected && inbox.isSuccess && (
-								<ConfirmAction
-									key={selected.id}
-									fallbackFocusRef={section}
-									destructive={selection.action === "decline"}
-									label={
-										selection.action === "join"
-											? "Accept invitation"
-											: "Decline invitation"
-									}
-									description={
-										selection.action === "join"
-											? `Join ${selected.organizationName} as ${roleLabel(selected.isAdmin)}?`
-											: `Decline the invitation from ${selected.organizationName}? You will not be able to accept it later.`
-									}
-									submit={() => respond(selection.action, selected)}
-									onCancel={() => setSelection(null)}
-									onSuccess={() => {
-										if (selection.action === "join") {
-											setJoined({
-												id: selected.organizationId,
-												name: selected.organizationName,
-											});
+							{selection &&
+								selected &&
+								(selection.action !== "join" || !selected.workSsoRequired) &&
+								inbox.isSuccess && (
+									<ConfirmAction
+										key={selected.id}
+										fallbackFocusRef={section}
+										destructive={selection.action === "decline"}
+										label={
+											selection.action === "join"
+												? "Accept invitation"
+												: "Decline invitation"
 										}
-										setSelection(null);
-									}}
-								/>
-							)}
+										description={
+											selection.action === "join"
+												? `Join ${selected.organizationName} as ${roleLabel(selected.isAdmin)}?`
+												: `Decline the invitation from ${selected.organizationName}? You will not be able to accept it later.`
+										}
+										submit={() => respond(selection.action, selected)}
+										onCancel={() => setSelection(null)}
+										onSuccess={() => {
+											if (selection.action === "join") {
+												setJoined({
+													id: selected.organizationId,
+													name: selected.organizationName,
+												});
+											}
+											setSelection(null);
+										}}
+									/>
+								)}
 						</>
 					);
 				}}

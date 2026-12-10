@@ -198,4 +198,10 @@ export function createAdminClient(
 	return createTypedClient<AdminPaths>(baseUrl, csrfToken, fetch);
 }
 
+export {
+	beginFederation,
+	type FederationIntent,
+	type MailboxIntent,
+	requestFederationMailbox,
+} from "./federation";
 export type { paths } from "./schema";

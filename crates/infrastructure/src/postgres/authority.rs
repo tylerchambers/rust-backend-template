@@ -49,6 +49,29 @@ pub(crate) async fn live_email(
     .map_err(storage)
 }
 
+/// The caller has already established session liveness. Scope is persisted on
+/// the session (and survives token rotation), never taken from the browser.
+pub(super) async fn require_account_scope(
+    tx: &mut Transaction<'_, Postgres>,
+    user: Uuid,
+    session: Uuid,
+) -> Result<(), Error> {
+    let unrestricted: bool = sqlx::query_scalar(
+        "SELECT work_organization_id IS NULL FROM sessions WHERE id=$1 AND user_id=$2",
+    )
+    .bind(session)
+    .bind(user)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?
+    .ok_or(Error::Unauthenticated)?;
+    if unrestricted {
+        Ok(())
+    } else {
+        Err(Error::Forbidden)
+    }
+}
+
 use super::transaction::{TenantWork, set_notification_user};
 use application::authority::{
     OrganizationLockedAuthority, PrecheckedAuthority, TenantAuthority, UsersLockedAdminAuthority,
@@ -81,6 +104,16 @@ impl TenantWork {
         }
     }
 
+    /// Caller already holds organization, identity and session locks. Keep the
+    /// approved deadline through publication, including intentional self-leave.
+    pub(super) async fn require_work_access(&mut self, actor: &Actor) -> Result<(), Error> {
+        self.authority_until = sqlx::query_scalar("SELECT deadline FROM public.work_access_until($1,$2,$3) AS deadline WHERE deadline>clock_timestamp()")
+            .bind(actor.user_id.into_uuid()).bind(actor.session_id.into_uuid()).bind(self.organization)
+            .fetch_optional(&mut *self.tx).await.map_err(storage)?;
+        self.authority_until.ok_or(Error::Forbidden)?;
+        Ok(())
+    }
+
     pub(crate) async fn precheck_admin_row(
         &mut self,
         actor: &Actor,
@@ -107,7 +140,7 @@ impl TenantWork {
                 WHERE m.organization_id = $1
                   AND m.user_id = $2
                   AND (NOT $4 OR m.is_admin)
-                  AND s.id = $3
+                  AND s.id = $3 AND public.work_access_until($2,$3,$1)>clock_timestamp()
                   AND ",
             live_session_predicate!("s.", "u."),
             r"
@@ -235,6 +268,7 @@ impl TenantWork {
             .await?
             .ok_or(Error::Unauthenticated)?;
         let is_admin = is_admin.ok_or(Error::Forbidden)?;
+        self.require_work_access(actor).await?;
         set_notification_user(&mut self.tx, actor.user_id.into_uuid())
             .await
             .map_err(storage)?;

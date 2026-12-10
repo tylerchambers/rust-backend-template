@@ -6,6 +6,7 @@ share projects. It includes a JSON API, a background worker and a React workspac
 The example application supports:
 
 - Passwordless email sign-in, verified email changes, session management and account deletion.
+- Optional [Google, GitHub and organization OIDC connections](docs/provider-kit.md). Customer sign-in never grants membership or operator access.
 - Organizations with self-service membership, email invitations and one admin flag per membership.
 - Searching, renaming, archiving and restoring projects, with version checks to prevent lost updates.
 - Tenant isolation through PostgreSQL row-level security, plus audit records for identity and membership changes.

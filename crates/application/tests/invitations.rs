@@ -126,6 +126,7 @@ impl InvitationUnitOfWork for Memory {
             .filter(|(id, row)| after.is_none_or(|cursor| **id > cursor) && row.pending_for(email))
             .take(50)
             .map(|(&id, row)| ReceivedInvitation {
+                work_sso_required: false,
                 id,
                 organization_id: row.organization_id,
                 organization_name: state.organizations[&row.organization_id].clone(),
@@ -629,6 +630,7 @@ async fn decline_publishes_one_recipient_event_and_no_membership() {
     assert_eq!(
         service.received_invitations(&invitee, None).await.unwrap(),
         [ReceivedInvitation {
+            work_sso_required: false,
             id,
             organization_id: org,
             organization_name: "Example".into(),
