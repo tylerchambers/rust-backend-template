@@ -17,6 +17,7 @@ Each round executes a closed loop: baseline verification → full migration of c
 
 | **R9** | **Single authority for browser-write transport proof (Origin + CSRF + error envelope)** | P0 | `done` | `crates/api/src/{transport,openapi,cookies,extractors,middleware/security,*handlers}.rs`, `crates/api/tests/contract.rs`, `sdk/{generate-entry.ts,src/index.ts,tests/*}`, `apps/{frontend,admin}/src/**`, app tests, `tests/workspace.test.mjs`, `justfile`, `docs/adr-001.md`, `CONTRIBUTING.md` |
 | **R11** | **Cookie-only CSRF bootstrap endpoints (resolves P2)** | P1 | `done` | `crates/api/src/{authentication,operator_auth,router,openapi}.rs`, `crates/api/src/pages/*` (deleted), API tests, `sdk/src/index.ts`, app wiring and tests, `tests/system/{edge,frontend,platform.integration.test}.mjs`, `docs/adr-001.md` |
+| **R12** | **SDK owns request defaults and paging boundaries** | P2 | `done` | `sdk/src/index.ts`, `apps/frontend/src/infrastructure/*` (`workspacePage.ts` deleted), `apps/admin/src/api.ts`, `sdk/tests/csrf.test.ts`, `tests/workspace.test.mjs` |
 
 ## Pending Confirmation (Requires Product Decision, Schema Migration, or Breaking Tradeoff)
 

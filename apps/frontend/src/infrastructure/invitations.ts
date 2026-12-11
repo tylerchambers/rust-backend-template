@@ -1,9 +1,9 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
+import { API_PAGE_SIZE, nextPageCursor } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { type InvitationDraft, invitationStatus } from "../domain/team";
 import { workspaceName } from "../domain/workspace";
-import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import { workspaceBody } from "./workspaceResponse";
 
 const invitationId = z.object({ id: z.uuid() });
@@ -22,7 +22,7 @@ const invitationsPage = z
 				expiresAt: expires_at,
 			})),
 	)
-	.max(workspacePageSize);
+	.max(API_PAGE_SIZE);
 
 export function invitationListKey(organizationId: string) {
 	return ["workspace", "invitations", organizationId] as const;
@@ -42,12 +42,10 @@ export function invitationList(client: CustomerClient, organizationId: string) {
 							query: pageParam ? { after: pageParam } : {},
 						},
 						signal,
-						cache: "no-store",
-						redirect: "error",
 					}),
 				),
 			),
-		getNextPageParam: (page) => nextIdCursor(page),
+		getNextPageParam: (page) => nextPageCursor(page),
 	});
 }
 
@@ -70,7 +68,7 @@ const receivedPage = z
 				expiresAt: row.expires_at,
 			})),
 	)
-	.max(workspacePageSize);
+	.max(API_PAGE_SIZE);
 
 export const receivedInvitationsKey = [
 	"workspace",
@@ -89,12 +87,10 @@ export function receivedInvitations(client: CustomerClient, mailbox: string) {
 					await client.GET("/v1/me/invitations", {
 						params: { query: pageParam ? { after: pageParam } : {} },
 						signal,
-						cache: "no-store",
-						redirect: "error",
 					}),
 				),
 			),
-		getNextPageParam: (page) => nextIdCursor(page),
+		getNextPageParam: (page) => nextPageCursor(page),
 		refetchInterval: ({ state }) => {
 			const now = Date.now();
 			let delay = 30_000;
@@ -116,7 +112,6 @@ export async function declineInvitation(
 	workspaceBody(
 		await client.POST("/v1/me/invitations/{invitation}/decline", {
 			params: { path: { invitation: id } },
-			redirect: "error",
 		}),
 	);
 }
@@ -131,7 +126,6 @@ export async function createInvitation(
 		{
 			params: { path: { organization: organizationId } },
 			body: { email: draft.email, is_admin: draft.isAdmin },
-			redirect: "error",
 		},
 	);
 	invitationId.parse(workspaceBody(result));
@@ -149,7 +143,6 @@ export async function revokeInvitation(
 				params: {
 					path: { organization: organizationId, invitation: id },
 				},
-				redirect: "error",
 			},
 		),
 	);
@@ -162,7 +155,6 @@ export async function acceptInvitation(
 	workspaceBody(
 		await client.POST("/v1/me/invitations/{invitation}/accept", {
 			params: { path: { invitation: id } },
-			redirect: "error",
 		}),
 	);
 }

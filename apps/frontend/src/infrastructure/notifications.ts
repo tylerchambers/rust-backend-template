@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
+import { API_PAGE_SIZE, nextPageCursor } from "rust-backend-template-sdk";
 import { z } from "zod";
-import { workspacePageSize } from "./workspacePage";
 import { workspaceBody } from "./workspaceResponse";
 
 export type NotificationFilter = "active" | "dismissed" | "all";
@@ -98,7 +98,7 @@ export type Notification = z.output<typeof notification>;
 function notificationPage(filter: NotificationFilter) {
 	return z
 		.array(notification)
-		.max(workspacePageSize)
+		.max(API_PAGE_SIZE)
 		.refine(
 			(rows) =>
 				rows.every((row) =>
@@ -136,17 +136,11 @@ export function notificationList(
 							},
 						},
 						signal,
-						cache: "no-store",
-						redirect: "error",
 					}),
 				),
 			),
-		getNextPageParam: (rows) => {
-			const last = rows.at(-1);
-			return rows.length === workspacePageSize && last
-				? `${last.occurredAt},${last.id}`
-				: undefined;
-		},
+		getNextPageParam: (rows) =>
+			nextPageCursor(rows, (last) => `${last.occurredAt},${last.id}`),
 	});
 }
 
@@ -167,8 +161,6 @@ export function activeNotificationCount(
 				workspaceBody(
 					await client.GET("/v1/me/notifications/active-count", {
 						signal,
-						cache: "no-store",
-						redirect: "error",
 					}),
 				),
 			).count,
@@ -182,7 +174,6 @@ export async function dismissNotification(
 	workspaceBody(
 		await client.POST("/v1/me/notifications/{notification}/dismiss", {
 			params: { path: { notification: id } },
-			redirect: "error",
 		}),
 	);
 }

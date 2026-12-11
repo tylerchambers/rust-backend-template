@@ -1,8 +1,8 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
+import { API_PAGE_SIZE, nextPageCursor } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { workspaceName } from "../domain/workspace";
-import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import { type StatusCopy, workspaceBody } from "./workspaceResponse";
 
 const leaveOrganizationCopy: StatusCopy = {
@@ -22,7 +22,7 @@ const organizationsPage = z
 			isAdmin: is_admin,
 		})),
 	)
-	.max(workspacePageSize);
+	.max(API_PAGE_SIZE);
 const organizationSchema = organizationSummary
 	.extend({ can_leave: z.boolean() })
 	.transform(({ id, name, is_admin, can_leave }) => ({
@@ -55,8 +55,6 @@ export function organizationDetail(
 						await client.GET("/v1/organizations/{organization}", {
 							params: { path: { organization: organizationId } },
 							signal,
-							cache: "no-store",
-							redirect: "error",
 						}),
 					),
 				),
@@ -79,12 +77,10 @@ export function organizationList(client: CustomerClient, archived = false) {
 							},
 						},
 						signal,
-						cache: "no-store",
-						redirect: "error",
 					}),
 				),
 			),
-		getNextPageParam: (page) => nextIdCursor(page),
+		getNextPageParam: (page) => nextPageCursor(page),
 	});
 }
 
@@ -94,7 +90,6 @@ export async function createOrganization(
 ): Promise<string> {
 	const result = await client.POST("/v1/organizations", {
 		body: { name },
-		redirect: "error",
 	});
 	return createdOrganization.parse(workspaceBody(result)).id;
 }
@@ -108,7 +103,6 @@ export async function renameOrganization(
 		await client.PATCH("/v1/organizations/{organization}", {
 			params: { path: { organization: organizationId } },
 			body: { name },
-			redirect: "error",
 		}),
 	);
 }
@@ -121,7 +115,6 @@ export async function changeOrganizationArchive(
 	workspaceBody(
 		await client.POST(`/v1/organizations/{organization}/${action}`, {
 			params: { path: { organization: organizationId } },
-			redirect: "error",
 		}),
 	);
 }
@@ -133,7 +126,6 @@ export async function leaveOrganization(
 	workspaceBody(
 		await client.POST("/v1/organizations/{organization}/leave", {
 			params: { path: { organization: organizationId } },
-			redirect: "error",
 		}),
 		leaveOrganizationCopy,
 	);

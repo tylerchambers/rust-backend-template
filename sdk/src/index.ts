@@ -246,6 +246,10 @@ function createTypedClient<Paths extends object>({
 	const client = createClient<Paths>({
 		baseUrl,
 		credentials: "include",
+		// API responses are never cacheable or redirects; a redirect would
+		// mean a misrouted request, so fail instead of following it.
+		cache: "no-store",
+		redirect: "error",
 		...(fetch && { fetch }),
 	});
 	client.use({

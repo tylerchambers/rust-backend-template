@@ -152,12 +152,14 @@ test("the bootstrap endpoint resolves under a path-prefixed baseUrl like API req
 	expect(urls).toEqual([`https://host.example/api${bootstrapPath}`]);
 });
 
-test("the client attaches Origin and CSRF proof to writes only", async () => {
+test("the client never caches or follows redirects and attaches Origin and CSRF proof to writes only", async () => {
 	const seen: Array<[string, string | null, string | null]> = [];
 	const client = createCustomerClient({
 		baseUrl: `${baseUrl}/`,
 		csrfToken: async () => cookie,
 		fetch: async (request) => {
+			expect(request.cache).toBe("no-store");
+			expect(request.redirect).toBe("error");
 			seen.push([
 				request.method,
 				request.headers.get("Origin"),

@@ -86,3 +86,10 @@
   - Fixed a latent bug: if every waiter aborted before the shared bootstrap settled (an abort raised while the bootstrap fetch was starting), a later bootstrap failure became an unhandled promise rejection. The shared promise is now marked handled. The regression test fails without the fix.
   - Anti-regression: `middleware/tests.rs` pins status, a single cookie with its attributes, the empty body and the CSP for both surfaces; `contract.rs` pins the operation IDs and asserts the bootstraps document no body.
   - Verification: `just check-frontend` PASS (88 tests); `just check-backend` PASS; DB-backed suite on the disposable stack PASS (31 suites, 98 tests).
+- **R12 — SDK owns request defaults and paging boundaries**: `done`
+  - `createTypedClient` sets `cache: "no-store"` and `redirect: "error"` once (the API already answers `Cache-Control: no-store` and never redirects). Deleted 44 `redirect` and 17 `cache` per-call options from both apps.
+  - Deleted the `workspacePage.ts` rename shim (`API_PAGE_SIZE as workspacePageSize`, `nextPageCursor as nextIdCursor`). Its six importers now use the SDK names directly.
+  - Notification paging replaced a hand-rolled `rows.length === API_PAGE_SIZE` composite cursor with `nextPageCursor(rows, getter)`.
+  - Anti-regression: `tests/workspace.test.mjs` forbids per-call `redirect`/`cache: "no-store"`, hand-written `x-csrf-token` and manual page-boundary checks in app sources (negative probe verified). The SDK unit test asserts every request is `no-store` and `redirect: "error"`.
+  - Verification: `just check-frontend` PASS (88 tests); workspace rules PASS. No backend change.
+

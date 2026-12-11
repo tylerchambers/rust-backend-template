@@ -106,8 +106,6 @@ export class AdminApi {
 	async me(signal: AbortSignal): Promise<Operator | null> {
 		const { response, data } = await this.client.GET("/v1/admin/me", {
 			signal,
-			cache: "no-store",
-			redirect: "error",
 		});
 		if (response.status === 401) return null;
 		this.check(response, 200);
@@ -117,7 +115,6 @@ export class AdminApi {
 	async requestCode(email: string): Promise<void> {
 		const { response } = await this.client.POST("/v1/admin/auth/request", {
 			body: { email: email.trim() },
-			redirect: "error",
 			parseAs: "text",
 		});
 		this.check(response, 202);
@@ -126,7 +123,6 @@ export class AdminApi {
 	async confirmCode(email: string, code: string): Promise<void> {
 		const { response } = await this.client.POST("/v1/admin/auth/confirm", {
 			body: { email: email.trim(), code },
-			redirect: "error",
 			parseAs: "text",
 		});
 		this.check(response, 204, {
@@ -136,7 +132,6 @@ export class AdminApi {
 
 	async logout(): Promise<void> {
 		const { response } = await this.client.POST("/v1/admin/auth/logout", {
-			redirect: "error",
 			parseAs: "text",
 		});
 		if (response.status !== 401) this.check(response, 204);
@@ -148,7 +143,7 @@ export class AdminApi {
 		schema: z.ZodType<T>,
 		signal: AbortSignal,
 	): Promise<T[]> {
-		const options = { signal, redirect: "error", cache: "no-store" } as const;
+		const options = { signal } as const;
 		const result =
 			"id" in scope
 				? await this.client.GET(
@@ -196,8 +191,6 @@ export class AdminApi {
 	): Promise<T> {
 		const result = await this.client.GET(`/v1/admin/${resource}/{id}`, {
 			signal,
-			redirect: "error",
-			cache: "no-store",
 			params: { path: { id } },
 		});
 		this.check(result.response, 200);
@@ -233,7 +226,7 @@ export class AdminApi {
 	async change(change: Transition, input: string): Promise<void> {
 		const reason = auditReason.parse(input);
 		const params = { path: { id: change.id } };
-		const options = { params, redirect: "error", parseAs: "text" } as const;
+		const options = { params, parseAs: "text" } as const;
 		const request =
 			change.resource === "projects"
 				? this.client.POST(`/v1/admin/projects/{id}/${change.action}`, {
@@ -256,7 +249,6 @@ export class AdminApi {
 		const body = { email: email.trim(), reason: auditReason.parse(input) };
 		const request = this.client.POST("/v1/admin/operators", {
 			body,
-			redirect: "error",
 			parseAs: "text",
 		});
 		await this.finishChange(request, {

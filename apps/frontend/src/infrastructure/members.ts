@@ -1,15 +1,15 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
+import { API_PAGE_SIZE, nextPageCursor } from "rust-backend-template-sdk";
 import { z } from "zod";
 import type { Member } from "../domain/team";
-import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import { workspaceBody } from "./workspaceResponse";
 
 const member = z.object({ user_id: z.uuid(), is_admin: z.boolean() });
-const roster = z.array(member).max(workspacePageSize);
+const roster = z.array(member).max(API_PAGE_SIZE);
 const directory = z
 	.array(member.extend({ email: z.string().min(1).max(254) }))
-	.max(workspacePageSize);
+	.max(API_PAGE_SIZE);
 
 export function memberListKey(organizationId: string) {
 	return ["workspace", "members", organizationId] as const;
@@ -35,7 +35,7 @@ export function memberList(
 			if (isAdmin) {
 				const result = await client.GET(
 					"/v1/organizations/{organization}/member-directory",
-					{ params, signal, cache: "no-store", redirect: "error" },
+					{ params, signal },
 				);
 				return directory
 					.parse(workspaceBody(result))
@@ -50,8 +50,6 @@ export function memberList(
 				{
 					params,
 					signal,
-					cache: "no-store",
-					redirect: "error",
 				},
 			);
 			return roster
@@ -61,7 +59,7 @@ export function memberList(
 					isAdmin: is_admin,
 				}));
 		},
-		getNextPageParam: (page) => nextIdCursor(page, "userId"),
+		getNextPageParam: (page) => nextPageCursor(page, "userId"),
 	});
 }
 
@@ -77,7 +75,6 @@ export async function changeMemberRole(
 				path: { organization: organizationId, user: userId },
 			},
 			body: { is_admin: isAdmin },
-			redirect: "error",
 		}),
 	);
 }
@@ -94,7 +91,6 @@ export async function removeMember(
 				params: {
 					path: { organization: organizationId, user: userId },
 				},
-				redirect: "error",
 			},
 		),
 	);

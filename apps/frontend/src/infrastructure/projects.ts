@@ -1,8 +1,8 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
+import { API_PAGE_SIZE, nextPageCursor } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { workspaceName } from "../domain/workspace";
-import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import { workspaceBody } from "./workspaceResponse";
 
 const projectSchema = z
@@ -54,7 +54,7 @@ export function projectList(
 ) {
 	const pageSchema = z
 		.array(scopedProject(organizationId).refine((p) => p.archived === archived))
-		.max(workspacePageSize);
+		.max(API_PAGE_SIZE);
 	return infiniteQueryOptions({
 		queryKey: query
 			? ([...projectSearchPrefix(organizationId), archived, query] as const)
@@ -76,12 +76,10 @@ export function projectList(
 							},
 						},
 						signal,
-						cache: "no-store",
-						redirect: "error",
 					}),
 				),
 			),
-		getNextPageParam: (page) => nextIdCursor(page),
+		getNextPageParam: (page) => nextPageCursor(page),
 	});
 }
 
@@ -130,8 +128,6 @@ async function fetchProjectDetail(
 					path: { organization: organizationId, project: projectId },
 				},
 				signal,
-				cache: "no-store",
-				redirect: "error",
 			}),
 		),
 	);
@@ -149,7 +145,6 @@ export async function createProject(
 				path: { organization: organizationId },
 			},
 			body: { name },
-			redirect: "error",
 		},
 	);
 	return scopedProject(organizationId).parse(workspaceBody(result));
@@ -167,7 +162,6 @@ export async function renameProject(
 				path: { organization: project.organizationId, project: project.id },
 			},
 			body: { name, version: project.version },
-			redirect: "error",
 		},
 	);
 	return scopedProject(project.organizationId, project.id).parse(
@@ -187,7 +181,6 @@ export async function setProjectArchived(
 				path: { organization: project.organizationId, project: project.id },
 			},
 			body: { archived, version: project.version },
-			redirect: "error",
 		},
 	);
 	return scopedProject(project.organizationId, project.id).parse(

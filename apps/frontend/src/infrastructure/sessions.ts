@@ -1,7 +1,7 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
+import { API_PAGE_SIZE, nextPageCursor } from "rust-backend-template-sdk";
 import { z } from "zod";
-import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import {
 	AuthenticationError,
 	requireStatus,
@@ -32,7 +32,7 @@ const sessionSchema = z
 		expiresAt: row.expires_at,
 	}));
 export type SessionSummary = z.output<typeof sessionSchema>;
-const sessionPage = z.array(sessionSchema).max(workspacePageSize);
+const sessionPage = z.array(sessionSchema).max(API_PAGE_SIZE);
 export const sessionListKey = ["workspace", "sessions"] as const;
 export const sessionChangeKey = [...sessionListKey, "change"] as const;
 
@@ -59,8 +59,6 @@ export function sessionList(client: CustomerClient) {
 			const { response, data } = await client.GET("/v1/auth/sessions", {
 				params: { query: pageParam ? { after: pageParam } : {} },
 				signal,
-				cache: "no-store",
-				redirect: "error",
 			});
 			requireStatus(response, 200, sessionCopy);
 			const page = sessionPage.safeParse(data);
@@ -70,7 +68,7 @@ export function sessionList(client: CustomerClient) {
 				);
 			return page.data;
 		},
-		getNextPageParam: (page) => nextIdCursor(page),
+		getNextPageParam: (page) => nextPageCursor(page),
 	});
 }
 
@@ -84,7 +82,6 @@ export async function changeSession(
 ): Promise<void> {
 	const options = {
 		parseAs: "text",
-		redirect: "error",
 	} as const;
 	switch (change.kind) {
 		case "revokeAll":

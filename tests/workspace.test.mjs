@@ -119,3 +119,16 @@ test("API handlers do not hand-write transport parameters or the default error e
 		expect(restated.test(production), file).toBe(false);
 	}
 });
+
+// The SDK client owns request transport policy (no-store, no redirects, CSRF
+// proof) and paging boundaries; app adapters must not restate them per call.
+test("browser apps do not restate SDK transport or paging policy", async () => {
+	const restated =
+		/\bredirect:\s*"|\bcache:\s*"no-store"|x-csrf-token|\.length\s*===\s*API_PAGE_SIZE/;
+	for (const app of ["apps/frontend/src", "apps/admin/src"]) {
+		for await (const file of new Bun.Glob(`${app}/**/*.{ts,tsx}`).scan()) {
+			const source = await Bun.file(file).text();
+			expect(restated.test(source), file).toBe(false);
+		}
+	}
+});

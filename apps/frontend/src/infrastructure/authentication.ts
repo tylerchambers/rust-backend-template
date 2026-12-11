@@ -85,8 +85,6 @@ export class Authentication {
 
 	async currentAccount(signal: AbortSignal): Promise<Account | null> {
 		const { data, response } = await this.#client.GET("/v1/me", {
-			cache: "no-store",
-			redirect: "error",
 			signal,
 		});
 		if (response.status === 401) return null;
@@ -111,7 +109,6 @@ export class Authentication {
 		const { response } = await this.#client.POST("/v1/auth/request", {
 			body: { email: email.trim() },
 			parseAs: "text",
-			redirect: "error",
 		});
 		if (response.status !== 202)
 			throw new WorkspaceHttpError(response.status, requestSignInCopy);
@@ -123,7 +120,6 @@ export class Authentication {
 		const { response } = await this.#client.POST("/v1/auth/confirm", {
 			body: proof,
 			parseAs: "text",
-			redirect: "error",
 		});
 		if (response.status !== 200)
 			throw new WorkspaceHttpError(response.status, confirmSignInCopy);
@@ -132,7 +128,6 @@ export class Authentication {
 	async signOut(): Promise<void> {
 		const { response } = await this.#client.POST("/v1/auth/logout", {
 			parseAs: "text",
-			redirect: "error",
 		});
 		if (response.status !== 204 && response.status !== 401) {
 			throw new WorkspaceHttpError(
@@ -146,8 +141,6 @@ export class Authentication {
 		signal: AbortSignal,
 	): Promise<z.output<typeof pendingEmailChange> | null> {
 		const result = await this.#client.GET("/v1/me/email", {
-			cache: "no-store",
-			redirect: "error",
 			signal,
 		});
 		return emailChangeState.parse(workspaceBody(result)).pending;
@@ -159,7 +152,6 @@ export class Authentication {
 			{
 				body: { email: email.trim() },
 				parseAs: "text",
-				redirect: "error",
 			},
 		);
 		if (response.status === 409)
@@ -182,7 +174,6 @@ export class Authentication {
 			{
 				body: { token: token.trim() },
 				parseAs: "text",
-				redirect: "error",
 			},
 		);
 		if (response.status === 409)
@@ -201,8 +192,6 @@ export class Authentication {
 
 	async deletionBlockers(signal: AbortSignal): Promise<DeletionBlocker[]> {
 		const result = await this.#client.GET("/v1/me/deletion-blockers", {
-			cache: "no-store",
-			redirect: "error",
 			signal,
 		});
 		if (result.response.status !== 200)
@@ -219,7 +208,6 @@ export class Authentication {
 					query: { archived: blocker.archived },
 				},
 				parseAs: "text",
-				redirect: "error",
 			},
 		);
 		if (response.status === 409 || response.status === 404)
@@ -238,7 +226,6 @@ export class Authentication {
 	async deleteAccount(): Promise<void> {
 		const { response, error } = await this.#client.DELETE("/v1/me", {
 			parseAs: "text",
-			redirect: "error",
 		});
 		if (response.status === 409)
 			throw new WorkspaceHttpError(
