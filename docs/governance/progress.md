@@ -104,3 +104,13 @@
   - `just check-db` and `tests/system/integration.sh` export `OPERATOR_ISSUER_PASSWORD` (the smoke container still clears it explicitly).
   - Guard: the workspace rule now also requires every `Database::new` in `crates/api/tests` to take the runtime pool. A negative probe confirmed it.
   - Verification: `just check-backend` PASS; DB-backed suite PASS (31 suites, 98 tests).
+
+### Session 2 convergence scan (after R14)
+Rejected as not entropy (Deletion Test or different semantics):
+- Per-module `storage()` error helpers in `postgres/*`: one line each, with a deliberate per-module telemetry label. The pattern is uniform.
+- Tracing `Capture` writers in `storage_errors.rs` and `operator_mail_telemetry.rs`: two 10-line copies with different subscriber scopes (scoped vs global). A shared helper would be shallow and would couple log tests to the DB fixture.
+- Port test doubles (`FixedClock`, `*Ids`, `TestCodes`): each encodes test-specific behaviour.
+- `NotFound`/`SessionGate`/`SignIn` in both SPAs: app-specific copy and destinations, so this belongs to P6 (UX parity), not mechanical duplication.
+- Configuration is already centralized in `bootstrap::config` (192 lines). Apps only add their own surface-specific keys.
+
+No safe, high-value refactor remains without a product decision. Open items: P3 (decompose `IdentityRepository`), P4 (authority lock-ladder typestate), P5 (`ADMIN_ORIGIN` without `OPERATOR_ISSUER_PASSWORD` fail-fast), P6 (copy/UX parity).
