@@ -80,7 +80,7 @@ function owner(row: {
 }
 
 function role(row: { is_admin: boolean }): string {
-	return row.is_admin ? "Administrator" : "Member";
+	return row.is_admin ? "Admin" : "Member";
 }
 
 export const accounts = presentEntity(accountSpec, "Email", [

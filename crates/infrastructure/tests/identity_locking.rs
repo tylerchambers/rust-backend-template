@@ -3,6 +3,8 @@
     clippy::expect_used,
     reason = "Database regression assertions"
 )]
+
+mod support;
 use application::Actor;
 use application::Organizations;
 use application::Secrets;
@@ -106,14 +108,7 @@ struct Fixture {
 }
 impl Fixture {
     async fn new() -> Self {
-        let admin = PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-            .await
-            .unwrap();
-        migrate::migrate(&admin).await.unwrap();
-        let runtime = PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
-            .await
-            .unwrap();
-        let db = Arc::new(Database::new(runtime, &[17; 32]).unwrap());
+        let support::TestDatabase { admin, db, .. } = support::database().await;
         let mut actors = Vec::new();
         for _ in 0..2 {
             let link = db

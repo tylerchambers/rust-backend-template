@@ -23,14 +23,11 @@ pub struct MemberSummaryResponse {
     post,
     path="/v1/organizations/{organization}/members/{user}/remove",
     params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
         ("user"=Uuid,Path),
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=204,description="Member removed from organization"),
         (status=409,description="Cannot remove yourself; use the leave operation. The last active admin cannot be removed.",body=ErrorBody),
     )
@@ -55,15 +52,12 @@ pub struct ChangeMemberRoleRequest {
     post,
     path="/v1/organizations/{organization}/members/{user}/role",
     params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
         ("user"=Uuid,Path),
     ),
     request_body=ChangeMemberRoleRequest,
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=204,description="Member role updated"),
     )
 )]
@@ -89,7 +83,6 @@ pub(crate) async fn change_role(
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Page of organization memberships",body=Vec<MemberSummaryResponse>),
     )
 )]
@@ -129,7 +122,6 @@ pub struct DirectoryMemberResponse {
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Page of member directory entries",body=Vec<DirectoryMemberResponse>),
     )
 )]
@@ -158,14 +150,11 @@ pub(crate) async fn list_member_directory(
     post, path="/v1/organizations/{organization}/leave",
     params(
         ("organization"=Uuid,Path),
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
     ),
     security(("session"=[])),
     responses(
         (status=204,description="Caller left the organization"),
         (status=409,description="The last enabled administrator cannot leave",body=ErrorBody),
-        (status="default",description="Stable JSON error envelope, including authentication, authorization and availability failures",body=ErrorBody),
     )
 )]
 pub(crate) async fn leave_organization(

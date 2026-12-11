@@ -1,9 +1,12 @@
 import {
+	knownStatusMessage,
+	requestMessages,
+	statusMessage,
+} from "@repo/ui/lib/messages";
+import {
 	type AdminClient,
 	API_PAGE_SIZE,
-	CsrfBootstrapper,
-	isValidCsrfToken,
-	parseCsrfCookie,
+	CsrfUnavailableError,
 } from "rust-backend-template-sdk";
 import { z } from "zod";
 import {
@@ -15,8 +18,6 @@ import {
 	type Resource,
 	type Transition,
 } from "./models";
-
-export { parseCsrfCookie as csrfCookie };
 
 export class AdminError extends Error {
 	constructor(
@@ -41,9 +42,14 @@ export class ChangeError extends AdminError {
 
 export function errorMessage(error: unknown): string {
 	if (error instanceof AdminError) return error.message;
-	if (error instanceof z.ZodError)
-		return "The server returned unexpected administrative data.";
-	return "The service could not be reached. Check your connection and try again.";
+	if (error instanceof CsrfUnavailableError) {
+		if (error.reason === "cookie") return requestMessages.cookies;
+		return error.status === undefined
+			? requestMessages.insecure
+			: statusMessage(error.status);
+	}
+	if (error instanceof z.ZodError) return requestMessages.unexpected;
+	return requestMessages.unreachable;
 }
 
 function readStringField(row: unknown, key: string): string | undefined {
@@ -54,16 +60,6 @@ function readStringField(row: unknown, key: string): string | undefined {
 	return typeof value === "string" ? value : undefined;
 }
 
-const statusMessages: Readonly<Record<number, string>> = {
-	400: "The server could not accept the request. Review the details and try again.",
-	401: "Your operator session has expired. Sign in again to continue.",
-	403: "This request is not permitted. Refresh the page and try again.",
-	404: "This resource no longer exists or is unavailable.",
-	409: "The resource has changed. Refresh and review its current state.",
-	422: "The server could not accept the request. Review the details and try again.",
-	429: "Too many requests. Wait a moment before trying again.",
-};
-
 const unknownOutcome =
 	"The change may have been applied. Refresh the record or check the audit log before trying again.";
 
@@ -72,9 +68,9 @@ export function conflictMessage(change: Transition): string {
 		case "projects":
 			return "The project has changed or its organization is archived. Close this dialog, refresh the details, and review the current version before trying again.";
 		case "operators":
-			return "The final active platform administrator cannot be revoked. Provision another operator first, or refresh to check current access.";
+			return "The last active operator cannot be revoked. Provision another operator first, or refresh to check current access.";
 		case "accounts":
-			return "The account status could not be changed. A tenant cannot lose its last active administrator. Review its memberships and current status.";
+			return "The account status could not be changed. An organization cannot lose its last active admin. Review its memberships and current status.";
 		case "invitations":
 			return "Only a pending invitation in an active organization can be revoked. Refresh to review its status.";
 		case "organizations":
@@ -83,26 +79,7 @@ export function conflictMessage(change: Transition): string {
 }
 
 export class AdminApi {
-	readonly #csrfBootstrap: CsrfBootstrapper;
-
-	constructor(
-		private readonly client: AdminClient,
-		private readonly origin: string,
-		private readonly csrf: () => string,
-	) {
-		this.#csrfBootstrap = new CsrfBootstrapper(async (signal) => {
-			const { response } = await this.client.GET(
-				"/v1/admin/auth/confirmation",
-				{
-					parseAs: "text",
-					cache: "no-store",
-					redirect: "error",
-					signal,
-				},
-			);
-			this.check(response, 200);
-		});
-	}
+	constructor(private readonly client: AdminClient) {}
 
 	private check(
 		response: Response,
@@ -111,28 +88,14 @@ export class AdminApi {
 	): void {
 		if (response.status !== expected)
 			throw new AdminError(
-				messages[response.status] ??
-					statusMessages[response.status] ??
-					"The service could not complete this request. Please try again.",
+				messages[response.status] ?? statusMessage(response.status),
 				response.status,
 			);
-	}
-
-	private async headers(signal?: AbortSignal) {
-		if (!isValidCsrfToken(this.csrf())) {
-			await this.#csrfBootstrap.run(signal);
-		}
-		const token = this.csrf();
-		if (!isValidCsrfToken(token))
-			throw new AdminError("Allow cookies for this site to continue.");
-		return { Origin: this.origin, "x-csrf-token": token };
 	}
 
 	async me(signal: AbortSignal): Promise<Operator | null> {
 		const { response, data } = await this.client.GET("/v1/admin/me", {
 			signal,
-			cache: "no-store",
-			redirect: "error",
 		});
 		if (response.status === 401) return null;
 		this.check(response, 200);
@@ -141,9 +104,7 @@ export class AdminApi {
 
 	async requestCode(email: string): Promise<void> {
 		const { response } = await this.client.POST("/v1/admin/auth/request", {
-			params: { header: await this.headers() },
 			body: { email: email.trim() },
-			redirect: "error",
 			parseAs: "text",
 		});
 		this.check(response, 202);
@@ -151,20 +112,16 @@ export class AdminApi {
 
 	async confirmCode(email: string, code: string): Promise<void> {
 		const { response } = await this.client.POST("/v1/admin/auth/confirm", {
-			params: { header: await this.headers() },
 			body: { email: email.trim(), code },
-			redirect: "error",
 			parseAs: "text",
 		});
 		this.check(response, 204, {
-			401: "The code is invalid or expired. Request a new code and try again.",
+			401: "This code is invalid or has expired. Request a new code.",
 		});
 	}
 
 	async logout(): Promise<void> {
 		const { response } = await this.client.POST("/v1/admin/auth/logout", {
-			params: { header: await this.headers() },
-			redirect: "error",
 			parseAs: "text",
 		});
 		if (response.status !== 401) this.check(response, 204);
@@ -176,7 +133,7 @@ export class AdminApi {
 		schema: z.ZodType<T>,
 		signal: AbortSignal,
 	): Promise<T[]> {
-		const options = { signal, redirect: "error", cache: "no-store" } as const;
+		const options = { signal } as const;
 		const result =
 			"id" in scope
 				? await this.client.GET(
@@ -224,8 +181,6 @@ export class AdminApi {
 	): Promise<T> {
 		const result = await this.client.GET(`/v1/admin/${resource}/{id}`, {
 			signal,
-			redirect: "error",
-			cache: "no-store",
 			params: { path: { id } },
 		});
 		this.check(result.response, 200);
@@ -237,8 +192,9 @@ export class AdminApi {
 		return row;
 	}
 
-	// Only classify failures after dispatch here. Validation and CSRF preparation
-	// happen before a POST and cannot have applied the change.
+	// Only classify failures after dispatch here. Validation precedes the POST,
+	// and the client's CSRF source fails before sending, so neither can have
+	// applied the change.
 	private async finishChange(
 		request: Promise<{ response: Response }>,
 		messages: Readonly<Record<number, string>>,
@@ -247,19 +203,20 @@ export class AdminApi {
 		try {
 			({ response } = await request);
 		} catch (cause) {
+			if (cause instanceof CsrfUnavailableError) throw cause;
 			throw new ChangeError("unknown", unknownOutcome, undefined, { cause });
 		}
 		const status = response.status;
 		if (status === 204) return;
-		const rejection = messages[status] ?? statusMessages[status];
+		const rejection = messages[status] ?? knownStatusMessage(status);
 		if (rejection) throw new ChangeError("rejected", rejection, status);
 		throw new ChangeError("unknown", unknownOutcome, status);
 	}
 
 	async change(change: Transition, input: string): Promise<void> {
 		const reason = auditReason.parse(input);
-		const params = { path: { id: change.id }, header: await this.headers() };
-		const options = { params, redirect: "error", parseAs: "text" } as const;
+		const params = { path: { id: change.id } };
+		const options = { params, parseAs: "text" } as const;
 		const request =
 			change.resource === "projects"
 				? this.client.POST(`/v1/admin/projects/{id}/${change.action}`, {
@@ -281,9 +238,7 @@ export class AdminApi {
 	async provision(email: string, input: string): Promise<void> {
 		const body = { email: email.trim(), reason: auditReason.parse(input) };
 		const request = this.client.POST("/v1/admin/operators", {
-			params: { header: await this.headers() },
 			body,
-			redirect: "error",
 			parseAs: "text",
 		});
 		await this.finishChange(request, {

@@ -68,7 +68,7 @@ pub(crate) fn routes() -> Router<State> {
         )
         .route("/v1/auth/request", post(authentication::request_login))
         .route("/v1/auth/confirm", post(authentication::confirm))
-        .route("/v1/auth/confirmation", get(authentication::confirmation))
+        .route("/v1/auth/csrf", get(authentication::csrf))
         .route("/v1/auth/logout", post(authentication::logout))
         .route("/v1/auth/sessions", get(sessions::sessions))
         .route(

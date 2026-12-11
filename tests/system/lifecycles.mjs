@@ -78,7 +78,7 @@ try {
 		assert.match(challenge.text, /sign in/i);
 		assert.ok(
 			challenge.text.includes(`${origin}/invites`),
-			"Code users need a way to open Invites without following the token link",
+			"Code users need a way to open Invitations without following the token link",
 		);
 		assert.doesNotMatch(
 			challenge.text,
@@ -88,7 +88,7 @@ try {
 	}
 
 	await member.getByRole("button", { name: `Profile: ${memberEmail}` }).click();
-	await member.getByRole("menuitem", { name: "Log out" }).click();
+	await member.getByRole("menuitem", { name: "Sign out" }).click();
 	await member.getByLabel("Email address").waitFor();
 	let emailRequests = 0;
 	member.on("request", (request) => {
@@ -128,7 +128,9 @@ try {
 		email: memberEmail,
 		code: first.code,
 	});
-	await member.getByRole("heading", { name: "Invites", exact: true }).waitFor();
+	await member
+		.getByRole("heading", { name: "Invitations", exact: true })
+		.waitFor();
 	assert.equal(new URL(member.url()).pathname, "/invites");
 	assert.equal(emailRequests, 0);
 	assert.equal((await member.request.get(base)).status(), 403);
@@ -180,10 +182,10 @@ try {
 	const menu = member.getByRole("menu");
 	const entries = await menu.getByRole("menuitem").allTextContents();
 	assert.ok(
-		entries.indexOf("Invites") >= 0 &&
-			entries.indexOf("Invites") < entries.indexOf("Account settings"),
+		entries.indexOf("Invitations") >= 0 &&
+			entries.indexOf("Invitations") < entries.indexOf("Account settings"),
 	);
-	await menu.getByRole("menuitem", { name: "Invites" }).click();
+	await menu.getByRole("menuitem", { name: "Invitations" }).click();
 	await member
 		.getByRole("region", { name: "Pending invitations" })
 		.getByText("No pending invitations.")
@@ -201,7 +203,7 @@ try {
 			new URL(response.url()).searchParams.has("q"),
 	);
 	await member
-		.getByRole("searchbox", { name: "Filter projects" })
+		.getByRole("searchbox", { name: "Search projects" })
 		.fill("Ex Nee");
 	const matches = await (await search).json();
 	assert.deepEqual(

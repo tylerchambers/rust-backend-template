@@ -1,9 +1,8 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
+import { API_PAGE_SIZE, nextPageCursor } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { workspaceName } from "../domain/workspace";
-import { writeHeaders } from "./browser";
-import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import { workspaceBody } from "./workspaceResponse";
 
 const projectSchema = z
@@ -55,7 +54,7 @@ export function projectList(
 ) {
 	const pageSchema = z
 		.array(scopedProject(organizationId).refine((p) => p.archived === archived))
-		.max(workspacePageSize);
+		.max(API_PAGE_SIZE);
 	return infiniteQueryOptions({
 		queryKey: query
 			? ([...projectSearchPrefix(organizationId), archived, query] as const)
@@ -77,12 +76,10 @@ export function projectList(
 							},
 						},
 						signal,
-						cache: "no-store",
-						redirect: "error",
 					}),
 				),
 			),
-		getNextPageParam: (page) => nextIdCursor(page),
+		getNextPageParam: (page) => nextPageCursor(page),
 	});
 }
 
@@ -131,8 +128,6 @@ async function fetchProjectDetail(
 					path: { organization: organizationId, project: projectId },
 				},
 				signal,
-				cache: "no-store",
-				redirect: "error",
 			}),
 		),
 	);
@@ -148,10 +143,8 @@ export async function createProject(
 		{
 			params: {
 				path: { organization: organizationId },
-				header: writeHeaders(),
 			},
 			body: { name },
-			redirect: "error",
 		},
 	);
 	return scopedProject(organizationId).parse(workspaceBody(result));
@@ -167,10 +160,8 @@ export async function renameProject(
 		{
 			params: {
 				path: { organization: project.organizationId, project: project.id },
-				header: writeHeaders(),
 			},
 			body: { name, version: project.version },
-			redirect: "error",
 		},
 	);
 	return scopedProject(project.organizationId, project.id).parse(
@@ -182,17 +173,14 @@ export async function setProjectArchived(
 	client: CustomerClient,
 	project: Project,
 	archived: boolean,
-	header = writeHeaders(),
 ): Promise<Project> {
 	const result = await client.PATCH(
 		"/v1/organizations/{organization}/projects/{project}/status",
 		{
 			params: {
 				path: { organization: project.organizationId, project: project.id },
-				header,
 			},
 			body: { archived, version: project.version },
-			redirect: "error",
 		},
 	);
 	return scopedProject(project.organizationId, project.id).parse(

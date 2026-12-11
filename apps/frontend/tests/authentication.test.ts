@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { createCustomerClient } from "rust-backend-template-sdk";
+import { requestMessages } from "@repo/ui/lib/messages";
+import { CsrfUnavailableError } from "rust-backend-template-sdk";
 import {
-	Authentication,
+	type Authentication,
 	authenticationMessage,
 } from "../src/infrastructure/authentication";
-import { parseCsrfCookie } from "../src/infrastructure/browser";
 import { createWorkspaceServices } from "../src/infrastructure/workspaceClient";
 import {
 	AuthenticationError,
@@ -33,12 +33,12 @@ function adapter(
 	serve: (request: Request) => Response | Promise<Response>,
 	csrf: () => string = () => cookie,
 ): Authentication {
-	const client = createCustomerClient(origin, csrf);
-	client.use({ onRequest: ({ request }) => serve(request) });
-	return new Authentication(client, () => ({
-		Origin: origin,
-		"x-csrf-token": csrf(),
-	}));
+	return createWorkspaceServices({
+		baseUrl: origin,
+		readCsrfCookie: csrf,
+		fetch: async (request) => await serve(request),
+		onUnauthenticated: () => {},
+	}).authentication;
 }
 
 test("only deliberate authentication errors are displayed to users", () => {
@@ -55,7 +55,7 @@ test("only deliberate authentication errors are displayed to users", () => {
 		"Your session has expired. Sign in again to continue.",
 	);
 	expect(workspaceError(new WorkspaceHttpError(403))).toBe(
-		"You don’t have permission to perform this action.",
+		requestMessages.forbidden,
 	);
 	expect(workspaceError(new WorkspaceHttpError(418, "Custom copy."))).toBe(
 		"Custom copy.",
@@ -96,18 +96,16 @@ test("only an unauthorized identity response means signed out", async () => {
 	);
 });
 
-test("a new browser obtains the CSRF cookie from the inert page before requesting a link", async () => {
+test("a new browser obtains the CSRF cookie from the bootstrap endpoint before requesting a link", async () => {
 	let token = "";
 	const paths: string[] = [];
 	const auth = adapter(
 		async (request) => {
 			const path = new URL(request.url).pathname;
 			paths.push(`${request.method} ${path}`);
-			if (path === "/v1/auth/confirmation") {
+			if (path === "/v1/auth/csrf") {
 				token = cookie;
-				return new Response("<!doctype html><title>Confirm sign in</title>", {
-					headers: { "Content-Type": "text/html" },
-				});
+				return new Response(null, { status: 204 });
 			}
 			expect(request.headers.get("x-csrf-token")).toBe(cookie);
 			expect(await request.json()).toEqual({ email: account.email });
@@ -116,7 +114,7 @@ test("a new browser obtains the CSRF cookie from the inert page before requestin
 		() => token,
 	);
 	await auth.requestSignIn(`  ${account.email}  `);
-	expect(paths).toEqual(["GET /v1/auth/confirmation", "POST /v1/auth/request"]);
+	expect(paths).toEqual(["GET /v1/auth/csrf", "POST /v1/auth/request"]);
 });
 
 test("a missing CSRF cookie after bootstrap never initiates a login request", async () => {
@@ -124,12 +122,12 @@ test("a missing CSRF cookie after bootstrap never initiates a login request", as
 	const auth = adapter(
 		(request) => {
 			methods.push(request.method);
-			return new Response("<!doctype html>");
+			return new Response(null, { status: 204 });
 		},
 		() => "",
 	);
 	await expect(auth.requestSignIn(account.email)).rejects.toBeInstanceOf(
-		AuthenticationError,
+		CsrfUnavailableError,
 	);
 	expect(methods).toEqual(["GET"]);
 });
@@ -143,7 +141,7 @@ test("a restored session also bootstraps a missing CSRF cookie before mounting w
 			paths.push(path);
 			if (path === "/v1/me") return Response.json(account);
 			token = cookie;
-			return new Response("<!doctype html>");
+			return new Response(null, { status: 204 });
 		},
 		() => token,
 	);
@@ -151,18 +149,18 @@ test("a restored session also bootstraps a missing CSRF cookie before mounting w
 		id: account.user_id,
 		email: account.email,
 	});
-	expect(paths).toEqual(["/v1/me", "/v1/auth/confirmation"]);
+	expect(paths).toEqual(["/v1/me", "/v1/auth/csrf"]);
 });
 
-test("cancelling identity lookup during CSRF preparation aborts the confirmation request", async () => {
+test("cancelling identity lookup during CSRF preparation aborts the CSRF bootstrap", async () => {
 	const controller = new AbortController();
 	const auth = adapter(
 		(request) => {
 			if (request.url === `${origin}/v1/me`) return Response.json(account);
-			expect(request.url).toBe(`${origin}/v1/auth/confirmation`);
+			expect(request.url).toBe(`${origin}/v1/auth/csrf`);
 			controller.abort();
 			request.signal.throwIfAborted();
-			return new Response(null);
+			return new Response(null, { status: 204 });
 		},
 		() => "",
 	);
@@ -196,18 +194,6 @@ test("sign-out uses the backend; a server failure is not a confirmed sign-out", 
 	);
 });
 
-test("CSRF cookie parsing tolerates whitespace and rejects duplicate csrf cookies", () => {
-	expect(parseCsrfCookie(`other=1;__Host-csrf=${cookie}; another=2`)).toBe(
-		cookie,
-	);
-	expect(
-		parseCsrfCookie(`__Host-csrf=${cookie}; __Host-csrf=${"b".repeat(64)}`),
-	).toBe("");
-	expect(parseCsrfCookie(`csrf=${cookie}`)).toBe("");
-	expect(parseCsrfCookie(`__Host-csrf=${"z".repeat(64)}`)).toBe("");
-	expect(parseCsrfCookie("other=1")).toBe("");
-});
-
 test("code sign-in preserves leading zeroes and sends the proof only in the protected request body", async () => {
 	const auth = adapter(async (request) => {
 		expect(request.url).toBe(`${origin}/v1/auth/confirm`);
@@ -231,45 +217,19 @@ test("sign-in confirmation reports rate limits distinctly", async () => {
 	).toContain("Too many requests");
 });
 
-test("concurrent CSRF bootstraps share one confirmation request and survive a single caller abort", async () => {
-	let token = "";
-	let confirmationRequests = 0;
-	const gate = Promise.withResolvers<Response>();
-	const auth = adapter(
-		async (request) => {
-			if (new URL(request.url).pathname === "/v1/auth/confirmation") {
-				confirmationRequests += 1;
-				return await gate.promise;
-			}
-			return new Response(null, { status: 204 });
-		},
-		() => token,
-	);
-	const firstAbort = new AbortController();
-	const secondAbort = new AbortController();
-	const first = auth.prepareWrite(firstAbort.signal);
-	const second = auth.prepareWrite(secondAbort.signal);
-	firstAbort.abort(new DOMException("Cancelled", "AbortError"));
-	await expect(first).rejects.toMatchObject({ name: "AbortError" });
-	token = cookie;
-	gate.resolve(new Response("<!doctype html>"));
-	expect(await second).toEqual({ Origin: origin, "x-csrf-token": cookie });
-	expect(confirmationRequests).toBe(1);
-});
-
 test("workspace client bootstraps missing CSRF on mutating writes and ignores /v1/auth/confirm 401s", async () => {
 	let token = "";
 	const paths: string[] = [];
 	let unauthenticatedCalls = 0;
 	const services = createWorkspaceServices({
 		baseUrl: origin,
-		readCsrf: () => token,
+		readCsrfCookie: () => token,
 		fetch: async (request) => {
 			const path = new URL(request.url).pathname;
 			paths.push(`${request.method} ${path}`);
-			if (path === "/v1/auth/confirmation") {
+			if (path === "/v1/auth/csrf") {
 				token = cookie;
-				return new Response("<!doctype html>");
+				return new Response(null, { status: 204 });
 			}
 			if (request.method === "POST" && path === "/v1/organizations") {
 				expect(request.headers.get("x-csrf-token")).toBe(cookie);
@@ -286,14 +246,10 @@ test("workspace client bootstraps missing CSRF on mutating writes and ignores /v
 	});
 
 	const created = await services.client.POST("/v1/organizations", {
-		params: { header: { Origin: origin, "x-csrf-token": "" } },
 		body: { name: "Bootstrapped" },
 	});
 	expect(created.response.status).toBe(201);
-	expect(paths).toEqual([
-		"GET /v1/auth/confirmation",
-		"POST /v1/organizations",
-	]);
+	expect(paths).toEqual(["GET /v1/auth/csrf", "POST /v1/organizations"]);
 
 	await expect(
 		services.authentication.confirmSignIn({ token: "0".repeat(64) }),
@@ -308,17 +264,16 @@ test("blocked cookies during workspace writes fail before sending the write with
 	const methods: string[] = [];
 	const services = createWorkspaceServices({
 		baseUrl: origin,
-		readCsrf: () => "",
+		readCsrfCookie: () => "",
 		fetch: async (request) => {
 			methods.push(request.method);
-			return new Response("<!doctype html>");
+			return new Response(null, { status: 204 });
 		},
 		onUnauthenticated: () => {},
 	});
 	let failure: unknown;
 	try {
 		await services.client.POST("/v1/organizations", {
-			params: { header: { Origin: origin, "x-csrf-token": "" } },
 			body: { name: "Blocked" },
 		});
 	} catch (error) {

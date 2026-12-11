@@ -14,7 +14,7 @@ const id = "b340a05b-bcaf-4bcb-bfe2-e2300ccf32af";
 const recipient = "5ba7b810-9dad-11d1-80b4-00c04fd430c8";
 const origin = "https://notifications.test";
 const mailbox = "recipient@example.test";
-const header = { Origin: origin, "x-csrf-token": "csrf-value" };
+const csrf = "csrf-value";
 const projectCreated = {
 	id,
 	organization_id: org,
@@ -47,7 +47,10 @@ const invitationReceived = {
 };
 
 function serve(handler: (request: Request) => Response | Promise<Response>) {
-	const client = createCustomerClient(origin, () => header["x-csrf-token"]);
+	const client = createCustomerClient({
+		baseUrl: origin,
+		csrfToken: () => csrf,
+	});
 	client.use({ onRequest: ({ request }) => handler(request) });
 	return client;
 }
@@ -259,13 +262,11 @@ test("dismissal is a protected bodyless POST returning void", async () => {
 			`/v1/me/notifications/${id}/dismiss`,
 		);
 		expect(request.headers.get("Origin")).toBe(origin);
-		expect(request.headers.get("x-csrf-token")).toBe(header["x-csrf-token"]);
+		expect(request.headers.get("x-csrf-token")).toBe(csrf);
 		expect(request.body).toBeNull();
 		return new Response(null, { status: 204 });
 	});
-	await expect(
-		dismissNotification(client, id, header),
-	).resolves.toBeUndefined();
+	await expect(dismissNotification(client, id)).resolves.toBeUndefined();
 });
 
 test("declining refreshes an open notification list without exposing it to another mailbox", async () => {
@@ -292,12 +293,9 @@ test("declining refreshes an open notification list without exposing it to anoth
 		staleTime: Infinity,
 	});
 	expect(other.pages).toEqual([[]]);
-	await respondToInvitation(
-		client,
-		cache,
-		"decline",
-		{ id, organizationId: org },
-		header,
-	);
+	await respondToInvitation(client, cache, "decline", {
+		id,
+		organizationId: org,
+	});
 	expect((await cache.fetchInfiniteQuery(inbox)).pages).toEqual([[]]);
 });

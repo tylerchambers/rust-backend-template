@@ -46,13 +46,13 @@ function ProfileMenu({
 				<DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
 				<DropdownMenuSeparator />
 				<DropdownMenuItem asChild>
-					<Link to="/invites">Invites</Link>
+					<Link to="/invites">Invitations</Link>
 				</DropdownMenuItem>
 				<DropdownMenuItem asChild>
 					<Link to="/account/settings">Account settings</Link>
 				</DropdownMenuItem>
 				<DropdownMenuSeparator />
-				<DropdownMenuItem onSelect={onLogout}>Log out</DropdownMenuItem>
+				<DropdownMenuItem onSelect={onLogout}>Sign out</DropdownMenuItem>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
@@ -175,7 +175,7 @@ export function SessionGate({
 		content = (
 			<div className="mx-auto w-full max-w-md">
 				<QueryErrorAlert
-					title="Session check unavailable"
+					title="Could not verify your session"
 					message={authenticationMessage(identity.error)}
 					retryLabel="Try again"
 					retrying={identity.isFetching}

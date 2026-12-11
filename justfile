@@ -40,7 +40,7 @@ check-frontend: _install
     bun run --cwd packages/ui check
     bun run --cwd apps/frontend check
     bun run --cwd apps/admin check
-    bun test apps/frontend/tests apps/admin/tests
+    bun test apps/frontend/tests apps/admin/tests sdk/tests/csrf.test.ts
 
 # STARTTLS delivery stays with `just integration`: the development mailpit has no TLS endpoint.
 # Backend adapter and API tests against the development services; starts them via _deps.
@@ -50,6 +50,7 @@ check-db: _deps
     # Ports pinned by compose.dev.yaml.
     export TEST_DATABASE_URL="postgres://postgres:local-template-test@127.0.0.1:55439/template"
     export DATABASE_URL="postgres://template_app:local-app-test@127.0.0.1:55439/template"
+    export OPERATOR_ISSUER_PASSWORD="local-issuer-test"
     export TEST_REDIS_URL="redis://127.0.0.1:56379" SMTP_PORT="51029"
     cargo test --locked -p infrastructure -p api -- --skip production_smtp_requires_verified_starttls_and_delivers_to_capture
 
@@ -69,7 +70,9 @@ dev: _build _deps
     export ADMIN_HTML_ROOT="$PWD/apps/admin/dist" ADMIN_ASSETS_ROOT="$PWD/apps/admin/dist/assets"
     export DATABASE_URL="postgres://template_app:local-app-test@127.0.0.1:55439/template" ENVIRONMENT=development MAIL_MODE=capture SMTP_PORT="51029"
     export LOGIN_CODE_KEY="$(openssl rand -hex 32)"
-    unset REDIS_URL OPERATOR_ISSUER_PASSWORD
+    # `_deps` provisions this local login; without it the portal cannot sign in.
+    export OPERATOR_ISSUER_PASSWORD="local-issuer-test"
+    unset REDIS_URL
     exec bun run --parallel dev:edge dev:server dev:worker
 
 _build: _install

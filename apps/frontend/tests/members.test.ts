@@ -21,7 +21,10 @@ const directoryRow = {
 };
 
 function serve(response: (url: URL) => Response) {
-	const client = createCustomerClient("https://members.test", () => "");
+	const client = createCustomerClient({
+		baseUrl: "https://members.test",
+		csrfToken: () => "",
+	});
 	client.use({ onRequest: ({ request }) => response(new URL(request.url)) });
 	return client;
 }
@@ -86,14 +89,17 @@ test("a manager's directory must supply an email and surface lost authorization"
 
 test("change and remove target one organization member with protected POSTs", async () => {
 	const origin = "https://members.test";
-	const header = { Origin: origin, "x-csrf-token": "csrf-value" };
-	const client = createCustomerClient(origin, () => header["x-csrf-token"]);
+	const csrf = "csrf-value";
+	const client = createCustomerClient({
+		baseUrl: origin,
+		csrfToken: () => csrf,
+	});
 	const writes: { path: string; body: unknown }[] = [];
 	client.use({
 		onRequest: async ({ request }) => {
 			expect(request.method).toBe("POST");
 			expect(request.headers.get("Origin")).toBe(origin);
-			expect(request.headers.get("x-csrf-token")).toBe(header["x-csrf-token"]);
+			expect(request.headers.get("x-csrf-token")).toBe(csrf);
 			expect(request.redirect).toBe("error");
 			writes.push({
 				path: new URL(request.url).pathname,
@@ -102,8 +108,8 @@ test("change and remove target one organization member with protected POSTs", as
 			return new Response(null, { status: 204 });
 		},
 	});
-	await changeMemberRole(client, organizationId, userId, false, header);
-	await removeMember(client, organizationId, userId, header);
+	await changeMemberRole(client, organizationId, userId, false);
+	await removeMember(client, organizationId, userId);
 	const path = `/v1/organizations/${organizationId}/members/${userId}`;
 	expect(writes).toEqual([
 		{ path: `${path}/role`, body: { is_admin: false } },
@@ -113,8 +119,11 @@ test("change and remove target one organization member with protected POSTs", as
 
 test("self-demotion rechecks identity without firing doomed workspace refetches", async () => {
 	const origin = "https://members.test";
-	const header = { Origin: origin, "x-csrf-token": "a".repeat(64) };
-	const client = createCustomerClient(origin, () => header["x-csrf-token"]);
+	const csrf = "a".repeat(64);
+	const client = createCustomerClient({
+		baseUrl: origin,
+		csrfToken: () => csrf,
+	});
 	const requests: string[] = [];
 	client.use({
 		onRequest: ({ request }) => {
@@ -136,7 +145,6 @@ test("self-demotion rechecks identity without firing doomed workspace refetches"
 			accountId: userId,
 			organizationId,
 			userId,
-			header,
 			recheck: async () => {
 				rechecked += 1;
 				return null;
@@ -163,9 +171,12 @@ test("self-demotion rechecks identity without firing doomed workspace refetches"
 
 test("removing another member refreshes pending invitations", async () => {
 	const origin = "https://members.test";
-	const header = { Origin: origin, "x-csrf-token": "a".repeat(64) };
+	const csrf = "a".repeat(64);
 	const otherUserId = "019d2fa2-99f8-7d09-87ba-12df307e99ee";
-	const client = createCustomerClient(origin, () => header["x-csrf-token"]);
+	const client = createCustomerClient({
+		baseUrl: origin,
+		csrfToken: () => csrf,
+	});
 	client.use({ onRequest: () => new Response(null, { status: 204 }) });
 	const cache = new QueryClient();
 	cache.setQueryData(invitationListKey(organizationId), {
@@ -179,7 +190,6 @@ test("removing another member refreshes pending invitations", async () => {
 			accountId: userId,
 			organizationId,
 			userId: otherUserId,
-			header,
 			recheck: async () => null,
 			sessionNotifier: { notify: () => {}, subscribe: () => () => {} },
 		},

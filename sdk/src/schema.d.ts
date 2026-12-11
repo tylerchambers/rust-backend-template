@@ -111,14 +111,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/auth/confirmation": {
+    "/v1/admin/auth/csrf": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["operator_confirmation"];
+        get: operations["operator_csrf"];
         put?: never;
         post?: never;
         delete?: never;
@@ -431,14 +431,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/auth/confirmation": {
+    "/v1/auth/csrf": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["confirmation"];
+        get: operations["csrf"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1324,7 +1324,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformAccount"][];
                 };
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1355,7 +1355,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformAccount"];
                 };
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1390,7 +1390,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformMembership"][];
                 };
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1404,12 +1404,7 @@ export interface operations {
     restore_platform_account: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured admin origin */
-                Origin: string;
-                /** @description Must match the CSRF cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 id: string;
             };
@@ -1428,7 +1423,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1442,12 +1437,7 @@ export interface operations {
     suspend_platform_account: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured admin origin */
-                Origin: string;
-                /** @description Must match the CSRF cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 id: string;
             };
@@ -1466,7 +1456,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1503,7 +1493,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformAuditEvent"][];
                 };
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1517,12 +1507,7 @@ export interface operations {
     operator_confirm: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured admin origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1557,7 +1542,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1568,7 +1553,7 @@ export interface operations {
             };
         };
     };
-    operator_confirmation: {
+    operator_csrf: {
         parameters: {
             query?: never;
             header?: never;
@@ -1577,16 +1562,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Sets the operator host's CSRF cookie without issuing a session; use SDK parseAs: text */
-            200: {
+            /** @description Sets a fresh __Host-csrf cookie for the admin host; issues no session */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "text/html": string;
-                };
+                content?: never;
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1600,12 +1583,7 @@ export interface operations {
     operator_logout: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured admin origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1618,7 +1596,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1632,12 +1610,7 @@ export interface operations {
     operator_request: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured admin origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1672,7 +1645,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1705,7 +1678,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformInvitation"][];
                 };
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1736,7 +1709,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformInvitation"];
                 };
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1750,12 +1723,7 @@ export interface operations {
     revoke_platform_invitation: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured admin origin */
-                Origin: string;
-                /** @description Must match the CSRF cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 id: string;
             };
@@ -1774,7 +1742,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1803,7 +1771,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformOperator"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1836,7 +1804,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformOperator"][];
                 };
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1850,12 +1818,7 @@ export interface operations {
     provision_operator: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured admin origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -1881,7 +1844,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1912,7 +1875,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformOperator"];
                 };
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -1926,12 +1889,7 @@ export interface operations {
     revoke_operator: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured admin origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 id: string;
             };
@@ -1968,7 +1926,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2001,7 +1959,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformOrganization"][];
                 };
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2032,7 +1990,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformOrganization"];
                 };
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2046,12 +2004,7 @@ export interface operations {
     archive_platform_organization: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured admin origin */
-                Origin: string;
-                /** @description Must match the CSRF cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 id: string;
             };
@@ -2070,7 +2023,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2105,7 +2058,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformMembership"][];
                 };
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2119,12 +2072,7 @@ export interface operations {
     restore_platform_organization: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured admin origin */
-                Origin: string;
-                /** @description Must match the CSRF cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 id: string;
             };
@@ -2143,7 +2091,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2176,7 +2124,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformProject"][];
                 };
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2207,7 +2155,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlatformProject"];
                 };
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2221,12 +2169,7 @@ export interface operations {
     archive_platform_project: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured admin origin */
-                Origin: string;
-                /** @description Must match the CSRF cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 id: string;
             };
@@ -2245,7 +2188,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2259,12 +2202,7 @@ export interface operations {
     restore_platform_project: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured admin origin */
-                Origin: string;
-                /** @description Must match the CSRF cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 id: string;
             };
@@ -2283,7 +2221,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Request rejected or unavailable */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2297,12 +2235,7 @@ export interface operations {
     confirm: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -2348,7 +2281,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2359,7 +2292,7 @@ export interface operations {
             };
         };
     };
-    confirmation: {
+    csrf: {
         parameters: {
             query?: never;
             header?: never;
@@ -2368,16 +2301,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Scanner-safe page; use SDK parseAs: text */
-            200: {
+            /** @description Sets a fresh __Host-csrf cookie for this host; issues no session */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "text/html": string;
-                };
+                content?: never;
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2391,12 +2322,7 @@ export interface operations {
     logout: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -2409,7 +2335,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2423,12 +2349,7 @@ export interface operations {
     request_login: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -2454,7 +2375,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2486,7 +2407,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionSummaryResponse"][];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2500,12 +2421,7 @@ export interface operations {
     revoke_all: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -2518,7 +2434,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2532,12 +2448,7 @@ export interface operations {
     rotate: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -2550,7 +2461,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2564,12 +2475,7 @@ export interface operations {
     revoke_session: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 session: string;
             };
@@ -2593,7 +2499,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2622,7 +2528,7 @@ export interface operations {
                     "application/json": components["schemas"]["CurrentAccountResponse"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2636,12 +2542,7 @@ export interface operations {
     delete_account: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -2681,7 +2582,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2719,7 +2620,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2736,12 +2637,7 @@ export interface operations {
                 /** @description The archive state reviewed before confirmation */
                 archived: boolean;
             };
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 organization: string;
             };
@@ -2792,7 +2688,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2830,7 +2726,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2844,12 +2740,7 @@ export interface operations {
     confirm_email_change: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -2893,7 +2784,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2907,12 +2798,7 @@ export interface operations {
     request_email_change: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -2965,7 +2851,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -2997,7 +2883,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReceivedInvitationResponse"][];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3011,12 +2897,7 @@ export interface operations {
     accept: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 invitation: string;
             };
@@ -3040,7 +2921,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3054,12 +2935,7 @@ export interface operations {
     decline_invitation: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 invitation: string;
             };
@@ -3083,7 +2959,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3117,7 +2993,7 @@ export interface operations {
                     "application/json": components["schemas"]["NotificationResponse"][];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3146,7 +3022,7 @@ export interface operations {
                     "application/json": components["schemas"]["ActiveCountResponse"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3160,12 +3036,7 @@ export interface operations {
     dismiss_notification: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 notification: string;
             };
@@ -3180,7 +3051,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Stable JSON error envelope, including transport, authentication and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3194,12 +3065,7 @@ export interface operations {
     read_notification: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 notification: string;
             };
@@ -3223,7 +3089,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3257,7 +3123,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrganizationSummaryResponse"][];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3271,12 +3137,7 @@ export interface operations {
     create_org: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -3295,7 +3156,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrganizationResponse"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3326,7 +3187,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrganizationDetailResponse"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3340,12 +3201,7 @@ export interface operations {
     rename_organization: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 organization: string;
             };
@@ -3364,7 +3220,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Stable JSON error envelope, including validation, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3378,12 +3234,7 @@ export interface operations {
     archive_organization: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 organization: string;
             };
@@ -3407,7 +3258,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3441,7 +3292,7 @@ export interface operations {
                     "application/json": components["schemas"]["AuditEventResponse"][];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3475,7 +3326,7 @@ export interface operations {
                     "application/json": components["schemas"]["InvitationSummaryResponse"][];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3489,12 +3340,7 @@ export interface operations {
     invite: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 organization: string;
             };
@@ -3524,7 +3370,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3538,12 +3384,7 @@ export interface operations {
     revoke_invitation: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 organization: string;
                 invitation: string;
@@ -3559,7 +3400,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3573,12 +3414,7 @@ export interface operations {
     leave_organization: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 organization: string;
             };
@@ -3602,7 +3438,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3636,7 +3472,7 @@ export interface operations {
                     "application/json": components["schemas"]["DirectoryMemberResponse"][];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3670,7 +3506,7 @@ export interface operations {
                     "application/json": components["schemas"]["MemberSummaryResponse"][];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3684,12 +3520,7 @@ export interface operations {
     remove_member: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 organization: string;
                 user: string;
@@ -3714,7 +3545,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3728,12 +3559,7 @@ export interface operations {
     change_role: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 organization: string;
                 user: string;
@@ -3753,7 +3579,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3791,7 +3617,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectResponse"][];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3805,12 +3631,7 @@ export interface operations {
     create_project: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 organization: string;
             };
@@ -3831,7 +3652,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectResponse"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3863,7 +3684,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectResponse"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3877,12 +3698,7 @@ export interface operations {
     rename_project: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 organization: string;
                 project: string;
@@ -3913,7 +3729,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including transport, authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3927,12 +3743,7 @@ export interface operations {
     set_project_status: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 organization: string;
                 project: string;
@@ -3963,7 +3774,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -3977,12 +3788,7 @@ export interface operations {
     restore_organization: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Exact configured public origin */
-                Origin: string;
-                /** @description Current __Host-csrf cookie value; required with matching __Host-csrf cookie */
-                "x-csrf-token": string;
-            };
+            header?: never;
             path: {
                 organization: string;
             };
@@ -4006,7 +3812,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Stable JSON error envelope, including authentication, authorization and availability failures */
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
                 headers: {
                     [name: string]: unknown;

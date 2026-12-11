@@ -4,12 +4,14 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
+mod support;
+
 #[tokio::test]
 async fn readiness_tracks_database_availability() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    let db = infrastructure::postgres::Database::new(pool.clone(), &[17; 32]).unwrap();
+    support::admin_pool().await;
+    let pool = support::runtime_pool().await;
+    let db =
+        infrastructure::postgres::Database::new(pool.clone(), &support::LOGIN_CODE_KEY).unwrap();
     assert!(db.ready().await);
     let mut registry = prometheus_client::registry::Registry::default();
     db.collect_metrics(&mut registry).await.unwrap();

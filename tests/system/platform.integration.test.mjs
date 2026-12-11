@@ -51,7 +51,7 @@ async function customer(
 	subject = "Welcome to Project desk",
 ) {
 	const client = new Client(origin);
-	await client.request("/v1/auth/confirmation", 200);
+	await client.request("/v1/auth/csrf", 204);
 	await client.request("/v1/auth/request", 202, { email });
 	const { code } = await signInEmail(email, subject);
 	const { user_id: id } = await client.json("/v1/auth/confirm", {
@@ -63,7 +63,7 @@ async function customer(
 
 async function operator(email, { checkReplay = true } = {}) {
 	const client = new Client(adminOrigin);
-	await client.request("/v1/admin/auth/confirmation", 200);
+	await client.request("/v1/admin/auth/csrf", 204);
 	const code = await operatorSignInCode(email, () =>
 		client.request("/v1/admin/auth/request", 202, { email }),
 	);
@@ -121,13 +121,13 @@ test("operator authority is independent, tenant writes preserve invariants, and 
 		[orgB.id],
 	);
 	const anon = new Client(adminOrigin);
-	await anon.request("/v1/admin/auth/confirmation", 200);
+	await anon.request("/v1/admin/auth/csrf", 204);
 	const customerOnPortal = new Client(adminOrigin);
 	customerOnPortal.cookies.set(
 		"__Host-session",
 		alice.client.cookies.get("__Host-session"),
 	);
-	await customerOnPortal.request("/v1/admin/auth/confirmation", 200);
+	await customerOnPortal.request("/v1/admin/auth/csrf", 204);
 	for (const resource of [
 		"accounts",
 		"organizations",

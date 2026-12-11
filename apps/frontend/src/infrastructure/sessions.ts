@@ -1,8 +1,8 @@
+import { requestMessages } from "@repo/ui/lib/messages";
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
+import { API_PAGE_SIZE, nextPageCursor } from "rust-backend-template-sdk";
 import { z } from "zod";
-import { type WriteHeaders, writeHeaders } from "./browser";
-import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import {
 	AuthenticationError,
 	requireStatus,
@@ -33,13 +33,11 @@ const sessionSchema = z
 		expiresAt: row.expires_at,
 	}));
 export type SessionSummary = z.output<typeof sessionSchema>;
-const sessionPage = z.array(sessionSchema).max(workspacePageSize);
+const sessionPage = z.array(sessionSchema).max(API_PAGE_SIZE);
 export const sessionListKey = ["workspace", "sessions"] as const;
 export const sessionChangeKey = [...sessionListKey, "change"] as const;
 
 const sessionCopy: StatusCopy = {
-	401: "Your session has expired. Sign in again.",
-	403: "The security check failed. Refresh the page and try again.",
 	404: "This session is no longer available.",
 	fallback: "The service did not confirm the session request.",
 };
@@ -60,18 +58,14 @@ export function sessionList(client: CustomerClient) {
 			const { response, data } = await client.GET("/v1/auth/sessions", {
 				params: { query: pageParam ? { after: pageParam } : {} },
 				signal,
-				cache: "no-store",
-				redirect: "error",
 			});
 			requireStatus(response, 200, sessionCopy);
 			const page = sessionPage.safeParse(data);
 			if (!page.success)
-				throw new AuthenticationError(
-					"The service returned invalid session details.",
-				);
+				throw new AuthenticationError(requestMessages.unexpected);
 			return page.data;
 		},
-		getNextPageParam: (page) => nextIdCursor(page),
+		getNextPageParam: (page) => nextPageCursor(page),
 	});
 }
 
@@ -82,12 +76,9 @@ export type SessionChange =
 export async function changeSession(
 	client: CustomerClient,
 	change: SessionChange,
-	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
 	const options = {
-		params: { header },
 		parseAs: "text",
-		redirect: "error",
 	} as const;
 	switch (change.kind) {
 		case "revokeAll":
@@ -102,7 +93,7 @@ export async function changeSession(
 				(
 					await client.POST("/v1/auth/sessions/{session}/revoke", {
 						...options,
-						params: { header, path: { session: change.id } },
+						params: { path: { session: change.id } },
 					})
 				).response,
 				204,

@@ -1,11 +1,30 @@
 import { expect, test } from "bun:test";
-import { CsrfBootstrapper, createAdminClient } from "rust-backend-template-sdk";
-import { AdminApi, ChangeError, csrfCookie } from "../src/api";
+import { requestMessages } from "@repo/ui/lib/messages";
+import {
+	CsrfUnavailableError,
+	cookieCsrfToken,
+	createAdminClient,
+	parseCsrfCookie,
+} from "rust-backend-template-sdk";
+import { AdminApi, ChangeError, errorMessage } from "../src/api";
 import { projects } from "../src/catalog";
 
 const origin = "https://admin.example.test";
 const operatorId = "019d2fa2-99f8-7d09-87ba-12df307e99ed";
 const csrf = "a".repeat(64);
+
+function adminApi(
+	fetch: (request: Request) => Promise<Response>,
+	cookieHeader: () => string = () => `__Host-csrf=${csrf}`,
+): AdminApi {
+	const csrfToken = cookieCsrfToken({
+		baseUrl: origin,
+		bootstrapPath: "/v1/admin/auth/csrf",
+		readCookie: () => parseCsrfCookie(cookieHeader()),
+		fetch,
+	});
+	return new AdminApi(createAdminClient({ baseUrl: origin, csrfToken, fetch }));
+}
 
 test("sign-in prepares CSRF then submits the six-digit mailbox proof only to the operator endpoint", async () => {
 	let cookies = "";
@@ -15,8 +34,7 @@ test("sign-in prepares CSRF then submits the six-digit mailbox proof only to the
 		token: string | null;
 		body: unknown;
 	}[] = [];
-	const readCookie = () => csrfCookie(cookies);
-	const client = createAdminClient(origin, readCookie, async (request) => {
+	const fetch = async (request: Request) => {
 		const url = new URL(request.url);
 		expect(url.origin).toBe(origin);
 		requests.push({
@@ -25,20 +43,20 @@ test("sign-in prepares CSRF then submits the six-digit mailbox proof only to the
 			token: request.headers.get("x-csrf-token"),
 			body: request.body ? await request.json() : null,
 		});
-		if (url.pathname === "/v1/admin/auth/confirmation") {
+		if (url.pathname === "/v1/admin/auth/csrf") {
 			cookies = `__Host-csrf=${csrf}`;
-			return new Response("", { status: 200 });
+			return new Response(null, { status: 204 });
 		}
 		return new Response(null, {
 			status: url.pathname.endsWith("/request") ? 202 : 204,
 		});
-	});
-	const api = new AdminApi(client, origin, readCookie);
+	};
+	const api = adminApi(fetch, () => cookies);
 	await api.requestCode(" operator@example.test ");
 	await api.confirmCode("operator@example.test", "001234");
 	expect(requests).toEqual([
 		{
-			url: "/v1/admin/auth/confirmation",
+			url: "/v1/admin/auth/csrf",
 			method: "GET",
 			token: null,
 			body: null,
@@ -59,35 +77,34 @@ test("sign-in prepares CSRF then submits the six-digit mailbox proof only to the
 });
 
 test("ambiguous CSRF cookies prevent confirmation, even with a valid-looking mailbox proof", async () => {
-	const token = () => csrfCookie(`__Host-csrf=${csrf}; __Host-csrf=${csrf}`);
 	const paths: string[] = [];
-	const client = createAdminClient(origin, token, async (request) => {
+	const fetch = async (request: Request) => {
 		paths.push(new URL(request.url).pathname);
-		return new Response(null, { status: 200 });
-	});
-	await expect(
-		new AdminApi(client, origin, token).confirmCode(
-			"operator@example.test",
-			"000001",
-		),
-	).rejects.toThrow("Allow cookies");
-	expect(paths).toEqual(["/v1/admin/auth/confirmation"]);
+		return new Response(null, { status: 204 });
+	};
+	const failure = await adminApi(
+		fetch,
+		() => `__Host-csrf=${csrf}; __Host-csrf=${csrf}`,
+	)
+		.confirmCode("operator@example.test", "000001")
+		.catch((error: unknown) => error);
+	expect(failure).toBeInstanceOf(CsrfUnavailableError);
+	expect(errorMessage(failure)).toBe(
+		"Allow cookies for this site to continue.",
+	);
+	expect(paths).toEqual(["/v1/admin/auth/csrf"]);
 });
 
 test("a project confirmation retains its reviewed version and explains a rejected conflict", async () => {
 	const requestBodies: unknown[] = [];
-	const client = createAdminClient(
-		origin,
-		() => csrf,
-		async (request) => {
-			expect(new URL(request.url).pathname).toBe(
-				`/v1/admin/projects/${operatorId}/archive`,
-			);
-			requestBodies.push(await request.json());
-			return Response.json({ code: "conflict" }, { status: 409 });
-		},
-	);
-	const api = new AdminApi(client, origin, () => csrf);
+	const fetch = async (request: Request) => {
+		expect(new URL(request.url).pathname).toBe(
+			`/v1/admin/projects/${operatorId}/archive`,
+		);
+		requestBodies.push(await request.json());
+		return Response.json({ code: "conflict" }, { status: 409 });
+	};
+	const api = adminApi(fetch);
 	const project = {
 		id: operatorId,
 		name: "Quarterly close",
@@ -109,15 +126,11 @@ test("a project confirmation retains its reviewed version and explains a rejecte
 
 test("blank, multiline and overlong reasons cannot submit an operator revocation", async () => {
 	const requests: string[] = [];
-	const client = createAdminClient(
-		origin,
-		() => csrf,
-		async (request) => {
-			requests.push(request.url);
-			return new Response(null, { status: 204 });
-		},
-	);
-	const api = new AdminApi(client, origin, () => csrf);
+	const fetch = async (request: Request) => {
+		requests.push(request.url);
+		return new Response(null, { status: 204 });
+	};
+	const api = adminApi(fetch);
 	for (const reason of ["   ", "line one\nline two", "x".repeat(501)]) {
 		await expect(
 			api.change(
@@ -130,13 +143,10 @@ test("blank, multiline and overlong reasons cannot submit an operator revocation
 });
 
 test("rejecting removal of the final operator explains how to preserve platform access", async () => {
-	const client = createAdminClient(
-		origin,
-		() => csrf,
-		async () => Response.json({ code: "conflict" }, { status: 409 }),
-	);
+	const fetch = async () =>
+		Response.json({ code: "conflict" }, { status: 409 });
 	await expect(
-		new AdminApi(client, origin, () => csrf).change(
+		adminApi(fetch).change(
 			{ resource: "operators", action: "revoke", id: operatorId },
 			"Transfer responsibility",
 		),
@@ -145,13 +155,12 @@ test("rejecting removal of the final operator explains how to preserve platform 
 
 test("an unconfirmed provision directs the operator to verify before retrying", async () => {
 	for (const status of [502, 503, 504, null]) {
-		const token = () => csrf;
-		const client = createAdminClient(origin, token, async () => {
+		const fetch = async () => {
 			if (status === null) throw new TypeError("Connection lost");
 			return new Response(null, { status });
-		});
+		};
 		await expect(
-			new AdminApi(client, origin, token).provision(
+			adminApi(fetch).provision(
 				"operator@example.test",
 				"Transfer responsibility",
 			),
@@ -166,12 +175,11 @@ test("an unconfirmed provision directs the operator to verify before retrying", 
 
 test("a failed CSRF preflight is not an unconfirmed or rejected write", async () => {
 	const methods: string[] = [];
-	const token = () => "";
-	const client = createAdminClient(origin, token, async (request) => {
+	const fetch = async (request: Request) => {
 		methods.push(request.method);
 		return new Response(null, { status: 503 });
-	});
-	const failed = new AdminApi(client, origin, token).provision(
+	};
+	const failed = adminApi(fetch, () => "").provision(
 		"operator@example.test",
 		"Transfer responsibility",
 	);
@@ -187,18 +195,17 @@ test("concurrent operator writes share a single CSRF bootstrap request", async (
 	const gate = new Promise<void>((resolve) => {
 		releaseBootstrap = resolve;
 	});
-	const token = () => csrfCookie(cookies);
-	const client = createAdminClient(origin, token, async (request) => {
+	const fetch = async (request: Request) => {
 		const path = new URL(request.url).pathname;
-		if (path === "/v1/admin/auth/confirmation") {
+		if (path === "/v1/admin/auth/csrf") {
 			bootstraps += 1;
 			await gate;
 			cookies = `__Host-csrf=${csrf}`;
-			return new Response("<html/>", { status: 200 });
+			return new Response(null, { status: 204 });
 		}
 		return new Response(null, { status: 202 });
-	});
-	const api = new AdminApi(client, origin, token);
+	};
+	const api = adminApi(fetch, () => cookies);
 	const first = api.requestCode("a@example.test");
 	const second = api.requestCode("b@example.test");
 	releaseBootstrap();
@@ -206,32 +213,17 @@ test("concurrent operator writes share a single CSRF bootstrap request", async (
 	expect(bootstraps).toBe(1);
 });
 
-test("a new CSRF bootstrap starts cleanly immediately after the final waiter aborts", async () => {
-	let calls = 0;
-	const bootstrapper = new CsrfBootstrapper(
-		(signal) =>
-			new Promise<void>((resolve, reject) => {
-				calls += 1;
-				if (calls === 1) {
-					signal.addEventListener(
-						"abort",
-						() =>
-							reject(
-								signal.reason ?? new DOMException("Aborted", "AbortError"),
-							),
-						{ once: true },
-					);
-					return;
-				}
-				resolve();
-			}),
-	);
-	const controller = new AbortController();
-	const first = bootstrapper.run(controller.signal);
-	controller.abort(new DOMException("Cancelled", "AbortError"));
-	// Immediately start a second bootstrap before the first fetch's rejection microtask settles.
-	const second = bootstrapper.run();
-	await expect(first).rejects.toThrow("Cancelled");
-	await expect(second).resolves.toBeUndefined();
-	expect(calls).toBe(2);
+test("an unreachable CSRF bootstrap is a send failure, not an unknown write outcome", async () => {
+	const methods: string[] = [];
+	const fetch = async (request: Request) => {
+		methods.push(request.method);
+		throw new TypeError("Connection lost");
+	};
+	const failure = await adminApi(fetch, () => "")
+		.provision("operator@example.test", "Transfer responsibility")
+		.catch((error: unknown) => error);
+	expect(failure).not.toBeInstanceOf(ChangeError);
+	expect(failure).toBeInstanceOf(CsrfUnavailableError);
+	expect(errorMessage(failure)).toBe(requestMessages.insecure);
+	expect(methods).toEqual(["GET"]);
 });

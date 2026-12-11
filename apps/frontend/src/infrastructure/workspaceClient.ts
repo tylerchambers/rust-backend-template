@@ -1,14 +1,10 @@
 import {
 	type CustomerClient,
+	cookieCsrfToken,
 	createCustomerClient,
 } from "rust-backend-template-sdk";
 import { Authentication } from "./authentication";
-import {
-	BrowserSessionNotifier,
-	csrfToken,
-	type SessionNotifier,
-	type WriteHeaders,
-} from "./browser";
+import { BrowserSessionNotifier, type SessionNotifier } from "./browser";
 
 export type WorkspaceServices = {
 	client: CustomerClient;
@@ -18,8 +14,8 @@ export type WorkspaceServices = {
 
 type CreateWorkspaceServicesOptions = {
 	baseUrl: string;
-	readCsrf?: () => string;
-	readHeaders?: () => WriteHeaders;
+	/** Reads the parsed `__Host-csrf` cookie; defaults to `document.cookie`. */
+	readCsrfCookie?: () => string;
 	sessionNotifier?: SessionNotifier;
 	fetch?: (request: Request) => Promise<Response>;
 	onUnauthenticated: () => void;
@@ -27,24 +23,23 @@ type CreateWorkspaceServicesOptions = {
 
 export function createWorkspaceServices({
 	baseUrl,
-	readCsrf = csrfToken,
-	readHeaders,
+	readCsrfCookie,
 	sessionNotifier = new BrowserSessionNotifier(),
 	fetch,
 	onUnauthenticated,
 }: CreateWorkspaceServicesOptions): WorkspaceServices {
-	const client = createCustomerClient(baseUrl, readCsrf, fetch);
-	const headers =
-		readHeaders ?? (() => ({ Origin: baseUrl, "x-csrf-token": readCsrf() }));
-	const authentication = new Authentication(client, headers);
+	const csrfToken = cookieCsrfToken({
+		baseUrl,
+		bootstrapPath: "/v1/auth/csrf",
+		...(readCsrfCookie && { readCookie: readCsrfCookie }),
+		...(fetch && { fetch }),
+	});
+	const client = createCustomerClient({
+		baseUrl,
+		csrfToken,
+		...(fetch && { fetch }),
+	});
 	client.use({
-		async onRequest({ request }) {
-			if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
-				const prepared = await authentication.prepareWrite(request.signal);
-				request.headers.set("x-csrf-token", prepared["x-csrf-token"]);
-			}
-			return request;
-		},
 		onResponse({ response, schemaPath }) {
 			if (
 				response.status === 401 &&
@@ -55,5 +50,9 @@ export function createWorkspaceServices({
 			}
 		},
 	});
-	return { client, authentication, sessionNotifier };
+	return {
+		client,
+		authentication: new Authentication(client, csrfToken),
+		sessionNotifier,
+	};
 }

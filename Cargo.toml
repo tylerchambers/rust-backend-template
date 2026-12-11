@@ -53,7 +53,7 @@ ring = "0.17"
 rand = "0.10"
 hex = "0.4"
 redis = { version = "1.8.3", features = ["tokio-comp", "connection-manager"] }
-lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
 email_address = { version = "0.2.10", default-features = false }
 cookie = "0.18.3"
 prometheus-client = "0.26"

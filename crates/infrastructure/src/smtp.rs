@@ -149,7 +149,7 @@ impl LoginMailer for SmtpMailer {
             email,
             subject,
             format!(
-                "{introduction}\n{}/sign-in#{}\n\nOr enter this code on the sign-in page: {}\n\nUse either option within 10 minutes. If you didn't request this email, you can ignore it.",
+                "{introduction}\n{}/sign-in#{}\n\nOr enter this code on the sign-in page: {}\n\nUse either option within 10 minutes. If you didn’t request this email, you can ignore it.",
                 self.origin, challenge.token, challenge.code
             ),
         )
@@ -159,7 +159,7 @@ impl LoginMailer for SmtpMailer {
         self.send_message(
             email,
             "Confirm your new sign-in email",
-            format!("Enter this code in Account settings in the browser where you requested the change. It expires in 10 minutes.\n\n{proof}\n\nIf you didn't request this change, do not share the code."),
+            format!("Enter this code in Account settings in the browser where you requested the change. It expires in 10 minutes.\n\n{proof}\n\nIf you didn’t request this change, do not share the code."),
         ).await
     }
 }
@@ -171,7 +171,7 @@ impl operator::OperatorMailer for SmtpMailer {
             email,
             "Platform operator sign-in code",
             format!(
-                "Your platform operator sign-in code is: {code}\n\nEnter it on the Administration sign-in page within 10 minutes. If you didn't request this code, do not share it."
+                "Your platform operator sign-in code is: {code}\n\nEnter it on the Administration sign-in page within 10 minutes. If you didn’t request this code, do not share it."
             ),
         )
         .await

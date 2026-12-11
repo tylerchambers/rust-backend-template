@@ -28,8 +28,12 @@ pub(crate) fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     value
 }
 
+pub(crate) const SESSION_COOKIE: &str = "__Host-session";
+pub(crate) const OPERATOR_COOKIE: &str = "__Host-operator";
+pub(crate) const CSRF_COOKIE: &str = "__Host-csrf";
+
 pub(crate) fn session_cookie(token: String) -> Cookie<'static> {
-    Cookie::build(("__Host-session", token))
+    Cookie::build((SESSION_COOKIE, token))
         .secure(true)
         .http_only(true)
         .same_site(SameSite::Lax)
@@ -45,7 +49,7 @@ pub(crate) fn remove_session_cookie() -> Cookie<'static> {
 }
 
 pub(crate) fn operator_cookie(token: String) -> Cookie<'static> {
-    Cookie::build(("__Host-operator", token))
+    Cookie::build((OPERATOR_COOKIE, token))
         .secure(true)
         .http_only(true)
         .same_site(SameSite::Strict)
@@ -61,7 +65,7 @@ pub(crate) fn remove_operator_cookie() -> Cookie<'static> {
 }
 
 pub(crate) fn csrf_cookie(token: String) -> Cookie<'static> {
-    Cookie::build(("__Host-csrf", token))
+    Cookie::build((CSRF_COOKIE, token))
         .secure(true)
         .same_site(SameSite::Strict)
         .path("/")

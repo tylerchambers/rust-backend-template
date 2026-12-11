@@ -6,7 +6,7 @@ import {
 import type { CustomerClient } from "rust-backend-template-sdk";
 import type { InvitationDraft } from "../domain/team";
 import type { Account } from "../infrastructure/authentication";
-import type { SessionNotifier, WriteHeaders } from "../infrastructure/browser";
+import type { SessionNotifier } from "../infrastructure/browser";
 import {
 	acceptInvitation,
 	createInvitation,
@@ -40,7 +40,6 @@ type MemberMutationContext = {
 	userId: string;
 	recheck: () => Promise<Account | null | undefined>;
 	sessionNotifier: SessionNotifier;
-	header?: WriteHeaders;
 };
 
 export async function applyMemberChange(
@@ -55,17 +54,10 @@ export async function applyMemberChange(
 		userId,
 		recheck,
 		sessionNotifier,
-		header,
 	} = context;
 	const targetsSelf = userId === accountId;
 	if (change.action === "change_role") {
-		await changeMemberRole(
-			client,
-			organizationId,
-			userId,
-			change.isAdmin,
-			header,
-		);
+		await changeMemberRole(client, organizationId, userId, change.isAdmin);
 		if (targetsSelf) {
 			// Role changes retire all sessions for the affected user; recheck identity directly.
 			sessionNotifier.notify();
@@ -81,7 +73,7 @@ export async function applyMemberChange(
 		]);
 		return;
 	}
-	await removeMember(client, organizationId, userId, header);
+	await removeMember(client, organizationId, userId);
 	await Promise.all([
 		cache.invalidateQueries({ queryKey: memberListKey(organizationId) }),
 		cache.invalidateQueries({ queryKey: invitationListKey(organizationId) }),
@@ -137,13 +129,11 @@ export async function respondToInvitation(
 	cache: QueryClient,
 	action: "join" | "decline",
 	offer: { id: string; organizationId: string },
-	header?: WriteHeaders,
 ): Promise<void> {
 	try {
 		await (action === "join" ? acceptInvitation : declineInvitation)(
 			client,
 			offer.id,
-			header,
 		);
 	} finally {
 		// A lost response can still mean the grant was consumed.

@@ -4,16 +4,16 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
+mod support;
+
 use application::Secrets;
 use application::authentication::IdentityRepository;
 use application::authentication::LoginProof;
 #[tokio::test]
 async fn identity_lifecycle_is_audited_without_credentials() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = infrastructure::postgres::Database::new(pool.clone(), &[17; 32]).unwrap();
+    let support::TestDatabase {
+        admin: pool, db, ..
+    } = support::database().await;
     let email = format!("audit-{}@example.test", uuid::Uuid::now_v7());
     let session = infrastructure::system::SystemSecrets.token();
     let login = db

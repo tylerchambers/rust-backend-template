@@ -4,12 +4,13 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
+mod support;
+
 use application::Organizations;
 use application::Projects;
 use application::Secrets;
 use application::authentication::IdentityRepository;
 use application::authentication::LoginProof;
-use infrastructure::postgres::Database;
 use infrastructure::system::SystemIds;
 use infrastructure::system::SystemSecrets;
 use std::sync::Arc;
@@ -18,14 +19,9 @@ use uuid::Uuid;
 mod contract;
 #[tokio::test]
 async fn postgres_obeys_shared_project_contract() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let runtime = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    let db = Arc::new(Database::new(runtime, &[17; 32]).unwrap());
+    let support::TestDatabase {
+        admin: pool, db, ..
+    } = support::database().await;
     let mut actors = Vec::new();
     for _ in 0..3 {
         let session = SystemSecrets.token();

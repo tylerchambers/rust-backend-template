@@ -4,16 +4,15 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
+mod support;
+
 use infrastructure::postgres::Database;
 use infrastructure::river::jobs::ProjectChanged;
 use riverqueue::{EventKind, JobArgs};
 use uuid::Uuid;
 #[tokio::test]
 async fn river_worker_updates_projection_and_runs_scheduled_cleanup() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
+    let pool = support::admin_pool().await;
     let org = Uuid::now_v7();
     let project = Uuid::now_v7();
     let (user, stale_revoked, recent_live) = seed_cleanup_sessions(&pool).await;
@@ -28,7 +27,7 @@ async fn river_worker_updates_projection_and_runs_scheduled_cleanup() {
         .execute(&pool)
         .await
         .unwrap();
-    let db = Database::new(pool.clone(), &[17; 32]).unwrap();
+    let db = Database::new(support::runtime_pool().await, &support::LOGIN_CODE_KEY).unwrap();
     let client = infrastructure::river::client::worker_client(
         db,
         std::sync::Arc::new(
@@ -161,11 +160,8 @@ async fn crash_worker_process() {
     if std::env::var_os("RBT_CRASH_WORKER").is_none() {
         return;
     }
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
     let client = infrastructure::river::client::worker_client(
-        Database::new(pool, &[17; 32]).unwrap(),
+        Database::new(support::runtime_pool().await, &support::LOGIN_CODE_KEY).unwrap(),
         std::sync::Arc::new(
             infrastructure::smtp::SmtpMailer::local_capture(
                 "127.0.0.1",
@@ -272,7 +268,7 @@ async fn retries_reach_terminal_state(
     sqlx::query("INSERT INTO invitations(id,organization_id,invited_by_user_id,email,is_admin,expires_at) VALUES($1,$2,$3,$4,false,clock_timestamp()+interval '1 hour')")
         .bind(invitation_id).bind(organization_id).bind(invited_by).bind(format!("{invitation_id}@example.test")).execute(pool).await.unwrap();
     let client = infrastructure::river::client::worker_client(
-        Database::new(pool.clone(), &[17; 32]).unwrap(),
+        Database::new(support::runtime_pool().await, &support::LOGIN_CODE_KEY).unwrap(),
         std::sync::Arc::new(FailingMail),
         std::sync::Arc::new(infrastructure::system::SystemSecrets),
     )

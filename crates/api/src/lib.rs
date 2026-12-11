@@ -18,6 +18,7 @@ mod router;
 mod session_details;
 mod sessions;
 mod state;
+mod transport;
 
 pub use error::ErrorBody;
 pub use openapi::{Contract, openapi};

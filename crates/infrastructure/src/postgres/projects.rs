@@ -255,7 +255,11 @@ mod row_tests {
             .await
             .unwrap();
         migrate::migrate(&pool).await.unwrap();
-        let db = super::Database::new(pool.clone(), &[17; 32]).unwrap();
+        // The River worker runs this refresh as the RLS-enforced runtime role.
+        let runtime = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        let db = super::Database::new(runtime, &[17; 32]).unwrap();
         let org = uuid::Uuid::now_v7();
         let id = uuid::Uuid::now_v7();
         sqlx::query("INSERT INTO organizations(id,name) VALUES($1,'Index worker')")

@@ -3,36 +3,15 @@
     reason = "Unexpected test results must fail immediately"
 )]
 
-use application::authentication::IdentityRepository;
-use application::authentication::LoginProof;
+mod support;
+
 use application::invitations::Invitations;
-use application::{Actor, Notifications, Organizations, Projects, Secrets};
+use application::{Notifications, Organizations, Projects};
 use domain::{
     Error, NotificationAudience, NotificationFilter, NotificationPayload, NotificationState,
 };
-use infrastructure::postgres::Database;
-use infrastructure::system::{SystemClock, SystemIds, SystemSecrets};
+use infrastructure::system::{SystemClock, SystemIds};
 use std::sync::Arc;
-use uuid::Uuid;
-
-async fn login(db: &Database) -> (Actor, String) {
-    let email = format!("{}@example.test", Uuid::now_v7());
-    let link = db
-        .issue_login(&email, &SystemSecrets)
-        .await
-        .unwrap()
-        .0
-        .token;
-    let actor = db
-        .consume_login(
-            LoginProof::Token(&link),
-            &SystemSecrets.token(),
-            application::authentication::SignInDetails::UNKNOWN,
-        )
-        .await
-        .unwrap();
-    (actor, email)
-}
 
 #[tokio::test]
 #[expect(
@@ -40,17 +19,16 @@ async fn login(db: &Database) -> (Actor, String) {
     reason = "One ordered database journey retains shared notification state across assertions"
 )]
 async fn account_inbox_spans_organizations_with_filters_and_per_user_state() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let runtime = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    let db = Arc::new(Database::new(runtime, &[17; 32]).unwrap());
-    let (admin, _) = login(&db).await;
-    let (member, _) = login(&db).await;
-    let (invitee, invitee_email) = login(&db).await;
+    let support::TestDatabase {
+        admin: pool, db, ..
+    } = support::database().await;
+    let admin = support::sign_in(&db).await.actor;
+    let member = support::sign_in(&db).await.actor;
+    let support::SignedIn {
+        actor: invitee,
+        email: invitee_email,
+        ..
+    } = support::sign_in(&db).await;
     let organizations = Organizations::new(db.clone(), Arc::new(SystemIds));
     let org = organizations
         .create(&admin, "Notifications".into())

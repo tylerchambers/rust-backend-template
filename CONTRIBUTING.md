@@ -52,8 +52,10 @@ dump or generic update endpoint. Never include credentials or session tokens.
    stable order for cursor pagination. For a write, check the reviewed version
    where applicable and commit its audit event and any required jobs with it.
 3. Add the `/v1/admin` route, DTO and OpenAPI operation in `crates/api`. Take
-   the operator cookie, not a customer actor. Keep exact-Origin and CSRF checks
-   on writes. Run `just openapi` and commit the contract and SDK declarations.
+   the operator cookie, not a customer actor. Exact-Origin and CSRF checks and
+   their OpenAPI parameters come from `crates/api/src/transport.rs`; don't
+   annotate them per handler. Run `just openapi` and commit the contract and
+   SDK declarations.
 4. Add the response schema, queries, routes and table columns in `apps/admin`.
    Use shared presentation components; keep relationships, confirmation
    dialogs, reasons and pending/error states in the feature. Add deep links to

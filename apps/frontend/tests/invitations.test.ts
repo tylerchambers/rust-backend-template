@@ -21,7 +21,7 @@ import {
 
 const org = "019d2fa2-99f8-7d09-87ba-12df307e99ed";
 const origin = "https://workspace.test";
-const header = { Origin: origin, "x-csrf-token": "csrf-value" };
+const csrf = "csrf-value";
 const row = {
 	id: "b340a05b-bcaf-4bcb-bfe2-e2300ccf32af",
 	email: "person@localhost",
@@ -31,7 +31,10 @@ const row = {
 };
 
 function serve(handler: (request: Request) => Response | Promise<Response>) {
-	const client = createCustomerClient(origin, () => header["x-csrf-token"]);
+	const client = createCustomerClient({
+		baseUrl: origin,
+		csrfToken: () => csrf,
+	});
 	client.use({ onRequest: ({ request }) => handler(request) });
 	return client;
 }
@@ -112,7 +115,7 @@ test("recipient decisions send only the invitation ID in a protected bodyless PO
 		expect(request.method).toBe("POST");
 		expect(request.redirect).toBe("error");
 		expect(request.headers.get("Origin")).toBe(origin);
-		expect(request.headers.get("x-csrf-token")).toBe(header["x-csrf-token"]);
+		expect(request.headers.get("x-csrf-token")).toBe(csrf);
 		requests.push({
 			path: new URL(request.url).pathname,
 			body: request.body === null ? null : await request.json(),
@@ -122,10 +125,10 @@ test("recipient decisions send only the invitation ID in a protected bodyless PO
 			: new Response(null, { status: 204 });
 	});
 	const draft = { email: row.email, isAdmin: true };
-	await createInvitation(client, org, draft, header);
-	await revokeInvitation(client, org, row.id, header);
-	await declineInvitation(client, row.id, header);
-	await acceptInvitation(client, row.id, header);
+	await createInvitation(client, org, draft);
+	await revokeInvitation(client, org, row.id);
+	await declineInvitation(client, row.id);
+	await acceptInvitation(client, row.id);
 	expect(requests).toEqual([
 		{
 			path: `/v1/organizations/${org}/invitations`,
@@ -145,7 +148,7 @@ test("recipient decisions send only the invitation ID in a protected bodyless PO
 
 test("a rejected Join exposes only a public error message", async () => {
 	const failing = serve(() => new Response("private details", { status: 404 }));
-	const failure = await acceptInvitation(failing, row.id, header).catch(
+	const failure = await acceptInvitation(failing, row.id).catch(
 		(error: unknown) => error,
 	);
 	expect(failure).toBeInstanceOf(WorkspaceHttpError);
@@ -274,13 +277,10 @@ test("joining refreshes the badge and makes the new organization available witho
 	};
 	expect(await cache.fetchQuery(badge)).toBe(1);
 	expect((await cache.fetchInfiniteQuery(organizations)).pages).toEqual([[]]);
-	await respondToInvitation(
-		client,
-		cache,
-		"join",
-		{ id: row.id, organizationId: org },
-		header,
-	);
+	await respondToInvitation(client, cache, "join", {
+		id: row.id,
+		organizationId: org,
+	});
 	expect(await cache.fetchQuery(badge)).toBe(0);
 	expect((await cache.fetchInfiniteQuery(organizations)).pages).toEqual([
 		[{ id: org, name: "Example", isAdmin: true }],

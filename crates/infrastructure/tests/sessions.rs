@@ -4,40 +4,29 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
+mod support;
+
 use application::Secrets;
 use application::authentication::IdentityRepository;
 use application::authentication::LoginProof;
-use infrastructure::postgres::Database;
 use infrastructure::system::SystemSecrets;
 use uuid::Uuid;
 
-async fn session(db: &Database, email: &str) -> (application::Actor, String) {
-    let token = SystemSecrets.token();
-    let link = db.issue_login(email, &SystemSecrets).await.unwrap().0.token;
-    (
-        db.consume_login(
-            LoginProof::Token(&link),
-            &token,
-            application::authentication::SignInDetails::UNKNOWN,
-        )
-        .await
-        .unwrap(),
-        token,
-    )
-}
-
-async fn revocation_record(db: &Database, id: domain::SessionId) -> (jiff_sqlx::Timestamp, i64) {
+async fn revocation_record(
+    admin: &sqlx::PgPool,
+    id: domain::SessionId,
+) -> (jiff_sqlx::Timestamp, i64) {
     sqlx::query_as(
         "SELECT revoked_at, (SELECT count(*) FROM identity_audit
          WHERE session_id=$1 AND action='session.revoked') FROM sessions WHERE id=$1",
     )
     .bind(id.into_uuid())
-    .fetch_one(&db.pool)
+    .fetch_one(admin)
     .await
     .unwrap()
 }
 
-async fn waiting_session(pool: &sqlx::PgPool, blocker: i32, exclude: i32) -> i32 {
+async fn waiting_session(admin: &sqlx::PgPool, blocker: i32, exclude: i32) -> i32 {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             let waiting = sqlx::query_scalar(
@@ -46,7 +35,7 @@ async fn waiting_session(pool: &sqlx::PgPool, blocker: i32, exclude: i32) -> i32
             )
             .bind(blocker)
             .bind(exclude)
-            .fetch_optional(pool)
+            .fetch_optional(admin)
             .await
             .unwrap();
             if let Some(pid) = waiting {
@@ -61,11 +50,7 @@ async fn waiting_session(pool: &sqlx::PgPool, blocker: i32, exclude: i32) -> i32
 
 #[tokio::test]
 async fn confirmation_replays_share_a_mailbox_budget() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool, &[17; 32]).unwrap();
+    let support::TestDatabase { db, .. } = support::database().await;
     let link = db
         .issue_login(&format!("{}@example.test", Uuid::now_v7()), &SystemSecrets)
         .await
@@ -103,11 +88,7 @@ async fn confirmation_replays_share_a_mailbox_budget() {
 
 #[tokio::test]
 async fn logout_waiting_on_rotation_retires_replacement() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool.clone(), &[17; 32]).unwrap();
+    let support::TestDatabase { admin, db, .. } = support::database().await;
     let old = SystemSecrets.token();
     let new = SystemSecrets.token();
     let login = db
@@ -124,7 +105,7 @@ async fn logout_waiting_on_rotation_retires_replacement() {
         )
         .await
         .unwrap();
-    let mut rotation = pool.begin().await.unwrap();
+    let mut rotation = admin.begin().await.unwrap();
     let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut *rotation)
         .await
@@ -144,26 +125,22 @@ async fn logout_waiting_on_rotation_retires_replacement() {
     let logout_db = db.clone();
     let replay = old.clone();
     let logout = tokio::spawn(async move { logout_db.revoke(&replay).await });
-    waiting_session(&pool, pid, 0).await;
+    waiting_session(&admin, pid, 0).await;
     rotation.commit().await.unwrap();
     logout.await.unwrap().unwrap();
     assert!(
         db.authenticate(&new).await.is_err(),
         "replacement survived logout"
     );
-    let record = revocation_record(&db, actor.session_id).await;
+    let record = revocation_record(&admin, actor.session_id).await;
     assert_eq!(record.1, 1);
     db.revoke(&old).await.unwrap();
-    assert_eq!(revocation_record(&db, actor.session_id).await, record);
+    assert_eq!(revocation_record(&admin, actor.session_id).await, record);
 }
 
 #[tokio::test]
 async fn rotation_retires_old_token_and_account_revocation_retires_all() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool, &[17; 32]).unwrap();
+    let support::TestDatabase { db, .. } = support::database().await;
     let secrets = SystemSecrets;
     let old = secrets.token();
     let new = secrets.token();
@@ -204,11 +181,7 @@ async fn rotation_retires_old_token_and_account_revocation_retires_all() {
 
 #[tokio::test]
 async fn targeted_revocation_is_owner_scoped_and_preserves_other_sessions() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool, &[17; 32]).unwrap();
+    let support::TestDatabase { admin, db, .. } = support::database().await;
     let email = format!("{}@example.test", Uuid::now_v7());
     let mut identities = Vec::new();
     for address in [
@@ -217,7 +190,8 @@ async fn targeted_revocation_is_owner_scoped_and_preserves_other_sessions() {
         email,
         format!("{}@example.test", Uuid::now_v7()),
     ] {
-        identities.push(session(&db, &address).await);
+        let signed_in = support::sign_in_as(&db, &address).await;
+        identities.push((signed_in.actor, signed_in.session));
     }
     let (actor, first) = &identities[0];
     let (second, second_token) = &identities[1];
@@ -230,10 +204,10 @@ async fn targeted_revocation_is_owner_scoped_and_preserves_other_sessions() {
     assert!(db.authenticate(stranger_token).await.is_ok());
     assert!(!db.revoke_session(first, second.session_id).await.unwrap());
     assert!(db.authenticate(second_token).await.is_err());
-    let record = revocation_record(&db, second.session_id).await;
+    let record = revocation_record(&admin, second.session_id).await;
     assert_eq!(record.1, 1);
     assert!(!db.revoke_session(first, second.session_id).await.unwrap());
-    assert_eq!(revocation_record(&db, second.session_id).await, record);
+    assert_eq!(revocation_record(&admin, second.session_id).await, record);
     assert!(db.authenticate(first).await.is_ok());
     let mut expected_live = vec![actor.session_id, third.session_id];
     expected_live.sort_unstable();
@@ -265,7 +239,7 @@ async fn targeted_revocation_is_owner_scoped_and_preserves_other_sessions() {
         "UPDATE sessions SET last_seen_at=clock_timestamp()-interval '31 minutes' WHERE id=$1",
     )
     .bind(actor.session_id.into_uuid())
-    .execute(&db.pool)
+    .execute(&admin)
     .await
     .unwrap();
     assert_eq!(
@@ -294,16 +268,20 @@ async fn targeted_revocation_is_owner_scoped_and_preserves_other_sessions() {
 
 #[tokio::test]
 async fn revoke_all_includes_preceding_login_without_rewriting_prior_revocations() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool.clone(), &[17; 32]).unwrap();
+    let support::TestDatabase { admin, db, .. } = support::database().await;
     let email = format!("{}@example.test", Uuid::now_v7());
-    let (caller, token) = session(&db, &email).await;
-    let (retired, old) = session(&db, &email).await;
+    let support::SignedIn {
+        actor: caller,
+        session: token,
+        ..
+    } = support::sign_in_as(&db, &email).await;
+    let support::SignedIn {
+        actor: retired,
+        session: old,
+        ..
+    } = support::sign_in_as(&db, &email).await;
     db.revoke(&old).await.unwrap();
-    let record = revocation_record(&db, retired.session_id).await;
+    let record = revocation_record(&admin, retired.session_id).await;
     assert_eq!(record.1, 1);
     assert_eq!(
         db.revoke_all(&old).await,
@@ -316,7 +294,7 @@ async fn revoke_all_includes_preceding_login_without_rewriting_prior_revocations
         .unwrap()
         .0
         .token;
-    let mut barrier = pool.begin().await.unwrap();
+    let mut barrier = admin.begin().await.unwrap();
     let blocker = sqlx::query_scalar("SELECT pg_backend_pid() FROM users WHERE id=$1 FOR UPDATE")
         .bind(caller.user_id.into_uuid())
         .fetch_one(&mut *barrier)
@@ -332,30 +310,30 @@ async fn revoke_all_includes_preceding_login_without_rewriting_prior_revocations
             )
             .await
     });
-    let login_pid = waiting_session(&pool, blocker, 0).await;
+    let login_pid = waiting_session(&admin, blocker, 0).await;
     let revoke_db = db.clone();
     let revoke = tokio::spawn(async move { revoke_db.revoke_all(&token).await });
-    waiting_session(&pool, blocker, login_pid).await;
+    waiting_session(&admin, blocker, login_pid).await;
     barrier.commit().await.unwrap();
 
     let added = login.await.unwrap().unwrap();
     revoke.await.unwrap().unwrap();
-    assert_eq!(revocation_record(&db, added.session_id).await.1, 1);
-    assert_eq!(revocation_record(&db, caller.session_id).await.1, 1);
-    assert_eq!(revocation_record(&db, retired.session_id).await, record);
+    assert_eq!(revocation_record(&admin, added.session_id).await.1, 1);
+    assert_eq!(revocation_record(&admin, caller.session_id).await.1, 1);
+    assert_eq!(revocation_record(&admin, retired.session_id).await, record);
 }
 
 #[tokio::test]
 async fn revoke_all_rechecks_token_and_identity_after_lock_waits() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool.clone(), &[17; 32]).unwrap();
+    let support::TestDatabase { admin, db, .. } = support::database().await;
     let email = format!("{}@example.test", Uuid::now_v7());
-    let (caller, old) = session(&db, &email).await;
-    let (_, sibling) = session(&db, &email).await;
-    let mut rotation = pool.begin().await.unwrap();
+    let support::SignedIn {
+        actor: caller,
+        session: old,
+        ..
+    } = support::sign_in_as(&db, &email).await;
+    let sibling = support::sign_in_as(&db, &email).await.session;
+    let mut rotation = admin.begin().await.unwrap();
     let new = SystemSecrets.token();
     let blocker = sqlx::query_scalar(
         "UPDATE sessions SET token_hash=$1 WHERE id=$2 RETURNING pg_backend_pid()",
@@ -367,14 +345,14 @@ async fn revoke_all_rechecks_token_and_identity_after_lock_waits() {
     .unwrap();
     let revoke_db = db.clone();
     let revoke = tokio::spawn(async move { revoke_db.revoke_all(&old).await });
-    waiting_session(&pool, blocker, 0).await;
+    waiting_session(&admin, blocker, 0).await;
     rotation.commit().await.unwrap();
 
     assert_eq!(revoke.await.unwrap(), Err(domain::Error::Unauthenticated));
     assert!(db.authenticate(&new).await.is_ok());
     assert!(db.authenticate(&sibling).await.is_ok());
 
-    let mut disable = pool.begin().await.unwrap();
+    let mut disable = admin.begin().await.unwrap();
     let blocker =
         sqlx::query_scalar("UPDATE users SET disabled=true WHERE id=$1 RETURNING pg_backend_pid()")
             .bind(caller.user_id.into_uuid())
@@ -383,7 +361,7 @@ async fn revoke_all_rechecks_token_and_identity_after_lock_waits() {
             .unwrap();
     let revoke_db = db.clone();
     let revoke = tokio::spawn(async move { revoke_db.revoke_all(&new).await });
-    waiting_session(&pool, blocker, 0).await;
+    waiting_session(&admin, blocker, 0).await;
     disable.commit().await.unwrap();
 
     assert_eq!(revoke.await.unwrap(), Err(domain::Error::Unauthenticated));
@@ -391,7 +369,7 @@ async fn revoke_all_rechecks_token_and_identity_after_lock_waits() {
         "SELECT count(*) FROM sessions WHERE user_id=$1 AND revoked_at IS NOT NULL",
     )
     .bind(caller.user_id.into_uuid())
-    .fetch_one(&pool)
+    .fetch_one(&admin)
     .await
     .unwrap();
     assert_eq!(retired, 0);
@@ -399,15 +377,15 @@ async fn revoke_all_rechecks_token_and_identity_after_lock_waits() {
 
 #[tokio::test]
 async fn rotate_blocks_on_concurrent_disable_and_rejects_disabled_account() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool.clone(), &[17; 32]).unwrap();
+    let support::TestDatabase { admin, db, .. } = support::database().await;
     let email = format!("{}@example.test", Uuid::now_v7());
-    let (caller, old) = session(&db, &email).await;
+    let support::SignedIn {
+        actor: caller,
+        session: old,
+        ..
+    } = support::sign_in_as(&db, &email).await;
     let replacement = SystemSecrets.token();
-    let mut disable = pool.begin().await.unwrap();
+    let mut disable = admin.begin().await.unwrap();
     let blocker =
         sqlx::query_scalar("UPDATE users SET disabled=true WHERE id=$1 RETURNING pg_backend_pid()")
             .bind(caller.user_id.into_uuid())
@@ -418,7 +396,7 @@ async fn rotate_blocks_on_concurrent_disable_and_rejects_disabled_account() {
     let old_token = old.clone();
     let new_token = replacement.clone();
     let rotate = tokio::spawn(async move { rotate_db.rotate(&old_token, &new_token).await });
-    waiting_session(&pool, blocker, 0).await;
+    waiting_session(&admin, blocker, 0).await;
     disable.commit().await.unwrap();
 
     assert_eq!(
@@ -429,7 +407,7 @@ async fn rotate_blocks_on_concurrent_disable_and_rejects_disabled_account() {
         "SELECT token_hash, (SELECT count(*) FROM identity_audit WHERE session_id=$1 AND action='session.rotated') FROM sessions WHERE id=$1",
     )
     .bind(caller.session_id.into_uuid())
-    .fetch_one(&pool)
+    .fetch_one(&admin)
     .await
     .unwrap();
     assert_eq!(hash, infrastructure::postgres::token_hash(&old));

@@ -3,15 +3,11 @@
 const OPERATIONS: &[(&str, &str, &str)] = &[
     ("post", "/v1/auth/request", "request_login"),
     ("post", "/v1/auth/confirm", "confirm"),
-    ("get", "/v1/auth/confirmation", "confirmation"),
+    ("get", "/v1/auth/csrf", "csrf"),
     ("post", "/v1/auth/logout", "logout"),
     ("post", "/v1/admin/auth/request", "operator_request"),
     ("post", "/v1/admin/auth/confirm", "operator_confirm"),
-    (
-        "get",
-        "/v1/admin/auth/confirmation",
-        "operator_confirmation",
-    ),
+    ("get", "/v1/admin/auth/csrf", "operator_csrf"),
     ("post", "/v1/admin/auth/logout", "operator_logout"),
     ("get", "/v1/admin/me", "operator_me"),
     ("post", "/v1/admin/operators", "provision_operator"),
@@ -353,7 +349,50 @@ fn semantically_distinct_commands_have_resource_owned_schemas() {
 }
 
 #[test]
-fn every_operation_describes_errors_and_html_pages_describe_text() {
+fn every_write_documents_the_enforced_origin_and_csrf_proof_and_reads_do_not() {
+    let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
+    for (path, item) in contract["paths"].as_object().unwrap() {
+        let admin = path == "/v1/admin" || path.starts_with("/v1/admin/");
+        for (method, operation) in item.as_object().unwrap() {
+            let headers: Vec<(&str, &str)> = operation["parameters"]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .filter(|parameter| parameter["in"] == "header")
+                .map(|parameter| {
+                    assert_eq!(parameter["required"], true, "{method} {path}");
+                    (
+                        parameter["name"].as_str().unwrap(),
+                        parameter["description"].as_str().unwrap(),
+                    )
+                })
+                .collect();
+            if matches!(method.as_str(), "get" | "head" | "options") {
+                assert!(headers.is_empty(), "{method} {path}: {headers:?}");
+                continue;
+            }
+            let origin = if admin {
+                "Exact configured admin origin"
+            } else {
+                "Exact configured public origin"
+            };
+            assert_eq!(
+                headers,
+                [
+                    ("Origin", origin),
+                    (
+                        "x-csrf-token",
+                        "Current __Host-csrf cookie value; required with matching __Host-csrf cookie"
+                    ),
+                ],
+                "{method} {path}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_operation_describes_errors_and_csrf_bootstraps_have_no_body() {
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
     for (path, item) in contract["paths"].as_object().unwrap() {
         for operation in item.as_object().unwrap().values() {
@@ -370,11 +409,10 @@ fn every_operation_describes_errors_and_html_pages_describe_text() {
                 "#/components/schemas/ErrorBody",
                 "{path}"
             );
-            if path.ends_with("confirmation") {
-                assert_eq!(
-                    operation["responses"]["200"]["content"]["text/html"]["schema"]["type"],
-                    "string",
-                    "{path}"
+            if path.ends_with("/auth/csrf") {
+                assert!(
+                    operation["responses"]["204"]["content"].is_null(),
+                    "{path}: the CSRF bootstrap has no body"
                 );
             }
         }

@@ -1,8 +1,4 @@
-use crate::{
-    Actor,
-    authority::{PrecheckedAuthority, UsersLockedAdminAuthority, authorize_admin_mutation},
-    transaction::TenantTransaction,
-};
+use crate::{Actor, transaction::TenantTransaction};
 use async_trait::async_trait;
 use domain::{Error, InvitationId, OrganizationId, UserId};
 use std::sync::Arc;
@@ -14,7 +10,7 @@ pub trait MembershipRepository: Send {
     async fn has_other_active_admin(&mut self, excluded: UserId) -> Result<bool, Error>;
     async fn set_admin(&mut self, user: UserId, is_admin: bool) -> Result<(), Error>;
     /// Retire existing credentials atomically with an authority change.
-    /// The user must be included in the upfront `lock_users` call.
+    /// The user must be among the `authorize_admin` targets.
     async fn retire_sessions(&mut self, user: UserId) -> Result<(), Error>;
     async fn remove_member(&mut self, user: UserId) -> Result<(), Error>;
     /// Revoke all still-pending invitations in this organization for the removed user's email.
@@ -38,20 +34,17 @@ pub trait MembershipRepository: Send {
 pub trait MembershipTransaction: Send {
     /// Lock organization, caller and session; bind the verified membership to a self-leave.
     async fn authorize_leave(self: Box<Self>, actor: &Actor) -> Result<OwnMembership, Error>;
-    /// Non-locking pre-check before acquiring organization or identity locks.
-    /// Rejects non-admins and missing/foreign organizations with `Forbidden`.
-    async fn precheck_admin(
+    /// Pre-check admin authority without locks, serialize the organization,
+    /// lock the actor and every target identity in canonical order, then
+    /// re-verify admin authority after the lock waits. `targets` must name
+    /// every identity the mutation touches: none can be locked afterwards.
+    /// Rejects non-admins and missing or foreign organizations with `Forbidden`.
+    async fn authorize_admin(
         self: Box<Self>,
         actor: &Actor,
         organization: OrganizationId,
-    ) -> Result<
-        Box<
-            dyn PrecheckedAuthority<
-                dyn UsersLockedAdminAuthority<dyn AuthorizedMembershipTransaction>,
-            >,
-        >,
-        Error,
-    >;
+        targets: &[UserId],
+    ) -> Result<Box<dyn AuthorizedMembershipTransaction>, Error>;
 }
 
 /// Authorized membership mutation handle after locks and post-wait admin verification.
@@ -61,13 +54,6 @@ pub trait MembershipTransaction: Send {
 /// use application::memberships::AuthorizedMembershipTransaction;
 /// async fn revoke(tx: &mut dyn AuthorizedMembershipTransaction, invitation: domain::InvitationId) {
 ///     tx.revoke_invitation(invitation).await.unwrap();
-/// }
-/// ```
-///
-/// ```compile_fail,E0599
-/// use application::memberships::AuthorizedMembershipTransaction;
-/// async fn relock(tx: Box<dyn AuthorizedMembershipTransaction>, user: domain::UserId) {
-///     tx.lock_users(&[user]).await.unwrap();
 /// }
 /// ```
 pub trait AuthorizedMembershipTransaction: MembershipRepository + TenantTransaction {}
@@ -117,13 +103,12 @@ impl Memberships {
         org: OrganizationId,
         user: UserId,
     ) -> Result<(), Error> {
-        let prechecked = self
+        let tx = self
             .uow
             .begin_memberships(org)
             .await?
-            .precheck_admin(actor, org)
+            .authorize_admin(actor, org, &[user])
             .await?;
-        let tx = authorize_admin_mutation(prechecked, actor, org, &[user]).await?;
         if actor.user_id == user {
             return Err(Error::Conflict);
         }
@@ -185,13 +170,12 @@ impl Memberships {
         user: UserId,
         is_admin: bool,
     ) -> Result<(), Error> {
-        let prechecked = self
+        let mut tx = self
             .uow
             .begin_memberships(org)
             .await?
-            .precheck_admin(actor, org)
+            .authorize_admin(actor, org, &[user])
             .await?;
-        let mut tx = authorize_admin_mutation(prechecked, actor, org, &[user]).await?;
         let old = Self::ensure_not_last_admin(tx.as_mut(), user, !is_admin).await?;
         tx.set_admin(user, is_admin).await?;
         if old != is_admin {

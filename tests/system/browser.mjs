@@ -349,7 +349,7 @@ try {
 	);
 	const offers = page.getByRole("region", { name: "Pending invitations" });
 	const invitationRow = offers
-		.getByRole("table", { name: "Invites" })
+		.getByRole("table", { name: "Invitations" })
 		.getByRole("row", { name: /Browser tenant/ });
 	await invitationRow.getByRole("cell", { name: email, exact: true }).waitFor();
 	const accept = invitationRow.getByRole("button", {
@@ -521,7 +521,7 @@ try {
 	await organizationCrumb(adminPage).click();
 	await projectLinks.first().waitFor();
 	await profile.click();
-	await menu.getByRole("menuitem", { name: "Log out" }).click();
+	await menu.getByRole("menuitem", { name: "Sign out" }).click();
 	await adminPage.getByLabel("Email address").waitFor();
 	await adminPage.waitForURL(`${origin}/`);
 	assert.equal(await profile.count(), 0);

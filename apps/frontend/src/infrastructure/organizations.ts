@@ -1,13 +1,12 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
+import { API_PAGE_SIZE, nextPageCursor } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { workspaceName } from "../domain/workspace";
-import { type WriteHeaders, writeHeaders } from "./browser";
-import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import { type StatusCopy, workspaceBody } from "./workspaceResponse";
 
 const leaveOrganizationCopy: StatusCopy = {
-	409: "You can’t leave because you’re the only active administrator. Invite or promote another member to admin first.",
+	409: "You can’t leave because you’re the only active admin. Invite or promote another member to admin first.",
 };
 
 const createdOrganization = z.object({ id: z.uuid() });
@@ -23,7 +22,7 @@ const organizationsPage = z
 			isAdmin: is_admin,
 		})),
 	)
-	.max(workspacePageSize);
+	.max(API_PAGE_SIZE);
 const organizationSchema = organizationSummary
 	.extend({ can_leave: z.boolean() })
 	.transform(({ id, name, is_admin, can_leave }) => ({
@@ -56,8 +55,6 @@ export function organizationDetail(
 						await client.GET("/v1/organizations/{organization}", {
 							params: { path: { organization: organizationId } },
 							signal,
-							cache: "no-store",
-							redirect: "error",
 						}),
 					),
 				),
@@ -80,12 +77,10 @@ export function organizationList(client: CustomerClient, archived = false) {
 							},
 						},
 						signal,
-						cache: "no-store",
-						redirect: "error",
 					}),
 				),
 			),
-		getNextPageParam: (page) => nextIdCursor(page),
+		getNextPageParam: (page) => nextPageCursor(page),
 	});
 }
 
@@ -94,9 +89,7 @@ export async function createOrganization(
 	name: string,
 ): Promise<string> {
 	const result = await client.POST("/v1/organizations", {
-		params: { header: writeHeaders() },
 		body: { name },
-		redirect: "error",
 	});
 	return createdOrganization.parse(workspaceBody(result)).id;
 }
@@ -105,13 +98,11 @@ export async function renameOrganization(
 	client: CustomerClient,
 	organizationId: string,
 	name: string,
-	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
 	workspaceBody(
 		await client.PATCH("/v1/organizations/{organization}", {
-			params: { path: { organization: organizationId }, header },
+			params: { path: { organization: organizationId } },
 			body: { name },
-			redirect: "error",
 		}),
 	);
 }
@@ -120,12 +111,10 @@ export async function changeOrganizationArchive(
 	client: CustomerClient,
 	organizationId: string,
 	action: "archive" | "restore",
-	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
 	workspaceBody(
 		await client.POST(`/v1/organizations/{organization}/${action}`, {
-			params: { path: { organization: organizationId }, header },
-			redirect: "error",
+			params: { path: { organization: organizationId } },
 		}),
 	);
 }
@@ -133,12 +122,10 @@ export async function changeOrganizationArchive(
 export async function leaveOrganization(
 	client: CustomerClient,
 	organizationId: string,
-	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
 	workspaceBody(
 		await client.POST("/v1/organizations/{organization}/leave", {
-			params: { path: { organization: organizationId }, header },
-			redirect: "error",
+			params: { path: { organization: organizationId } },
 		}),
 		leaveOrganizationCopy,
 	);

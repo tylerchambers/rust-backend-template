@@ -35,7 +35,7 @@ const invitationEmail = z
 			!local.endsWith(".") &&
 			!local.includes("..")
 		);
-	}, "Use an unquoted email address without empty parts.")
+	}, "Enter a valid email address.")
 	.transform((email) => email.toLowerCase());
 
 export function reviewInvitation(

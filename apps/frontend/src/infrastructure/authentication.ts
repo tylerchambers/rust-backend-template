@@ -1,10 +1,9 @@
+import { requestMessages } from "@repo/ui/lib/messages";
 import {
-	CsrfBootstrapper,
+	CsrfUnavailableError,
 	type CustomerClient,
-	isValidCsrfToken,
 } from "rust-backend-template-sdk";
 import { z } from "zod";
-import { type WriteHeaders, writeHeaders } from "./browser";
 import {
 	AuthenticationError,
 	type StatusCopy,
@@ -49,23 +48,22 @@ export type Account = { id: string; email: string };
 const requestSignInCopy: StatusCopy = {
 	400: "Check the email address and try again.",
 	422: "Check the email address and try again.",
-	429: "Too many requests. Wait a little before requesting another email.",
-	fallback: "The sign-in email could not be sent. Please try again.",
+	fallback: "The sign-in email could not be sent. Try again.",
 };
 
 const confirmSignInCopy: StatusCopy = {
 	401: "This link or code is invalid or has expired. Request a new sign-in email.",
-	429: "Too many requests. Wait a little before trying again.",
-	fallback: "Sign-in could not be confirmed. Please try again.",
+	fallback: "Sign-in could not be confirmed. Try again.",
 };
 
 export function authenticationMessage(
 	error: unknown,
-	fallback = "The service could not be reached. Check your connection and try again.",
+	fallback: string = requestMessages.unreachable,
 ): string {
 	if (
 		error instanceof AuthenticationError ||
-		error instanceof WorkspaceHttpError
+		error instanceof WorkspaceHttpError ||
+		error instanceof CsrfUnavailableError
 	)
 		return workspaceError(error);
 	return fallback;
@@ -73,63 +71,40 @@ export function authenticationMessage(
 
 export class Authentication {
 	readonly #client: CustomerClient;
-	readonly #headers: () => WriteHeaders;
-	readonly #csrfBootstrap: CsrfBootstrapper;
+	readonly #csrfToken: (signal: AbortSignal) => Promise<string>;
 
+	/** `csrfToken` is the client's CSRF source, used to provision the cookie eagerly. */
 	constructor(
 		client: CustomerClient,
-		headers: () => WriteHeaders = writeHeaders,
+		csrfToken: (signal: AbortSignal) => Promise<string>,
 	) {
 		this.#client = client;
-		this.#headers = headers;
-		this.#csrfBootstrap = new CsrfBootstrapper(async (signal) => {
-			// This GET sets a cookie. Its scanner-safe HTML is never rendered or executed here.
-			const { response } = await this.#client.GET("/v1/auth/confirmation", {
-				parseAs: "text",
-				cache: "no-store",
-				redirect: "error",
-				signal,
-			});
-			if (response.status !== 200) {
-				throw new WorkspaceHttpError(
-					response.status,
-					"The service could not prepare a secure request. Please try again.",
-				);
-			}
-		});
+		this.#csrfToken = csrfToken;
 	}
 
 	async currentAccount(signal: AbortSignal): Promise<Account | null> {
 		const { data, response } = await this.#client.GET("/v1/me", {
-			cache: "no-store",
-			redirect: "error",
 			signal,
 		});
 		if (response.status === 401) return null;
 		if (response.status !== 200) {
-			throw new WorkspaceHttpError(
-				response.status,
-				"The service could not verify your session.",
-			);
+			throw new WorkspaceHttpError(response.status, {
+				fallback: "The service could not verify your session. Try again.",
+			});
 		}
 		const account = accountSchema.safeParse(data);
 		if (!account.success) {
-			throw new AuthenticationError(
-				"The service returned invalid account details.",
-			);
+			throw new AuthenticationError(requestMessages.unexpected);
 		}
 		// The persistent session can outlive its browser-session CSRF cookie.
-		await this.prepareWrite(signal);
+		await this.#csrfToken(signal);
 		return { id: account.data.user_id, email: account.data.email };
 	}
 
 	async requestSignIn(email: string): Promise<void> {
-		const header = await this.prepareWrite();
 		const { response } = await this.#client.POST("/v1/auth/request", {
-			params: { header },
 			body: { email: email.trim() },
 			parseAs: "text",
-			redirect: "error",
 		});
 		if (response.status !== 202)
 			throw new WorkspaceHttpError(response.status, requestSignInCopy);
@@ -138,29 +113,22 @@ export class Authentication {
 	async confirmSignIn(
 		proof: { token: string } | { email: string; code: string },
 	): Promise<void> {
-		const header = await this.prepareWrite();
 		const { response } = await this.#client.POST("/v1/auth/confirm", {
-			params: { header },
 			body: proof,
 			parseAs: "text",
-			redirect: "error",
 		});
 		if (response.status !== 200)
 			throw new WorkspaceHttpError(response.status, confirmSignInCopy);
 	}
 
 	async signOut(): Promise<void> {
-		const header = await this.prepareWrite();
 		const { response } = await this.#client.POST("/v1/auth/logout", {
-			params: { header },
 			parseAs: "text",
-			redirect: "error",
 		});
 		if (response.status !== 204 && response.status !== 401) {
-			throw new WorkspaceHttpError(
-				response.status,
-				"The service could not sign you out. Please try again.",
-			);
+			throw new WorkspaceHttpError(response.status, {
+				fallback: "The service could not sign you out. Try again.",
+			});
 		}
 	}
 
@@ -168,22 +136,17 @@ export class Authentication {
 		signal: AbortSignal,
 	): Promise<z.output<typeof pendingEmailChange> | null> {
 		const result = await this.#client.GET("/v1/me/email", {
-			cache: "no-store",
-			redirect: "error",
 			signal,
 		});
 		return emailChangeState.parse(workspaceBody(result)).pending;
 	}
 
 	async requestEmailChange(email: string): Promise<void> {
-		const header = await this.prepareWrite();
 		const { response, error } = await this.#client.POST(
 			"/v1/me/email/request",
 			{
-				params: { header },
 				body: { email: email.trim() },
 				parseAs: "text",
-				redirect: "error",
 			},
 		);
 		if (response.status === 409)
@@ -201,14 +164,11 @@ export class Authentication {
 	}
 
 	async confirmEmailChange(token: string): Promise<void> {
-		const header = await this.prepareWrite();
 		const { response, error } = await this.#client.POST(
 			"/v1/me/email/confirm",
 			{
-				params: { header },
 				body: { token: token.trim() },
 				parseAs: "text",
-				redirect: "error",
 			},
 		);
 		if (response.status === 409)
@@ -227,8 +187,6 @@ export class Authentication {
 
 	async deletionBlockers(signal: AbortSignal): Promise<DeletionBlocker[]> {
 		const result = await this.#client.GET("/v1/me/deletion-blockers", {
-			cache: "no-store",
-			redirect: "error",
 			signal,
 		});
 		if (result.response.status !== 200)
@@ -237,17 +195,14 @@ export class Authentication {
 	}
 
 	async deleteBlockingOrganization(blocker: DeletionBlocker): Promise<void> {
-		const header = await this.prepareWrite();
 		const { response, error } = await this.#client.DELETE(
 			"/v1/me/deletion-blockers/{organization}",
 			{
 				params: {
-					header,
 					path: { organization: blocker.id },
 					query: { archived: blocker.archived },
 				},
 				parseAs: "text",
-				redirect: "error",
 			},
 		);
 		if (response.status === 409 || response.status === 404)
@@ -264,11 +219,8 @@ export class Authentication {
 	}
 
 	async deleteAccount(): Promise<void> {
-		const header = await this.prepareWrite();
 		const { response, error } = await this.#client.DELETE("/v1/me", {
-			params: { header },
 			parseAs: "text",
-			redirect: "error",
 		});
 		if (response.status === 409)
 			throw new WorkspaceHttpError(
@@ -302,24 +254,7 @@ export class Authentication {
 		const copy: StatusCopy = {
 			400: invalid,
 			422: invalid,
-			401: "Your session has expired. Sign in again.",
-			403: "Refresh the page and try again.",
-			429: "Too many requests. Wait before trying again.",
-			fallback: "The request could not be completed. Please try again.",
 		};
 		return new WorkspaceHttpError(status, copy);
-	}
-
-	async prepareWrite(signal?: AbortSignal): Promise<WriteHeaders> {
-		signal?.throwIfAborted();
-		let header = this.#headers();
-		if (isValidCsrfToken(header["x-csrf-token"])) return header;
-
-		await this.#csrfBootstrap.run(signal);
-		header = this.#headers();
-		if (!isValidCsrfToken(header["x-csrf-token"])) {
-			throw new AuthenticationError("Allow cookies for this site to continue.");
-		}
-		return header;
 	}
 }

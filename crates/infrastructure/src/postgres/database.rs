@@ -4,7 +4,7 @@ use sqlx::PgPool;
 
 #[derive(Clone)]
 pub struct Database {
-    pub pool: PgPool,
+    pub(crate) pool: PgPool,
     pub jobs: Client,
     pub(super) login_code_key: std::sync::Arc<ring::hmac::Key>,
 }

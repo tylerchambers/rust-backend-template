@@ -70,7 +70,7 @@ export function CollectionView<T extends Record<string, unknown>>({
 					result.isError
 						? {
 								title: result.isFetchNextPageError
-									? "Could not load the next page"
+									? `Could not load more ${noun}`
 									: `Could not load ${noun}`,
 								message: errorMessage(result.error),
 								retrying: result.isFetching,
@@ -84,7 +84,7 @@ export function CollectionView<T extends Record<string, unknown>>({
 				loadMore={
 					result.hasNextPage && !result.isFetchNextPageError
 						? {
-								label: "Load more",
+								label: `Load more ${noun}`,
 								loading: result.isFetchingNextPage,
 								disabled: result.isFetching || search.trim() !== q,
 								onClick: () => {
@@ -107,7 +107,7 @@ export function CollectionView<T extends Record<string, unknown>>({
 								: result.isError
 									? "Results unavailable."
 									: filtered
-										? "No matches for these filters."
+										? `No matching ${noun === "audit log" ? "audit events" : noun}.`
 										: `No ${noun === "audit log" ? "audit events" : noun} yet.`
 						}
 					/>

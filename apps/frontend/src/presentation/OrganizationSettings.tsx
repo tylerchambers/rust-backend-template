@@ -101,7 +101,7 @@ function OrganizationLifecycle({ org }: { org: Organization }): JSX.Element {
 					}
 					description={
 						action === "archive"
-							? `Archive ${org.name}? Members won't be able to open it until an administrator restores it.`
+							? `Archive ${org.name}? Members won’t be able to open it until an admin restores it.`
 							: `Leave ${org.name} and lose access to its projects?`
 					}
 					submit={() => changeOrganization(org.id, { kind: action })}

@@ -93,7 +93,7 @@ export function RecipientInvitations(): JSX.Element {
 			aria-busy={inbox.isFetching}
 		>
 			<PageHeader
-				title="Invites"
+				title="Invitations"
 				description="Choose whether to join each organization."
 			/>
 			{joined && (
@@ -129,7 +129,7 @@ export function RecipientInvitations(): JSX.Element {
 								data={offers}
 								columns={columns}
 								getRowId={(offer) => offer.id}
-								label="Invites"
+								label="Invitations"
 								empty="No pending invitations."
 								narrowLayout="stacked"
 							/>

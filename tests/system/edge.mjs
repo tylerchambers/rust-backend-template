@@ -181,7 +181,7 @@ for (const path of [
 	"/accounts/example",
 	"/v1/admin",
 	"/v1/admin/me",
-	"/v1/admin/auth/confirmation",
+	"/v1/admin/auth/csrf",
 ]) {
 	await assertNotFound(path, PUBLIC_ORIGIN);
 }
@@ -189,7 +189,7 @@ for (const path of [
 	"/sign-in",
 	"/account/settings",
 	"/v1/me",
-	"/v1/auth/confirmation",
+	"/v1/auth/csrf",
 	"/health",
 	"/ready",
 	"/openapi.json",

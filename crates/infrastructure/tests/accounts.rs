@@ -4,6 +4,8 @@
     reason = "Database integration assertions"
 )]
 
+mod support;
+
 use application::authentication::{DeletionBlocker, LoginProof};
 use application::{
     Actor, Organizations, Secrets, authentication::IdentityRepository, invitations::Invitations,
@@ -28,17 +30,8 @@ fn address() -> String {
 
 impl Fixture {
     async fn new() -> Self {
-        let admin = PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-            .await
-            .unwrap();
-        migrate::migrate(&admin).await.unwrap();
-        let pool = PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
-            .await
-            .unwrap();
-        Self {
-            admin,
-            db: Arc::new(Database::new(pool, &[17; 32]).unwrap()),
-        }
+        let support::TestDatabase { admin, db, .. } = support::database().await;
+        Self { admin, db }
     }
     async fn login_link(&self, email: &str) -> String {
         self.db
@@ -49,18 +42,8 @@ impl Fixture {
             .token
     }
     async fn login(&self, email: &str) -> (Actor, String) {
-        let session = SystemSecrets.token();
-        (
-            self.db
-                .consume_login(
-                    LoginProof::Token(&self.login_link(email).await),
-                    &session,
-                    application::authentication::SignInDetails::UNKNOWN,
-                )
-                .await
-                .unwrap(),
-            session,
-        )
+        let signed_in = support::sign_in_as(&self.db, email).await;
+        (signed_in.actor, signed_in.session)
     }
     async fn proof(&self, session: &str, email: &str) -> String {
         let proof = SystemSecrets.token();

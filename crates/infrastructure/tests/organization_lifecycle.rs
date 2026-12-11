@@ -3,10 +3,10 @@
     reason = "Unexpected database behavior must fail the test"
 )]
 
-use application::authentication::LoginProof;
+mod support;
+
 use application::{
-    Actor, Organizations, Secrets, authentication::IdentityRepository,
-    invitations::InvitationUnitOfWork, memberships::Memberships,
+    Actor, Organizations, invitations::InvitationUnitOfWork, memberships::Memberships,
 };
 use domain::{Error, OrganizationId};
 use infrastructure::{
@@ -15,27 +15,6 @@ use infrastructure::{
 };
 use sqlx::PgPool;
 use std::sync::Arc;
-use uuid::Uuid;
-
-async fn login(db: &Database) -> (Actor, String) {
-    let email = format!("{}@example.test", Uuid::now_v7());
-    let link = db
-        .issue_login(&email, &SystemSecrets)
-        .await
-        .unwrap()
-        .0
-        .token;
-    (
-        db.consume_login(
-            LoginProof::Token(&link),
-            &SystemSecrets.token(),
-            application::authentication::SignInDetails::UNKNOWN,
-        )
-        .await
-        .unwrap(),
-        email,
-    )
-}
 
 async fn populate(pool: &PgPool, org: OrganizationId, email: &str) {
     let id = org.into_uuid();
@@ -57,17 +36,16 @@ async fn tenant_counts(pool: &PgPool, org: OrganizationId) -> (i64, i64, i64, i6
 
 #[tokio::test]
 async fn only_live_admins_can_archive_and_restore_their_organization() {
-    let pool = PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let runtime = PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    let db = Arc::new(Database::new(runtime, &[17; 32]).unwrap());
+    let support::TestDatabase {
+        admin: pool, db, ..
+    } = support::database().await;
     let organizations = Organizations::new(db.clone(), Arc::new(SystemIds));
-    let (admin, _) = login(&db).await;
-    let (member, email) = login(&db).await;
+    let admin = support::sign_in(&db).await.actor;
+    let support::SignedIn {
+        actor: member,
+        email,
+        ..
+    } = support::sign_in(&db).await;
     let org = organizations
         .create(&admin, "Original".into())
         .await
@@ -88,7 +66,7 @@ async fn only_live_admins_can_archive_and_restore_their_organization() {
     assert_eq!(tenant_counts(&pool, org).await, (1, 2, 1, 1, 1));
     assert_eq!(tenant_counts(&pool, other).await, (1, 1, 1, 1, 1));
     assert_archived_discovery(&organizations, &admin, &member, org).await;
-    let (outsider, _) = login(&db).await;
+    let outsider = support::sign_in(&db).await.actor;
     assert!(
         organizations
             .list(&outsider, None, true)

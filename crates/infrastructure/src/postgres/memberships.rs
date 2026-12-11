@@ -9,7 +9,7 @@ fn storage(error: sqlx::Error) -> Error {
 #[async_trait]
 impl MembershipRepository for TenantWork {
     async fn retire_sessions(&mut self, user: UserId) -> Result<(), Error> {
-        // lock_users already serialized with login's identity upsert. This
+        // authorize_admin already serialized with login's identity upsert. This
         // fresh statement sees sessions from every login that committed first.
         super::sessions::retire_user_sessions(&mut self.tx, user.into_uuid()).await
     }

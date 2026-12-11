@@ -74,7 +74,9 @@ function ChangeDialog({
 		if (!form.current?.reportValidity()) return;
 		const checked = auditReason.safeParse(reason);
 		if (!checked.success) {
-			setInputError(checked.error.issues[0]?.message ?? "Enter a reason.");
+			setInputError(
+				checked.error.issues[0]?.message ?? "Enter a reason for this change.",
+			);
 			return;
 		}
 		setInputError("");
@@ -207,7 +209,7 @@ export function Lifecycle({
 		: "";
 	const description =
 		change?.resource === "operators"
-			? "Revocation ends this operator’s access to every tenant. The final active platform administrator cannot be revoked."
+			? "Revocation ends this operator’s access to every tenant. The last active operator cannot be revoked."
 			: change?.resource === "accounts" && change.action === "suspend"
 				? "Suspension prevents this account from accessing the customer application. Its memberships are retained."
 				: change?.resource === "organizations" && change.action === "archive"

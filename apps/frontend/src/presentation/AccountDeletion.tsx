@@ -134,7 +134,7 @@ function DeletionReview({
 					description={
 						deleting
 							? `Delete ${blocker.name}? All of its projects and their data will be permanently lost. This cannot be undone.`
-							: `Restore ${blocker.name} so members can access it again? You can then appoint another administrator in Settings.`
+							: `Restore ${blocker.name} so members can access it again? You can then appoint another admin in Settings.`
 					}
 					submit={() =>
 						deleting
@@ -184,13 +184,13 @@ function DeletionReview({
 					<DialogTitle>Review account deletion</DialogTitle>
 					<DialogDescription>
 						{reviewed
-							? "You're the only active administrator of the organizations below. Appoint another administrator in Settings before deleting your account. If you're the only member, you can delete the organization instead."
+							? "You’re the only active admin of the organizations below. Appoint another admin in Settings before deleting your account. If you’re the only member, you can delete the organization instead."
 							: "Review your organizations before deleting your account."}
 					</DialogDescription>
 				</DialogHeader>
 				{blockers.isError ? (
 					<QueryErrorAlert
-						title="Couldn't check which organizations need an administrator"
+						title="Could not check which organizations need an admin"
 						message={workspaceError(blockers.error)}
 						onRetry={() => void blockers.refetch()}
 						retrying={blockers.isFetching}

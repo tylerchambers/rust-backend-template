@@ -4,6 +4,8 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
+mod support;
+
 use application::Secrets;
 use application::authentication::IdentityRepository;
 use application::authentication::LoginProof;
@@ -13,11 +15,9 @@ use infrastructure::system::SystemSecrets;
 use uuid::Uuid;
 #[tokio::test]
 async fn expiry_limits_and_hashed_storage_are_enforced() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool.clone(), &[17; 32]).unwrap();
+    let support::TestDatabase {
+        admin: pool, db, ..
+    } = support::database().await;
     let secret = SystemSecrets;
     let email = format!("{}@example.test", Uuid::now_v7());
     let (expired, _) = db.issue_login(&email, &secret).await.unwrap();
@@ -105,10 +105,8 @@ impl Secrets for TestCodes {
 #[tokio::test]
 async fn only_latest_mailbox_challenge_works_and_using_the_code_spends_the_link() {
     use application::authentication::SignInDetails;
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
+    support::admin_pool().await;
+    let pool = support::runtime_pool().await;
     let db = Database::new(pool.clone(), &[19; 32]).unwrap();
     let email = format!("{}@example.test", Uuid::now_v7());
     // Simulate a random collision when replacing the first challenge.
@@ -170,11 +168,8 @@ async fn only_latest_mailbox_challenge_works_and_using_the_code_spends_the_link(
 #[tokio::test]
 async fn rejected_code_attempts_persist_across_new_issuance_and_mailbox_spellings() {
     use application::authentication::SignInDetails;
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Database::new(pool, &[31; 32]).unwrap();
+    support::admin_pool().await;
+    let db = Database::new(support::runtime_pool().await, &[31; 32]).unwrap();
     let email = format!("{}@example.test", Uuid::now_v7());
     let spelling = format!(" {} ", email.to_ascii_uppercase());
     let session = SystemSecrets.token();

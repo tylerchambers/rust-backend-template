@@ -21,21 +21,14 @@ const id = "c1f6f1d5-3b0e-7d5b-9a4b-1f0c8e2a4b6d";
 const origin = "https://projects.test";
 const csrfToken = "csrf-token";
 
-// Project writes read the browser's origin and CSRF cookie through writeHeaders.
-Object.defineProperty(globalThis, "window", {
-	value: { location: { origin } },
-	configurable: true,
-});
-Object.defineProperty(globalThis, "document", {
-	value: { cookie: `__Host-csrf=${csrfToken}` },
-	configurable: true,
-});
-
 type Write = { method: string; path: string; body: unknown };
 
 function respond(handler: (method: string) => Response) {
 	const writes: Write[] = [];
-	const client = createCustomerClient(origin, () => csrfToken);
+	const client = createCustomerClient({
+		baseUrl: origin,
+		csrfToken: () => csrfToken,
+	});
 	client.use({
 		onRequest: async ({ request }) => {
 			expect(request.headers.get("Origin")).toBe(origin);

@@ -4,9 +4,10 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
+mod support;
+
 use application::administration::Administration;
 use application::authentication::IdentityRepository;
-use application::authentication::LoginProof;
 use application::invitations::Invitations;
 use application::notifications::NotificationCursor;
 use application::{Actor, Notifications, Organizations, Projects, Secrets};
@@ -25,27 +26,8 @@ impl application::Clock for FixedClock {
     }
 }
 
-async fn login(db: &Database) -> (Actor, String) {
-    let email = format!("{}@example.test", Uuid::now_v7());
-    let link = db
-        .issue_login(&email, &SystemSecrets)
-        .await
-        .unwrap()
-        .0
-        .token;
-    let actor = db
-        .consume_login(
-            LoginProof::Token(&link),
-            &SystemSecrets.token(),
-            application::authentication::SignInDetails::UNKNOWN,
-        )
-        .await
-        .unwrap();
-    (actor, email)
-}
-
 async fn assert_database_lifecycle_guards(
-    db: &Database,
+    admin: &sqlx::PgPool,
     accepted: InvitationId,
     revoked: InvitationId,
     expired: InvitationId,
@@ -71,7 +53,7 @@ async fn assert_database_lifecycle_guards(
         assert!(
             sqlx::query(statement)
                 .bind(id.into_uuid())
-                .execute(&db.pool)
+                .execute(admin)
                 .await
                 .is_err(),
             "database must reject illegal invitation transition: {statement}"
@@ -81,13 +63,17 @@ async fn assert_database_lifecycle_guards(
 
 #[tokio::test]
 async fn concurrent_invitation_acceptance_is_mailbox_bound_and_single_use() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
-    let (admin, _) = login(&db).await;
-    let (member, email) = login(&db).await;
+    let support::TestDatabase {
+        admin: admin_pool,
+        db,
+        ..
+    } = support::database().await;
+    let admin = support::sign_in(&db).await.actor;
+    let support::SignedIn {
+        actor: member,
+        email,
+        ..
+    } = support::sign_in(&db).await;
     let organizations = Organizations::new(db.clone(), Arc::new(SystemIds));
     let org = organizations
         .create(&admin, "Invitations".into())
@@ -111,7 +97,7 @@ async fn concurrent_invitation_acceptance_is_mailbox_bound_and_single_use() {
     let expires_at: jiff_sqlx::Timestamp =
         sqlx::query_scalar("SELECT expires_at FROM invitations WHERE id=$1")
             .bind(invitation.into_uuid())
-            .fetch_one(&db.pool)
+            .fetch_one(&admin_pool)
             .await
             .unwrap();
     assert_eq!(
@@ -149,23 +135,28 @@ async fn concurrent_invitation_acceptance_is_mailbox_bound_and_single_use() {
     )
     .bind(org.into_uuid())
     .bind(member.user_id.into_uuid())
-    .fetch_one(&db.pool)
+    .fetch_one(&admin_pool)
     .await
     .unwrap();
     assert!(!is_admin);
 
-    assert_invitation_controls(&db, &service, org, &admin, &member, &email).await;
+    assert_invitation_controls(&db, &admin_pool, &service, org, &admin, &member, &email).await;
 }
 
 async fn assert_invitation_controls(
     db: &Database,
+    admin_pool: &sqlx::PgPool,
     service: &Invitations,
     org: OrganizationId,
     admin: &Actor,
     member: &Actor,
     member_email: &str,
 ) {
-    let (other, other_email) = login(db).await;
+    let support::SignedIn {
+        actor: other,
+        email: other_email,
+        ..
+    } = support::sign_in(db).await;
     assert_eq!(
         service.invite(member, org, &other_email, true).await,
         Err(Error::Forbidden)
@@ -193,7 +184,7 @@ async fn assert_invitation_controls(
     let revoked_at: jiff_sqlx::Timestamp =
         sqlx::query_scalar("SELECT revoked_at FROM invitations WHERE id=$1")
             .bind(cancelled.into_uuid())
-            .fetch_one(&db.pool)
+            .fetch_one(admin_pool)
             .await
             .unwrap();
     assert_eq!(
@@ -205,7 +196,7 @@ async fn assert_invitation_controls(
     )
     .bind(org.into_uuid())
     .bind(cancelled.into_uuid())
-    .fetch_one(&db.pool)
+    .fetch_one(admin_pool)
     .await
     .unwrap();
     assert_eq!(after_repeat, (revoked_at, 1));
@@ -219,7 +210,7 @@ async fn assert_invitation_controls(
         "UPDATE invitations SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
     )
     .bind(expired.into_uuid())
-    .execute(&db.pool)
+    .execute(admin_pool)
     .await
     .unwrap();
     assert_eq!(
@@ -231,7 +222,7 @@ async fn assert_invitation_controls(
     )
     .bind(org.into_uuid())
     .bind(expired.into_uuid())
-    .fetch_one(&db.pool)
+    .fetch_one(admin_pool)
     .await
     .unwrap();
     assert_eq!(expired_state, (true, 0));
@@ -246,17 +237,17 @@ async fn assert_invitation_controls(
             .unwrap()
             .is_none()
     );
-    assert_database_lifecycle_guards(db, grant, cancelled, expired).await;
+    assert_database_lifecycle_guards(admin_pool, grant, cancelled, expired).await;
 }
 
 #[tokio::test]
 async fn invitation_budgets_cap_recipient_and_organization_volume_independently() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
-    let (admin, _) = login(&db).await;
+    let support::TestDatabase {
+        admin: admin_pool,
+        db,
+        ..
+    } = support::database().await;
+    let admin = support::sign_in(&db).await.actor;
     let organizations = Organizations::new(db.clone(), Arc::new(SystemIds));
     let org_a = organizations.create(&admin, "Org A".into()).await.unwrap();
     let org_b = organizations.create(&admin, "Org B".into()).await.unwrap();
@@ -284,7 +275,7 @@ async fn invitation_budgets_cap_recipient_and_organization_volume_independently(
     );
     let targeted_count: i64 = sqlx::query_scalar("SELECT count(*) FROM invitations WHERE email=$1")
         .bind(&targeted)
-        .fetch_one(&db.pool)
+        .fetch_one(&admin_pool)
         .await
         .unwrap();
     assert_eq!(targeted_count, 5);
@@ -314,6 +305,7 @@ async fn invitation_budgets_cap_recipient_and_organization_volume_independently(
 
 struct InboxFixture {
     setup: PgPool,
+    runtime: PgPool,
     db: Arc<Database>,
     offers: Arc<Invitations>,
     organizations: Organizations,
@@ -324,16 +316,17 @@ struct InboxFixture {
 
 impl InboxFixture {
     async fn new() -> Self {
-        let setup = PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-            .await
-            .unwrap();
-        migrate::migrate(&setup).await.unwrap();
-        let runtime = PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
-            .await
-            .unwrap();
-        let db = Arc::new(Database::new(runtime, &[17; 32]).unwrap());
-        let (sender, _) = login(&db).await;
-        let (recipient, email) = login(&db).await;
+        let support::TestDatabase {
+            admin: setup,
+            runtime,
+            db,
+        } = support::database().await;
+        let sender = support::sign_in(&db).await.actor;
+        let support::SignedIn {
+            actor: recipient,
+            email,
+            ..
+        } = support::sign_in(&db).await;
         let organizations = Organizations::new(db.clone(), Arc::new(SystemIds));
         let offers = Arc::new(Invitations::new(
             db.clone(),
@@ -342,6 +335,7 @@ impl InboxFixture {
         ));
         Self {
             setup,
+            runtime,
             db,
             offers,
             organizations,
@@ -496,7 +490,7 @@ async fn assert_read_only_inbox_scope(
     b: OrganizationId,
     expected: &[Uuid],
 ) {
-    let mut connection = f.db.pool.acquire().await.unwrap();
+    let mut connection = f.runtime.acquire().await.unwrap();
     let mut scope = sqlx::Connection::begin(&mut *connection).await.unwrap();
     sqlx::query("SELECT set_config('app.invitation_recipient',$1,true)")
         .bind(&f.email)
@@ -871,7 +865,7 @@ async fn assert_private_decision_history(outcome: InvitationOutcome) {
     notices.dismiss(&f.recipient, notice_id).await.unwrap();
 
     // Prior mailbox ownership and a manual dismissal do not reserve the decision.
-    let (responder, _) = login(&f.db).await;
+    let responder = support::sign_in(&f.db).await.actor;
     transfer_mailbox(&f, &f.recipient, &responder).await;
     assert_eq!(notices.active_count(&responder).await, Ok(1));
     notices.mark_read(&responder, notice_id).await.unwrap();
@@ -900,7 +894,7 @@ async fn assert_private_decision_history(outcome: InvitationOutcome) {
         .rename(&f.sender, org, "Private new name")
         .await
         .unwrap();
-    let (successor, _) = login(&f.db).await;
+    let successor = support::sign_in(&f.db).await.actor;
     transfer_mailbox(&f, &responder, &successor).await;
 
     let dismissed = notices

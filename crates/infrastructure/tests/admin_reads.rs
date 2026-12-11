@@ -3,13 +3,12 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
+mod support;
+
+use application::Actor;
 use application::administration::Administration;
-use application::authentication::IdentityRepository;
-use application::authentication::LoginProof;
-use application::{Actor, Secrets};
 use domain::{Error, InvitationStatus, OrganizationId};
 use infrastructure::postgres::Database;
-use infrastructure::system::SystemSecrets;
 use sqlx::PgPool;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -104,22 +103,6 @@ async fn seed(pool: &PgPool, tenant: &Tenant) {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-}
-
-async fn login(db: &Database, mailbox: Uuid) -> Actor {
-    let link = db
-        .issue_login(&format!("{mailbox}@example.test"), &SystemSecrets)
-        .await
-        .unwrap()
-        .0
-        .token;
-    db.consume_login(
-        LoginProof::Token(&link),
-        &SystemSecrets.token(),
-        application::authentication::SignInDetails::UNKNOWN,
-    )
-    .await
-    .unwrap()
 }
 
 // Tenant-local only: other tests can write unrelated rows, and authentication can touch sessions.
@@ -257,27 +240,28 @@ async fn assert_denied(
 
 #[tokio::test]
 async fn admin_reads_enforce_tenant_authority_and_page_without_mutating_history() {
-    let setup = PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&setup).await.unwrap();
+    let setup = support::admin_pool().await;
     let [local, other] = tenant_pair();
     seed(&setup, &local).await;
     seed(&setup, &other).await;
 
-    let runtime = PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
-        .await
-        .unwrap();
+    let runtime = support::runtime_pool().await;
     let role: String = sqlx::query_scalar("SELECT current_user::text")
         .fetch_one(&runtime)
         .await
         .unwrap();
     assert_eq!(role, "template_app");
-    let db = Arc::new(Database::new(runtime, &[17; 32]).unwrap());
+    let db = Arc::new(Database::new(runtime, &support::LOGIN_CODE_KEY).unwrap());
     let service = Administration::new(db.clone());
-    let admin = login(&db, local.users[0]).await;
-    let member = login(&db, local.users[1]).await;
-    let nonmember = login(&db, Uuid::now_v7()).await;
+    let admin = support::sign_in_as(&db, &format!("{}@example.test", local.users[0]))
+        .await
+        .actor;
+    let member = support::sign_in_as(&db, &format!("{}@example.test", local.users[1]))
+        .await
+        .actor;
+    let nonmember = support::sign_in_as(&db, &format!("{}@example.test", Uuid::now_v7()))
+        .await
+        .actor;
 
     let before = snapshot(&setup, local.org).await;
     assert_authorized(&service, &admin, &local, &other).await;

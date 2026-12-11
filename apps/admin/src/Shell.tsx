@@ -1,3 +1,4 @@
+import { DarkModeToggle } from "@repo/ui/components/dark-mode-toggle";
 import { LoadingNotice, QueryErrorAlert } from "@repo/ui/components/feedback";
 import { Button } from "@repo/ui/components/ui/button";
 import {
@@ -28,6 +29,7 @@ import { titles } from "./navigation";
 import { OperatorSessionChecking } from "./operatorSession";
 import { operatorSessionKey } from "./resources";
 import { SignIn } from "./SignIn";
+import { themePreference } from "./theme";
 
 const groups: { title: string; resources: Collection[] }[] = [
 	{
@@ -111,13 +113,16 @@ function SignedIn({
 					<ShieldCheck className="size-5 text-primary" aria-hidden="true" />
 					Administration
 				</Link>
-				<span className="ms-auto hidden truncate text-xs text-secondary-foreground sm:block">
+				<div className="ms-auto">
+					<DarkModeToggle preference={themePreference} />
+				</div>
+				<span className="hidden truncate text-xs text-secondary-foreground sm:block">
 					{operator.email}
 				</span>
 				<Button
 					variant="outline"
 					size="sm"
-					className="ms-auto sm:ms-1"
+					className="sm:ms-1"
 					disabled={signOut.isPending}
 					onClick={() => signOut.mutate()}
 				>
@@ -234,7 +239,7 @@ export function SessionGate({
 			<OperatorSessionChecking value={checking}>
 				{checking && (
 					<div className="p-5">
-						<LoadingNotice text="Checking operator session…" />
+						<LoadingNotice text="Checking your session…" />
 					</div>
 				)}
 				<div hidden={checking} inert={checking}>
@@ -261,7 +266,7 @@ export function SessionGate({
 			<main>
 				{session.isPending ? (
 					<div className="p-5">
-						<LoadingNotice text="Checking operator session…" />
+						<LoadingNotice text="Checking your session…" />
 					</div>
 				) : session.isError ? (
 					<div className="p-5">

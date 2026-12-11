@@ -172,13 +172,10 @@ const server = Bun.serve({
 			}
 		}
 
-		if (pathname === "/v1/auth/confirmation" && request.method === "GET") {
-			return new Response("<!doctype html><title>Confirm</title>", {
-				status: 200,
-				headers: {
-					"content-type": "text/html; charset=utf-8",
-					"set-cookie": csrfCookieHeader(),
-				},
+		if (pathname === "/v1/auth/csrf" && request.method === "GET") {
+			return new Response(null, {
+				status: 204,
+				headers: { "set-cookie": csrfCookieHeader() },
 			});
 		}
 
@@ -519,7 +516,7 @@ try {
 
 	await page.goto(`/organizations/${ORG_A}`);
 	const projectFilter = page.getByRole("searchbox", {
-		name: "Filter projects",
+		name: "Search projects",
 	});
 	const projectLink = page.getByRole("link", {
 		name: "Alpha Project",
@@ -779,7 +776,9 @@ try {
 		.getByRole("dialog", { name: "Remove member" })
 		.getByRole("button", { name: "Remove member", exact: true })
 		.click();
-	await page.getByText(`Removed ${USER_B.email}.`).waitFor();
+	await page
+		.getByText(`${USER_B.email} removed from this organization.`)
+		.waitFor();
 	await page
 		.getByRole("table", { name: "Invitations" })
 		.getByRole("row")
@@ -807,7 +806,7 @@ try {
 	state.requestLog.length = 0;
 	await page.getByRole("button", { name: "Create organization" }).click();
 	await page.waitForURL(`${origin}/`);
-	assert.ok(state.requestLog.includes("GET /v1/auth/confirmation"));
+	assert.ok(state.requestLog.includes("GET /v1/auth/csrf"));
 	assert.ok(state.requestLog.includes("POST /v1/organizations"));
 
 	// 4. Sessions: Current session badge, tailored revoke copy, no dead Load more, keyboard Escape/focus, page-2 503 recovery
@@ -833,7 +832,7 @@ try {
 	);
 	await darkMode.uncheck();
 	await sessionsSection.getByText("Safari on iPad", { exact: true }).waitFor();
-	await sessionsSection.getByText(/Logged in from Canada/).waitFor();
+	await sessionsSection.getByText(/Signed in from Canada/).waitFor();
 	await sessionsSection.getByText("Location unavailable").waitFor();
 	assert.equal(await sessionsSection.getByText(SESS_1).count(), 0);
 	assert.equal(
@@ -991,7 +990,7 @@ try {
 		await page.goto(path);
 		await page
 			.getByRole("alert")
-			.getByText("You don’t have permission")
+			.getByText("This request was not allowed")
 			.waitFor();
 		assert.equal(await breadcrumbs.getByText("My Unsaved Draft").count(), 0);
 		assert.equal(await breadcrumbs.getByText("Org Alpha").count(), 0);
@@ -1080,7 +1079,7 @@ try {
 		.getByRole("button", { name: "Accept invitation", exact: true });
 	await inviteTab.goto("/invites");
 	const offers = inviteTab.getByRole("table", {
-		name: "Invites",
+		name: "Invitations",
 		exact: true,
 	});
 	for (const name of [
@@ -1197,7 +1196,7 @@ try {
 	assert.ok(await saveProject.isDisabled());
 
 	await page.getByRole("button", { name: `Profile: ${USER_B.email}` }).click();
-	await page.getByRole("menuitem", { name: "Log out" }).click();
+	await page.getByRole("menuitem", { name: "Sign out" }).click();
 	await page.getByLabel("Email address").waitFor();
 	assert.equal(new URL(page.url()).pathname, "/");
 	await tab2.getByLabel("Email address").waitFor();

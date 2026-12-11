@@ -100,7 +100,7 @@ export function AccountSettings(): JSX.Element {
 		>
 			{changeState.isError ? (
 				<QueryErrorAlert
-					title="Couldn't check for a pending email change"
+					title="Could not check for a pending email change"
 					message={authenticationMessage(changeState.error)}
 					onRetry={() => void changeState.refetch()}
 					retrying={changeState.isFetching}
