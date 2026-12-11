@@ -4,7 +4,8 @@ import { API_PAGE_SIZE, nextPageCursor } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { type InvitationDraft, invitationStatus } from "../domain/team";
 import { workspaceName } from "../domain/workspace";
-import { workspaceBody } from "./workspaceResponse";
+import { captchaRejectedMessage, isCaptchaRejection } from "./captcha";
+import { AuthenticationError, workspaceBody } from "./workspaceResponse";
 
 const invitationId = z.object({ id: z.uuid() });
 const invitationsPage = z
@@ -120,14 +121,20 @@ export async function createInvitation(
 	client: CustomerClient,
 	organizationId: string,
 	draft: InvitationDraft,
+	captchaToken: string,
 ): Promise<void> {
 	const result = await client.POST(
 		"/v1/organizations/{organization}/invitations",
 		{
-			params: { path: { organization: organizationId } },
+			params: {
+				path: { organization: organizationId },
+				header: { "x-captcha-token": captchaToken },
+			},
 			body: { email: draft.email, is_admin: draft.isAdmin },
 		},
 	);
+	if (isCaptchaRejection(result.response.status, result.error))
+		throw new AuthenticationError(captchaRejectedMessage);
 	invitationId.parse(workspaceBody(result));
 }
 

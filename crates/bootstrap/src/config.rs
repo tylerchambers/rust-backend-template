@@ -118,6 +118,21 @@ impl Config {
         &self.origin
     }
 
+    /// Host of the canonical public origin, as browsers report it to CAPTCHA providers.
+    #[must_use]
+    pub fn public_host(&self) -> Option<String> {
+        url::Url::parse(&self.origin)
+            .ok()?
+            .host_str()
+            .map(str::to_ascii_lowercase)
+    }
+
+    /// Whether `ENVIRONMENT=development`, which alone permits local-only adapters.
+    #[must_use]
+    pub fn is_development(&self) -> bool {
+        self.environment.as_deref() == Some("development")
+    }
+
     /// Configured `ENVIRONMENT` value, if set.
     #[must_use]
     pub fn environment(&self) -> Option<&str> {

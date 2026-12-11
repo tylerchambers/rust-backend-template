@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { captchaHeaders } from "./captcha.mjs";
 
 // Reuse the browser journey's signed-in admin and member, including their real cookies.
 async function tenantClient(context, origin) {
@@ -18,7 +19,13 @@ async function tenantClient(context, origin) {
 			return body(await context.request.get(path), status);
 		},
 		async post(path, data, status) {
-			return body(await context.request.post(path, { headers, data }), status);
+			return body(
+				await context.request.post(path, {
+					headers: { ...headers, ...captchaHeaders(path) },
+					data,
+				}),
+				status,
+			);
 		},
 	};
 }

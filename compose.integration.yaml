@@ -44,6 +44,7 @@ services:
       <<: *capture
       ADMIN_ORIGIN: ${ADMIN_ORIGIN:-}
       OPERATOR_ISSUER_PASSWORD: local-issuer-test
+      CAPTCHA_PROVIDER: simulated
       BIND_ADDRESS: 0.0.0.0:8080
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
   worker:

@@ -14,6 +14,21 @@ use domain::Error;
 use infrastructure::system::SystemSecrets;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
+
+/// A pass for exercising the workflow behind its CAPTCHA.
+fn invite_pass() -> application::CaptchaPass {
+    application::CaptchaPass::for_tests(application::CaptchaAction::Invitation)
+}
+
+/// A pass for exercising the workflow behind its CAPTCHA.
+fn login_pass() -> application::CaptchaPass {
+    application::CaptchaPass::for_tests(application::CaptchaAction::SignIn)
+}
+
+/// A pass for exercising the workflow behind its CAPTCHA.
+fn change_pass() -> application::CaptchaPass {
+    application::CaptchaPass::for_tests(application::CaptchaAction::EmailChange)
+}
 #[derive(Default)]
 struct Capture {
     logins: Mutex<Vec<(String, String, application::authentication::LoginAudience)>>,
@@ -62,7 +77,10 @@ async fn magic_tokens_are_single_use_identity_is_unique_and_logout_revokes() {
     for invalid in ["@", "a@@b", "a@", "@example.test", "a..b@example.test"] {
         let before: (i64, Option<i32>) = sqlx::query_as("SELECT (SELECT count(*) FROM magic_links WHERE email=$1), (SELECT attempts FROM auth_limits WHERE key_hash=$2)")
             .bind(invalid).bind(infrastructure::postgres::token_hash(invalid)).fetch_one(&pool).await.unwrap();
-        assert_eq!(auth.request(invalid).await, Err(Error::Invalid));
+        assert_eq!(
+            auth.request(invalid, login_pass()).await,
+            Err(Error::Invalid)
+        );
         let after: (i64, Option<i32>) = sqlx::query_as("SELECT (SELECT count(*) FROM magic_links WHERE email=$1), (SELECT attempts FROM auth_limits WHERE key_hash=$2)")
             .bind(invalid).bind(infrastructure::postgres::token_hash(invalid)).fetch_one(&pool).await.unwrap();
         assert_eq!(
@@ -71,14 +89,14 @@ async fn magic_tokens_are_single_use_identity_is_unique_and_logout_revokes() {
         );
         assert_eq!(
             memberships
-                .invite(&actor, Uuid::now_v7().into(), invalid, false)
+                .invite(&actor, Uuid::now_v7().into(), invalid, false, invite_pass())
                 .await,
             Err(Error::Invalid)
         );
     }
     assert!(mail.logins.lock().unwrap().is_empty());
     let email = format!("{}@example.test", Uuid::now_v7());
-    auth.request(&email).await.unwrap();
+    auth.request(&email, login_pass()).await.unwrap();
     let (token, code, audience) = mail.logins.lock().unwrap()[0].clone();
     assert_eq!(audience, application::authentication::LoginAudience::New);
     let details = application::authentication::SignInDetails::UNKNOWN;
@@ -92,7 +110,7 @@ async fn magic_tokens_are_single_use_identity_is_unique_and_logout_revokes() {
         auth.authenticate(&session.token).await.unwrap().user_id,
         session.user_id
     );
-    auth.request(&format!(" {} ", email.to_ascii_uppercase()))
+    auth.request(&format!(" {} ", email.to_ascii_uppercase()), login_pass())
         .await
         .unwrap();
     let (next, _, audience) = mail.logins.lock().unwrap()[1].clone();
@@ -122,7 +140,7 @@ async fn magic_tokens_are_single_use_identity_is_unique_and_logout_revokes() {
         auth.current_account(&second_session.token).await,
         Err(Error::Unauthenticated)
     ));
-    auth.request(&email).await.unwrap();
+    auth.request(&email, login_pass()).await.unwrap();
     let blocked = mail.logins.lock().unwrap()[2].1.clone();
     assert!(matches!(
         auth.confirm(LoginProof::code(&email, &blocked).unwrap(), details)
@@ -143,7 +161,7 @@ async fn email_change_code_goes_only_to_the_normalized_new_address() {
     let auth = Authentication::new(db, mail.clone(), Arc::new(SystemSecrets));
     let old = format!("{}@example.test", Uuid::now_v7());
     let new = format!("{}@example.test", Uuid::now_v7());
-    auth.request(&old).await.unwrap();
+    auth.request(&old, login_pass()).await.unwrap();
     let login = mail.logins.lock().unwrap()[0].0.clone();
     let session = auth
         .confirm(
@@ -153,18 +171,25 @@ async fn email_change_code_goes_only_to_the_normalized_new_address() {
         .await
         .unwrap();
     assert_eq!(
-        auth.request_email_change(&session.token, "@").await,
+        auth.request_email_change(&session.token, "@", change_pass())
+            .await,
         Err(Error::Invalid)
     );
     assert_eq!(
-        auth.request_email_change("not-a-session", &new).await,
+        auth.request_email_change("not-a-session", &new, change_pass())
+            .await,
         Err(Error::Unauthenticated)
     );
-    auth.request_email_change(&session.token, &format!(" {} ", new.to_ascii_uppercase()))
-        .await
-        .unwrap();
+    auth.request_email_change(
+        &session.token,
+        &format!(" {} ", new.to_ascii_uppercase()),
+        change_pass(),
+    )
+    .await
+    .unwrap();
     assert_eq!(
-        auth.request_email_change(&session.token, &new).await,
+        auth.request_email_change(&session.token, &new, change_pass())
+            .await,
         Err(Error::Conflict)
     );
     let (recipient, code) = {
@@ -195,7 +220,7 @@ async fn only_authorized_email_changes_charge_redis_and_never_debit_the_login_ke
     let auth = Authentication::new(db, mail.clone(), Arc::new(SystemSecrets));
     let owner = format!("{}@example.test", Uuid::now_v7());
     let target = format!("{}@example.test", Uuid::now_v7());
-    auth.request(&owner).await.unwrap();
+    auth.request(&owner, login_pass()).await.unwrap();
     let proof = mail.logins.lock().unwrap()[0].0.clone();
     let fresh = auth
         .confirm(
@@ -204,7 +229,7 @@ async fn only_authorized_email_changes_charge_redis_and_never_debit_the_login_ke
         )
         .await
         .unwrap();
-    auth.request(&owner).await.unwrap();
+    auth.request(&owner, login_pass()).await.unwrap();
     let proof = mail.logins.lock().unwrap()[1].0.clone();
     let stale = auth
         .confirm(
@@ -255,14 +280,19 @@ async fn only_authorized_email_changes_charge_redis_and_never_debit_the_login_ke
         ),
         (fresh.token.as_str(), owner.as_str(), Error::Invalid),
     ] {
-        assert_eq!(auth.request_email_change(session, email).await, Err(error));
+        assert_eq!(
+            auth.request_email_change(session, email, change_pass())
+                .await,
+            Err(error)
+        );
     }
-    auth.request_email_change(&fresh.token, &target)
+    auth.request_email_change(&fresh.token, &target, change_pass())
         .await
         .unwrap();
-    auth.request(&target).await.unwrap();
+    auth.request(&target, login_pass()).await.unwrap();
     assert_eq!(
-        auth.request_email_change(&fresh.token, &target).await,
+        auth.request_email_change(&fresh.token, &target, change_pass())
+            .await,
         Err(Error::Conflict)
     );
     sqlx::query("UPDATE email_change_proofs SET expires_at=clock_timestamp() WHERE user_id=$1")
@@ -271,7 +301,8 @@ async fn only_authorized_email_changes_charge_redis_and_never_debit_the_login_ke
         .await
         .unwrap();
     assert_eq!(
-        auth.request_email_change(&fresh.token, &target).await,
+        auth.request_email_change(&fresh.token, &target, change_pass())
+            .await,
         Err(Error::RateLimited)
     );
     let changes = mail.changes.lock().unwrap();

@@ -1,5 +1,6 @@
 mod audit_events;
 mod authentication;
+mod captcha;
 mod cookies;
 mod error;
 mod extractors;

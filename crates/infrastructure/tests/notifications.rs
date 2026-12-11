@@ -13,6 +13,11 @@ use domain::{
 use infrastructure::system::{SystemClock, SystemIds};
 use std::sync::Arc;
 
+/// A pass for exercising the workflow behind its CAPTCHA.
+fn invite_pass() -> application::CaptchaPass {
+    application::CaptchaPass::for_tests(application::CaptchaAction::Invitation)
+}
+
 #[tokio::test]
 #[expect(
     clippy::too_many_lines,
@@ -137,7 +142,7 @@ async fn account_inbox_spans_organizations_with_filters_and_per_user_state() {
 
     let invitations = Invitations::new(db.clone(), Arc::new(SystemIds), Arc::new(SystemClock));
     let invitation = invitations
-        .invite(&admin, org, &invitee_email, false)
+        .invite(&admin, org, &invitee_email, false, invite_pass())
         .await
         .unwrap();
     let offers = notifications

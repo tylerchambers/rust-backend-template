@@ -34,6 +34,7 @@ fn runtime_role_and_listener_failures_are_distinct() {
             .env("ADMIN_ORIGIN", "http://admin.localhost:58039")
             .env("ENVIRONMENT", "development")
             .env("MAIL_MODE", "capture")
+            .env("CAPTCHA_PROVIDER", "simulated")
             .env("BIND_ADDRESS", listener.local_addr().unwrap().to_string())
             .output()
             .unwrap();
@@ -67,6 +68,7 @@ fn startup_failures_are_classified_without_echoing_configuration() {
             .env("LOGIN_CODE_KEY", "11".repeat(32))
             .env("ADMIN_ORIGIN", "http://admin.localhost:58039")
             .env("MAIL_MODE", "capture")
+            .env("CAPTCHA_PROVIDER", "simulated")
             .env("ENVIRONMENT", "development");
         if let Some(value) = database {
             command.env("DATABASE_URL", value);
@@ -91,6 +93,7 @@ fn missing_admin_origin_is_a_configuration_error_even_without_an_issuer() {
         .env("LOGIN_CODE_KEY", "11".repeat(32))
         .env("ENVIRONMENT", "development")
         .env("MAIL_MODE", "capture")
+        .env("CAPTCHA_PROVIDER", "simulated")
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -113,10 +116,47 @@ fn blank_redis_url_is_rejected_during_configuration() {
         .env("LOGIN_CODE_KEY", "11".repeat(32))
         .env("ENVIRONMENT", "development")
         .env("MAIL_MODE", "capture")
+        .env("CAPTCHA_PROVIDER", "simulated")
         .env("REDIS_URL", "")
         .output()
         .unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(stderr, "{\"level\":\"error\",\"code\":\"configuration\"}\n");
+}
+
+/// The same otherwise-valid production configuration either reaches the
+/// database (proving configuration passed) or is refused for its CAPTCHA.
+#[test]
+fn production_refuses_simulated_or_missing_captcha() {
+    for (provider, category) in [
+        (Some("hcaptcha"), "database_connect"),
+        (Some("recaptcha"), "database_connect"),
+        (Some("simulated"), "configuration"),
+        (None, "configuration"),
+    ] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_server"));
+        command
+            .env_clear()
+            .env("DATABASE_URL", "postgres://u:p@127.0.0.1:1/missing")
+            .env("LOGIN_CODE_KEY", "11".repeat(32))
+            .env("PUBLIC_ORIGIN", "https://app.example.test")
+            .env("ADMIN_ORIGIN", "https://admin.example.test")
+            .env("ENVIRONMENT", "production")
+            .env("MAIL_MODE", "smtp")
+            .env("SMTP_HOST", "smtp.example.test")
+            .env("SMTP_USERNAME", "user")
+            .env("SMTP_PASSWORD", "password")
+            .env("SMTP_FROM", "from@example.test")
+            .env("CAPTCHA_SITE_KEY", "site-key")
+            .env("CAPTCHA_SECRET", "secret-marker");
+        if let Some(provider) = provider {
+            command.env("CAPTCHA_PROVIDER", provider);
+        }
+        let output = command.output().unwrap();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains(category), "{provider:?}: {stderr}");
+        assert!(!stderr.contains("secret-marker"), "{stderr}");
+    }
 }

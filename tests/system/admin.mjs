@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createRequire } from "node:module";
+import { passCaptcha } from "./captcha.mjs";
 import {
 	adminOrigin,
 	operatorSignInCode,
@@ -164,6 +165,7 @@ try {
 	await customer.goto("/");
 	const customerEmail = `${crypto.randomUUID()}@example.test`;
 	await customer.getByLabel("Email address").fill(customerEmail);
+	await passCaptcha(customer);
 	await customer.getByRole("button", { name: "Send sign-in email" }).click();
 	const { url } = await signInEmail(customerEmail, "Welcome to Project desk");
 	await customer.goto(url.href);

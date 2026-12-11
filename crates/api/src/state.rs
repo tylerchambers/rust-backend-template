@@ -90,6 +90,7 @@ pub struct State {
     pub(crate) administration: Arc<Administration>,
     pub(crate) platform: Arc<application::PlatformAdministration>,
     pub(crate) operator_auth: Arc<application::OperatorAuthentication>,
+    pub(crate) captcha: Arc<application::HumanVerification>,
 }
 impl State {
     /// Register this application's instruments in the composition root's registry.
@@ -130,6 +131,7 @@ impl State {
         administration: Arc<Administration>,
         platform: Arc<application::PlatformAdministration>,
         operator_auth: Arc<application::OperatorAuthentication>,
+        captcha: Arc<application::HumanVerification>,
     ) -> Self {
         Self {
             metrics: Arc::new(HttpMetrics::default()),
@@ -147,6 +149,7 @@ impl State {
             administration,
             platform,
             operator_auth,
+            captcha,
         }
     }
 }

@@ -21,6 +21,11 @@ use std::{
 };
 use uuid::Uuid;
 
+/// A pass for exercising the workflow behind its CAPTCHA.
+fn pass() -> application::CaptchaPass {
+    application::CaptchaPass::for_tests(application::CaptchaAction::Invitation)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum RecordStatus {
     Pending,
@@ -365,7 +370,7 @@ async fn invitation_workflows_enforce_precheck_locking_and_terminal_transitions(
     // Non-admin fails pre-check without acquiring any locks.
     assert_eq!(
         service
-            .invite(&outsider, org, "invitee@example.test", false)
+            .invite(&outsider, org, "invitee@example.test", false, pass())
             .await,
         Err(Error::Forbidden)
     );
@@ -373,7 +378,7 @@ async fn invitation_workflows_enforce_precheck_locking_and_terminal_transitions(
 
     // Admin creates an undelivered invitation, enqueues delivery, and audits.
     let accepted_id = service
-        .invite(&admin, org, "  INVITEE@EXAMPLE.TEST ", true)
+        .invite(&admin, org, " INVITEE@EXAMPLE.TEST ", true, pass())
         .await
         .unwrap();
     // The mailbox owner can join from their inbox even before SMTP delivery.
@@ -395,7 +400,7 @@ async fn invitation_workflows_enforce_precheck_locking_and_terminal_transitions(
 
     // Second invitation can be revoked while pending, and becomes terminal.
     let revoked_id = service
-        .invite(&admin, org, "outsider@example.test", false)
+        .invite(&admin, org, "outsider@example.test", false, pass())
         .await
         .unwrap();
     service
@@ -479,7 +484,7 @@ async fn invitation_rate_limits_run_after_authorization_and_publish_nothing_on_r
     // Non-admins fail authorization before touching the supplemental limiter.
     assert_eq!(
         service
-            .invite(&outsider, org, "victim@example.test", false)
+            .invite(&outsider, org, "victim@example.test", false, pass())
             .await,
         Err(Error::Forbidden)
     );
@@ -488,7 +493,7 @@ async fn invitation_rate_limits_run_after_authorization_and_publish_nothing_on_r
     // Supplemental limiter rejection aborts before inserting, enqueuing, or auditing.
     assert_eq!(
         service
-            .invite(&admin, org, "  VICTIM@EXAMPLE.TEST ", false)
+            .invite(&admin, org, " VICTIM@EXAMPLE.TEST ", false, pass())
             .await,
         Err(Error::RateLimited)
     );
@@ -508,7 +513,7 @@ async fn invitation_rate_limits_run_after_authorization_and_publish_nothing_on_r
     memory.0.lock().unwrap().admit_error = Some(Error::RateLimited);
     assert_eq!(
         service
-            .invite(&admin, org, "victim@example.test", false)
+            .invite(&admin, org, "victim@example.test", false, pass())
             .await,
         Err(Error::RateLimited)
     );
@@ -544,7 +549,7 @@ async fn decline_publishes_one_recipient_event_and_no_membership() {
         Arc::new(FixedClock),
     );
     let id = service
-        .invite(&admin, org, "invited@example.test", true)
+        .invite(&admin, org, "invited@example.test", true, pass())
         .await
         .unwrap();
     assert_eq!(

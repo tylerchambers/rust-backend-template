@@ -1,6 +1,15 @@
 #![allow(clippy::unwrap_used, reason = "Contract assertions fail immediately")]
 
+/// Operations that require a CAPTCHA token. Pinned so adding or removing one is
+/// a reviewed contract change; the reasoning lives in `docs/captcha.md`.
+const CAPTCHA_PROTECTED: &[(&str, &str)] = &[
+    ("post", "/v1/auth/request"),
+    ("post", "/v1/me/email/request"),
+    ("post", "/v1/organizations/{organization}/invitations"),
+];
+
 const OPERATIONS: &[(&str, &str, &str)] = &[
+    ("get", "/v1/captcha", "captcha_config"),
     ("post", "/v1/auth/request", "request_login"),
     ("post", "/v1/auth/confirm", "confirm"),
     ("get", "/v1/auth/csrf", "csrf"),
@@ -349,7 +358,7 @@ fn semantically_distinct_commands_have_resource_owned_schemas() {
 }
 
 #[test]
-fn every_write_documents_the_enforced_origin_and_csrf_proof_and_reads_do_not() {
+fn every_write_documents_its_enforced_proofs_and_reads_do_not() {
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
     for (path, item) in contract["paths"].as_object().unwrap() {
         let admin = path == "/v1/admin" || path.starts_with("/v1/admin/");
@@ -376,17 +385,26 @@ fn every_write_documents_the_enforced_origin_and_csrf_proof_and_reads_do_not() {
             } else {
                 "Exact configured public origin"
             };
-            assert_eq!(
-                headers,
-                [
-                    ("Origin", origin),
-                    (
-                        "x-csrf-token",
-                        "Current __Host-csrf cookie value; required with matching __Host-csrf cookie"
-                    ),
-                ],
-                "{method} {path}"
-            );
+            let mut expected = vec![
+                ("Origin", origin),
+                (
+                    "x-csrf-token",
+                    "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
+                ),
+            ];
+            if CAPTCHA_PROTECTED.contains(&(method.as_str(), path.as_str())) {
+                expected.push((
+                    "x-captcha-token",
+                    "Single-use CAPTCHA token for this operation; see GET /v1/captcha",
+                ));
+                assert!(
+                    operation["responses"]["400"]["description"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("captcha_failed")),
+                    "{method} {path}"
+                );
+            }
+            assert_eq!(headers, expected, "{method} {path}");
         }
     }
 }

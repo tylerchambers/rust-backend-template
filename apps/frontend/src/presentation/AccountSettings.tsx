@@ -8,23 +8,30 @@ import { Input } from "@repo/ui/components/ui/input";
 import { type JSX, useId, useState } from "react";
 import { useSessionVerifying } from "../application/accountSession";
 import { useAccountSettings } from "../application/accountSettings";
+import { useCaptcha } from "../application/captcha";
 import { authenticationMessage } from "../infrastructure/authentication";
+import { CaptchaField } from "./CaptchaField";
 
 function RequestEmailForm({
 	disabled,
 	onRequest,
 }: {
 	disabled: boolean;
-	onRequest: (email: string) => void;
+	onRequest: (email: string, captchaToken: string) => void;
 }): JSX.Element {
 	const id = useId();
 	const [email, setEmail] = useState("");
+	const captcha = useCaptcha("email_change");
 	return (
 		<StackedForm
 			compact
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (!disabled && email.trim()) onRequest(email.trim());
+				if (!disabled && email.trim() && captcha.token) {
+					onRequest(email.trim(), captcha.token);
+					// The server spends the token whatever the outcome.
+					captcha.reset();
+				}
 			}}
 		>
 			<FormField id={id} label="New sign-in email" required>
@@ -38,7 +45,11 @@ function RequestEmailForm({
 					onChange={(event) => setEmail(event.target.value)}
 				/>
 			</FormField>
-			<Button type="submit" disabled={disabled || !email.trim()}>
+			<CaptchaField captcha={captcha} disabled={disabled} />
+			<Button
+				type="submit"
+				disabled={disabled || !email.trim() || !captcha.token}
+			>
 				Send confirmation code
 			</Button>
 		</StackedForm>
@@ -110,9 +121,9 @@ export function AccountSettings(): JSX.Element {
 			) : changeState.data === null ? (
 				<RequestEmailForm
 					disabled={disabled}
-					onRequest={(email) => {
+					onRequest={(email, captchaToken) => {
 						confirm.reset();
-						request.mutate(email);
+						request.mutate({ email, captchaToken });
 					}}
 				/>
 			) : (

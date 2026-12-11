@@ -16,6 +16,11 @@ use infrastructure::system::SystemIds;
 use std::sync::Arc;
 use uuid::Uuid;
 
+/// A pass for exercising the workflow behind its CAPTCHA.
+fn invite_pass() -> application::CaptchaPass {
+    application::CaptchaPass::for_tests(application::CaptchaAction::Invitation)
+}
+
 #[tokio::test]
 async fn membership_changes_require_a_live_admin_and_only_real_changes_retire_sessions() {
     let support::TestDatabase {
@@ -151,7 +156,7 @@ async fn assert_disabled_admin_and_pending_invitation_revocation(
         Arc::new(infrastructure::system::SystemClock),
     );
     let pending = invitations
-        .invite(actor, org, &rejoin_email, true)
+        .invite(actor, org, &rejoin_email, true, invite_pass())
         .await
         .unwrap();
     service

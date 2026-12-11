@@ -1,4 +1,4 @@
-use crate::{Actor, Secrets};
+use crate::{Actor, CaptchaAction, CaptchaPass, Secrets};
 use async_trait::async_trait;
 use domain::{Error, SessionId, UserId};
 use jiff::Timestamp;
@@ -248,9 +248,13 @@ impl Authentication {
     }
     /// Send the appropriate welcome or returning-user email without revealing which was sent.
     ///
+    /// The caller must have passed a sign-in CAPTCHA: this emails any address.
+    ///
     /// # Errors
-    /// Rejects invalid email or exhausted budgets; propagates storage and delivery errors.
-    pub async fn request(&self, email: &str) -> Result<(), Error> {
+    /// Rejects a pass for another action, invalid email or exhausted budgets;
+    /// propagates storage and delivery errors.
+    pub async fn request(&self, email: &str, captcha: CaptchaPass) -> Result<(), Error> {
+        captcha.redeem(CaptchaAction::SignIn)?;
         let email = domain::EmailAddress::parse(email)?;
         if let Some(limiter) = &self.limiter {
             limiter.admit(RateLimitKey::Login(&email)).await?;
@@ -305,8 +309,15 @@ impl Authentication {
     /// Send a single-use confirmation code to the proposed sign-in address.
     ///
     /// # Errors
-    /// Rejects invalid addresses, inactive sessions, an unexpired request or exhausted budgets; mail may fail.
-    pub async fn request_email_change(&self, session: &str, email: &str) -> Result<(), Error> {
+    /// Rejects a pass for another action, invalid addresses, inactive sessions, an
+    /// unexpired request or exhausted budgets; mail may fail.
+    pub async fn request_email_change(
+        &self,
+        session: &str,
+        email: &str,
+        captcha: CaptchaPass,
+    ) -> Result<(), Error> {
+        captcha.redeem(CaptchaAction::EmailChange)?;
         let email = domain::EmailAddress::parse(email)?;
         if let Some(limiter) = &self.limiter {
             let user = self

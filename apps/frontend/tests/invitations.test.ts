@@ -116,6 +116,9 @@ test("recipient decisions send only the invitation ID in a protected bodyless PO
 		expect(request.redirect).toBe("error");
 		expect(request.headers.get("Origin")).toBe(origin);
 		expect(request.headers.get("x-csrf-token")).toBe(csrf);
+		expect(request.headers.get("x-captcha-token")).toBe(
+			requests.length === 0 ? "captcha-token" : null,
+		);
 		requests.push({
 			path: new URL(request.url).pathname,
 			body: request.body === null ? null : await request.json(),
@@ -125,7 +128,7 @@ test("recipient decisions send only the invitation ID in a protected bodyless PO
 			: new Response(null, { status: 204 });
 	});
 	const draft = { email: row.email, isAdmin: true };
-	await createInvitation(client, org, draft);
+	await createInvitation(client, org, draft, "captcha-token");
 	await revokeInvitation(client, org, row.id);
 	await declineInvitation(client, row.id);
 	await acceptInvitation(client, row.id);

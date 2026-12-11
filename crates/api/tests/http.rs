@@ -6,6 +6,10 @@
 
 use application::Secrets;
 use application::authentication::LoginProof;
+use application::captcha::{
+    CaptchaAction, CaptchaChallenge, CaptchaFailure, CaptchaRejection, CaptchaUnavailable,
+    CaptchaVerifier, CaptchaWidget,
+};
 use application::{
     Authentication, Organizations, Projects,
     authentication::{IdentityRepository, LoginMailer},
@@ -21,15 +25,17 @@ use tower::ServiceExt;
 struct Mail {
     email_change: std::sync::Mutex<Option<(String, String)>>,
     operator_code: std::sync::Mutex<Option<(String, String)>>,
+    logins: std::sync::Mutex<Vec<String>>,
 }
 #[async_trait]
 impl LoginMailer for Mail {
     async fn send_login(
         &self,
-        _: &str,
+        email: &str,
         _: &application::authentication::LoginChallenge,
         _: application::authentication::LoginAudience,
     ) -> Result<(), Error> {
+        self.logins.lock().unwrap().push(email.to_owned());
         Ok(())
     }
 
@@ -72,11 +78,62 @@ fn issuer_pool() -> sqlx::PgPool {
     )
 }
 
+/// The token the default fake provider accepts. `test_app` attaches it to any
+/// request without one, so ordinary tests exercise behavior behind the CAPTCHA.
+/// CAPTCHA tests build their app with `captcha_app` and send tokens explicitly.
+const PASSING_CAPTCHA: &str = "test-pass";
+
+/// Deterministic provider: never touches the network.
+struct FakeCaptcha {
+    outcome: std::sync::Mutex<Result<(), CaptchaFailure>>,
+    calls: std::sync::Mutex<Vec<(String, CaptchaAction, Option<std::net::IpAddr>)>>,
+}
+
+impl FakeCaptcha {
+    fn new(outcome: Result<(), CaptchaFailure>) -> Arc<Self> {
+        Arc::new(Self {
+            outcome: std::sync::Mutex::new(outcome),
+            calls: std::sync::Mutex::default(),
+        })
+    }
+    fn answer(&self, outcome: Result<(), CaptchaFailure>) {
+        *self.outcome.lock().unwrap() = outcome;
+    }
+}
+
+#[async_trait]
+impl CaptchaVerifier for FakeCaptcha {
+    fn widget(&self) -> CaptchaWidget {
+        CaptchaWidget::Hcaptcha {
+            site_key: "fake-site-key".into(),
+        }
+    }
+    async fn verify(&self, challenge: &CaptchaChallenge<'_>) -> Result<(), CaptchaFailure> {
+        self.calls.lock().unwrap().push((
+            challenge.token.to_owned(),
+            challenge.action,
+            challenge.remote_ip,
+        ));
+        if challenge.token != PASSING_CAPTCHA {
+            return Err(CaptchaRejection::Invalid.into());
+        }
+        *self.outcome.lock().unwrap()
+    }
+}
+
 fn test_app(db: &Arc<Database>) -> axum::Router {
     test_app_with_mail(db, Arc::new(Mail::default()))
 }
 
 fn test_state(db: &Arc<Database>, mail: Arc<Mail>) -> api::State {
+    test_state_with_captcha(db, mail, FakeCaptcha::new(Ok(())))
+}
+
+fn test_state_with_captcha(
+    db: &Arc<Database>,
+    mail: Arc<Mail>,
+    captcha: Arc<dyn CaptchaVerifier>,
+) -> api::State {
     let secrets = Arc::new(infrastructure::system::SystemSecrets);
     let operator_auth = application::OperatorAuthentication::new(
         Arc::new(infrastructure::postgres::OperatorIdentity::new(
@@ -112,16 +169,43 @@ fn test_state(db: &Arc<Database>, mail: Arc<Mail>) -> api::State {
             db.clone(),
         )),
         Arc::new(operator_auth),
+        Arc::new(application::HumanVerification::new(captcha)),
     )
 }
 
-fn test_app_with_mail(db: &Arc<Database>, mail: Arc<Mail>) -> axum::Router {
-    api::router(test_state(db, mail)).layer(axum::Extension(axum::extract::ConnectInfo(
+fn with_unique_peer(router: axum::Router) -> axum::Router {
+    router.layer(axum::Extension(axum::extract::ConnectInfo(
         std::net::SocketAddr::new(
             std::net::IpAddr::V6(std::net::Ipv6Addr::from(uuid::Uuid::now_v7().as_u128())),
             1234,
         ),
     )))
+}
+
+fn test_app_with_mail(db: &Arc<Database>, mail: Arc<Mail>) -> axum::Router {
+    with_passing_captcha(with_unique_peer(api::router(test_state(db, mail))))
+}
+
+fn with_passing_captcha(router: axum::Router) -> axum::Router {
+    router.layer(axum::middleware::map_request(
+        |mut request: Request<Body>| async move {
+            if !request.headers().contains_key("x-captcha-token") {
+                request
+                    .headers_mut()
+                    .insert("x-captcha-token", PASSING_CAPTCHA.parse().unwrap());
+            }
+            request
+        },
+    ))
+}
+
+/// An app with no default token, so each request shows its own CAPTCHA outcome.
+fn captcha_app(
+    db: &Arc<Database>,
+    mail: Arc<Mail>,
+    captcha: Arc<dyn CaptchaVerifier>,
+) -> axum::Router {
+    with_unique_peer(api::router(test_state_with_captcha(db, mail, captcha)))
 }
 
 #[tokio::test]
@@ -1454,4 +1538,339 @@ async fn confirmation_requires_exactly_one_complete_proof_and_six_ascii_digits()
             expected == 200
         );
     }
+}
+
+async fn error_code(response: axum::response::Response) -> serde_json::Value {
+    let bytes = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["code"].clone()
+}
+
+/// A token header (if any), the provider's answer, and the status and code the client sees.
+type CaptchaCase = (
+    Option<&'static str>,
+    Result<(), CaptchaFailure>,
+    u16,
+    &'static str,
+);
+
+/// Every way a CAPTCHA can fail.
+fn captcha_failures() -> Vec<CaptchaCase> {
+    vec![
+        (None, Ok(()), 400, "captcha_failed"),
+        (Some(""), Ok(()), 400, "captcha_failed"),
+        (Some("forged"), Ok(()), 400, "captcha_failed"),
+        (
+            Some(PASSING_CAPTCHA),
+            Err(CaptchaRejection::Expired.into()),
+            400,
+            "captcha_failed",
+        ),
+        (
+            Some(PASSING_CAPTCHA),
+            Err(CaptchaRejection::Replayed.into()),
+            400,
+            "captcha_failed",
+        ),
+        (
+            Some(PASSING_CAPTCHA),
+            Err(CaptchaUnavailable.into()),
+            503,
+            "unavailable",
+        ),
+    ]
+}
+
+fn protected_post(
+    uri: &str,
+    session: Option<&str>,
+    token: Option<&str>,
+    body: &serde_json::Value,
+) -> Request<Body> {
+    let csrf = "e".repeat(64);
+    let cookie = session.map_or_else(
+        || format!("__Host-csrf={csrf}"),
+        |session| format!("__Host-csrf={csrf}; __Host-session={session}"),
+    );
+    let mut request = Request::post(uri)
+        .header("origin", "http://localhost:58039")
+        .header("cookie", cookie)
+        .header("x-csrf-token", csrf)
+        .header("content-type", "application/json");
+    if let Some(token) = token {
+        request = request.header("x-captcha-token", token);
+    }
+    request.body(Body::from(body.to_string())).unwrap()
+}
+
+async fn signed_in(db: &Database) -> (String, application::Actor) {
+    let session = infrastructure::system::SystemSecrets.token();
+    let login = db
+        .issue_login(
+            &format!("{}@example.test", uuid::Uuid::now_v7()),
+            &infrastructure::system::SystemSecrets,
+        )
+        .await
+        .unwrap()
+        .0
+        .token;
+    let actor = db
+        .consume_login(
+            LoginProof::Token(&login),
+            &session,
+            application::authentication::SignInDetails::UNKNOWN,
+        )
+        .await
+        .unwrap();
+    (session, actor)
+}
+
+#[tokio::test]
+async fn sign_in_email_is_sent_only_after_a_passing_captcha() {
+    let (admin, db) = database().await;
+    let mail = Arc::new(Mail::default());
+    let captcha = FakeCaptcha::new(Ok(()));
+    let app = captcha_app(&db, mail.clone(), captcha.clone());
+    let email = format!("{}@example.test", uuid::Uuid::now_v7());
+    let body = serde_json::json!({ "email": email });
+    for (token, outcome, status, code) in captcha_failures() {
+        captcha.answer(outcome);
+        let response = app
+            .clone()
+            .oneshot(protected_post("/v1/auth/request", None, token, &body))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status, "{token:?} {outcome:?}");
+        assert_eq!(error_code(response).await, code);
+    }
+    let issued: i64 = sqlx::query_scalar("SELECT count(*) FROM magic_links WHERE email=$1")
+        .bind(&email)
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+    assert_eq!(issued, 0, "no challenge may be issued without a pass");
+    assert!(mail.logins.lock().unwrap().is_empty());
+
+    captcha.answer(Ok(()));
+    let accepted = app
+        .clone()
+        .oneshot(protected_post(
+            "/v1/auth/request",
+            None,
+            Some(PASSING_CAPTCHA),
+            &body,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), 202);
+    assert_eq!(*mail.logins.lock().unwrap(), [email]);
+    // The provider saw the operation and the admitted source, never just a token.
+    let (token, action, source) = captcha.calls.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(
+        (token.as_str(), action),
+        (PASSING_CAPTCHA, CaptchaAction::SignIn)
+    );
+    assert!(source.is_some());
+}
+
+#[tokio::test]
+async fn email_change_code_is_sent_only_after_a_passing_captcha() {
+    let (admin, db) = database().await;
+    let mail = Arc::new(Mail::default());
+    let captcha = FakeCaptcha::new(Ok(()));
+    let app = captcha_app(&db, mail.clone(), captcha.clone());
+    let (session, actor) = signed_in(&db).await;
+    let body = serde_json::json!({ "email": format!("{}@example.test", uuid::Uuid::now_v7()) });
+    for (token, outcome, status, code) in captcha_failures() {
+        captcha.answer(outcome);
+        let response = app
+            .clone()
+            .oneshot(protected_post(
+                "/v1/me/email/request",
+                Some(&session),
+                token,
+                &body,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status, "{token:?} {outcome:?}");
+        assert_eq!(error_code(response).await, code);
+    }
+    let pending: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM email_change_proofs WHERE user_id=$1")
+            .bind(actor.user_id.into_uuid())
+            .fetch_one(&admin)
+            .await
+            .unwrap();
+    assert_eq!(pending, 0);
+    assert!(mail.email_change.lock().unwrap().is_none());
+
+    captcha.answer(Ok(()));
+    let accepted = app
+        .clone()
+        .oneshot(protected_post(
+            "/v1/me/email/request",
+            Some(&session),
+            Some(PASSING_CAPTCHA),
+            &body,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), 202);
+    assert!(mail.email_change.lock().unwrap().is_some());
+    assert_eq!(
+        captcha.calls.lock().unwrap().last().unwrap().1,
+        CaptchaAction::EmailChange
+    );
+}
+
+#[tokio::test]
+async fn invitations_are_created_only_after_a_passing_captcha_and_rejections_cost_no_budget() {
+    let (admin, db) = database().await;
+    let captcha = FakeCaptcha::new(Ok(()));
+    let app = captcha_app(&db, Arc::new(Mail::default()), captcha.clone());
+    let (session, actor) = signed_in(&db).await;
+    let org = Organizations::new(db.clone(), Arc::new(infrastructure::system::SystemIds))
+        .create(&actor, "Captcha".into())
+        .await
+        .unwrap();
+    let uri = format!("/v1/organizations/{org}/invitations");
+    let body = serde_json::json!({
+        "email": format!("{}@example.test", uuid::Uuid::now_v7()),
+        "is_admin": false,
+    });
+
+    // An unauthenticated caller is refused before the provider is consulted.
+    let anonymous = app
+        .clone()
+        .oneshot(protected_post(&uri, None, Some(PASSING_CAPTCHA), &body))
+        .await
+        .unwrap();
+    assert_eq!(anonymous.status(), 401);
+    assert!(captcha.calls.lock().unwrap().is_empty());
+
+    for (token, outcome, status, code) in captcha_failures() {
+        captcha.answer(outcome);
+        let response = app
+            .clone()
+            .oneshot(protected_post(&uri, Some(&session), token, &body))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status, "{token:?} {outcome:?}");
+        assert_eq!(error_code(response).await, code);
+    }
+    let count = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT (SELECT count(*) FROM invitations WHERE organization_id=$1) \
+             + (SELECT count(*) FROM river_job WHERE args->>'organization_id'=$1::text)",
+        )
+        .bind(org.into_uuid())
+        .fetch_one(&admin)
+        .await
+        .unwrap()
+    };
+    assert_eq!(
+        count().await,
+        0,
+        "no invitation or delivery job without a pass"
+    );
+
+    // Six rejected attempts did not spend the recipient's budget of five.
+    captcha.answer(Ok(()));
+    for _ in 0..5 {
+        let created = app
+            .clone()
+            .oneshot(protected_post(
+                &uri,
+                Some(&session),
+                Some(PASSING_CAPTCHA),
+                &body,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(created.status(), 201);
+    }
+    assert_eq!(
+        captcha.calls.lock().unwrap().last().unwrap().1,
+        CaptchaAction::Invitation
+    );
+}
+
+#[tokio::test]
+async fn unprotected_operations_ignore_captcha_and_config_exposes_no_secret() {
+    let (_, db) = database().await;
+    // A provider that rejects everything must not affect unprotected writes.
+    let captcha = FakeCaptcha::new(Err(CaptchaUnavailable.into()));
+    let app = captcha_app(&db, Arc::new(Mail::default()), captcha.clone());
+    let (session, _) = signed_in(&db).await;
+    let created = app
+        .clone()
+        .oneshot(protected_post(
+            "/v1/organizations",
+            Some(&session),
+            None,
+            &serde_json::json!({"name": "No captcha"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let operator = app
+        .clone()
+        .oneshot(
+            Request::post("/v1/admin/auth/request")
+                .header("origin", "http://admin.localhost:58039")
+                .header("cookie", format!("__Host-csrf={}", "f".repeat(64)))
+                .header("x-csrf-token", "f".repeat(64))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"email":"nobody@example.test"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(operator.status(), 202);
+    assert!(captcha.calls.lock().unwrap().is_empty());
+
+    let config = app
+        .oneshot(Request::get("/v1/captcha").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(config.status(), 200);
+    let bytes = axum::body::to_bytes(config.into_body(), 1024)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+        serde_json::json!({"provider": "hcaptcha", "site_key": "fake-site-key"})
+    );
+}
+
+#[tokio::test]
+async fn simulated_tokens_are_single_use_and_bound_to_their_operation() {
+    let (_, db) = database().await;
+    let mail = Arc::new(Mail::default());
+    let app = captcha_app(
+        &db,
+        mail.clone(),
+        Arc::new(infrastructure::captcha::SimulatedVerifier::new(Arc::new(
+            infrastructure::system::SystemClock,
+        ))),
+    );
+    let issued = jiff::Timestamp::now().as_millisecond();
+    let token = |action: &str, nonce: u128| format!("sim1.{action}.{issued}.{nonce:032x}");
+    let body = serde_json::json!({ "email": format!("{}@example.test", uuid::Uuid::now_v7()) });
+    let sign_in = token("sign_in", uuid::Uuid::now_v7().as_u128());
+    for (token, status) in [
+        (sign_in.as_str(), 202),
+        (sign_in.as_str(), 400),
+        (&*token("invitation", uuid::Uuid::now_v7().as_u128()), 400),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(protected_post("/v1/auth/request", None, Some(token), &body))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+    }
+    assert_eq!(mail.logins.lock().unwrap().len(), 1);
 }

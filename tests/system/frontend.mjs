@@ -179,7 +179,18 @@ const server = Bun.serve({
 			});
 		}
 
+		if (pathname === "/v1/captcha" && request.method === "GET") {
+			return Response.json({ provider: "simulated" });
+		}
+
 		if (pathname === "/v1/auth/request" && request.method === "POST") {
+			if (
+				!/^sim1\.sign_in\.\d+\.[0-9a-f]{32}$/.test(
+					request.headers.get("x-captcha-token") ?? "",
+				)
+			) {
+				return Response.json({ code: "captcha_failed" }, { status: 400 });
+			}
 			const body = await request.json();
 			if (body.email === "bad@invalid") {
 				return Response.json({ code: "invalid_input" }, { status: 400 });
@@ -1202,11 +1213,17 @@ try {
 	await tab2.getByLabel("Email address").waitFor();
 
 	await page.getByLabel("Email address").fill("bad@invalid");
-	await page.getByRole("button", { name: "Send sign-in email" }).click();
+	const sendEmail = page.getByRole("button", { name: "Send sign-in email" });
+	assert.ok(await sendEmail.isDisabled(), "The CAPTCHA gates the request");
+	await page.getByLabel("I’m not a robot").check();
+	await sendEmail.click();
 	await page.getByRole("alert").getByText("Check the email address").waitFor();
+	// The server spent the token, so the form asks for a fresh check.
+	assert.ok(!(await page.getByLabel("I’m not a robot").isChecked()));
 	await page.getByLabel("Email address").fill("alice@example.test");
 	assert.equal(await page.getByRole("alert").count(), 0);
-	await page.getByRole("button", { name: "Send sign-in email" }).click();
+	await page.getByLabel("I’m not a robot").check();
+	await sendEmail.click();
 	await page.getByRole("heading", { name: "Check your inbox" }).waitFor();
 	await page.waitForFunction(
 		() => document.activeElement?.getAttribute("name") === "code",

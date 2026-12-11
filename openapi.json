@@ -1838,6 +1838,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "x-captcha-token",
+            "in": "header",
+            "description": "Single-use CAPTCHA token for this operation; see GET /v1/captcha",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -1853,6 +1862,16 @@
         "responses": {
           "202": {
             "description": "Login request accepted"
+          },
+          "400": {
+            "description": "Invalid input, or a missing, invalid, expired or reused CAPTCHA token (code captcha_failed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "429": {
             "description": "Login request rate limit exceeded",
@@ -2088,6 +2107,36 @@
             "session": []
           }
         ]
+      }
+    },
+    "/v1/captcha": {
+      "get": {
+        "tags": [
+          "captcha"
+        ],
+        "operationId": "captcha_config",
+        "responses": {
+          "200": {
+            "description": "Widget the browser must render for CAPTCHA-protected operations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptchaConfigResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/me": {
@@ -2512,6 +2561,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "x-captcha-token",
+            "in": "header",
+            "description": "Single-use CAPTCHA token for this operation; see GET /v1/captcha",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -2527,6 +2585,16 @@
         "responses": {
           "202": {
             "description": "Confirmation code sent to proposed address"
+          },
+          "400": {
+            "description": "Invalid input, or a missing, invalid, expired or reused CAPTCHA token (code captcha_failed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           },
           "401": {
             "description": "Live session required",
@@ -3436,6 +3504,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "x-captcha-token",
+            "in": "header",
+            "description": "Single-use CAPTCHA token for this operation; see GET /v1/captcha",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -3455,6 +3532,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InvitationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input, or a missing, invalid, expired or reused CAPTCHA token (code captcha_failed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4391,6 +4478,62 @@
             "format": "uuid"
           }
         }
+      },
+      "CaptchaConfigResponse": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "site_key",
+              "provider"
+            ],
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "recaptcha"
+                ]
+              },
+              "site_key": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "site_key",
+              "provider"
+            ],
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "hcaptcha"
+                ]
+              },
+              "site_key": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Local checkbox; tokens are `sim1.<action>.<issued_unix_ms>.<32 hex>`.",
+            "required": [
+              "provider"
+            ],
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "simulated"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What the browser renders to obtain a token. Never includes a secret."
       },
       "ChangeMemberRoleRequest": {
         "type": "object",

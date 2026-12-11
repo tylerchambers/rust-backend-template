@@ -12,6 +12,9 @@ pub enum Error {
     NotFound,
     #[error("conflict")]
     Conflict,
+    /// A human-verification challenge was missing, invalid, expired or replayed.
+    #[error("captcha_failed")]
+    CaptchaFailed,
     #[error("rate_limited")]
     RateLimited,
     #[error("unavailable")]

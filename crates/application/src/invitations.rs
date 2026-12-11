@@ -1,5 +1,5 @@
 use crate::{
-    Actor,
+    Actor, CaptchaAction, CaptchaPass,
     authentication::{LoginAudience, LoginChallenge, RateLimitKey, SecurityLimiter},
     transaction::{NotifyingTenantTransaction, TenantTransaction},
 };
@@ -162,17 +162,20 @@ impl Invitations {
         self.limiter = Some(limiter);
         self
     }
-    /// Publish an invitation and its delivery job atomically.
+    /// Publish an invitation and its delivery job atomically. The caller must
+    /// have passed an invitation CAPTCHA: delivery emails a third party.
     ///
     /// # Errors
-    /// Rejects invalid email, insufficient authority or exhausted budgets; propagates transaction errors.
+    /// Rejects a pass for another action, invalid email, insufficient authority or exhausted budgets; propagates transaction errors.
     pub async fn invite(
         &self,
         actor: &Actor,
         org: OrganizationId,
         email: &str,
         is_admin: bool,
+        captcha: CaptchaPass,
     ) -> Result<InvitationId, Error> {
+        captcha.redeem(CaptchaAction::Invitation)?;
         let email = EmailAddress::parse(email)?;
         let issuer = self
             .uow

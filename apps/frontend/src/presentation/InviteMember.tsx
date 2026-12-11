@@ -12,9 +12,11 @@ import {
 } from "@repo/ui/components/ui/select";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type JSX, useEffect, useId, useState } from "react";
+import { useCaptcha } from "../application/captcha";
 import { useInvitationManagement } from "../application/teamManagement";
 import { type InvitationDraft, reviewInvitation } from "../domain/team";
 import { roleLabel } from "../domain/workspace";
+import { CaptchaField } from "./CaptchaField";
 import { ConfirmAction } from "./ConfirmAction";
 
 export function InviteMember({
@@ -24,6 +26,7 @@ export function InviteMember({
 }): JSX.Element {
 	const navigate = useNavigate();
 	const { invite } = useInvitationManagement(organizationId);
+	const captcha = useCaptcha("invitation");
 	const emailId = useId();
 	const roleId = useId();
 	const [email, setEmail] = useState("");
@@ -94,8 +97,12 @@ export function InviteMember({
 						</SelectContent>
 					</Select>
 				</FormField>
+				<CaptchaField captcha={captcha} disabled={Boolean(draft) || sent} />
 				<FormActions>
-					<Button type="submit" disabled={sent || review.status !== "ready"}>
+					<Button
+						type="submit"
+						disabled={sent || review.status !== "ready" || !captcha.token}
+					>
 						Review invitation
 					</Button>
 					<Button asChild variant="outline">
@@ -112,7 +119,16 @@ export function InviteMember({
 				<ConfirmAction
 					label="Send invitation"
 					description={`Invite ${draft.email} as ${roleLabel(draft.isAdmin)}?`}
-					submit={() => invite(draft)}
+					submit={async () => {
+						// Read the token at confirmation: it may have expired during review.
+						const token = captcha.requireToken();
+						try {
+							await invite(draft, token);
+						} finally {
+							// The server spends the token whatever the outcome.
+							captcha.reset();
+						}
+					}}
 					onCancel={() => setDraft(null)}
 					onSuccess={() => setSent(true)}
 				/>

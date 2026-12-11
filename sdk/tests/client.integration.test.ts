@@ -2,6 +2,16 @@ import { expect, test } from "bun:test";
 import { z } from "zod";
 import { createBackendClient } from "../src/index";
 
+/** Token for the integration stack's simulated CAPTCHA provider (`CAPTCHA_PROVIDER=simulated`). */
+function simulatedCaptcha(action: "sign_in" | "invitation"): {
+	header: { "x-captcha-token": string };
+} {
+	const nonce = crypto.randomUUID().replaceAll("-", "");
+	return {
+		header: { "x-captcha-token": `sim1.${action}.${Date.now()}.${nonce}` },
+	};
+}
+
 async function mailboxChallenge(email: string, subject: string) {
 	const mail = process.env.MAILPIT_URL ?? "http://127.0.0.1:58029";
 	const listing = z
@@ -64,6 +74,7 @@ test("generated client reads its account, project, and tenant administration dat
 	const email = `${crypto.randomUUID()}@example.test`;
 	const signIn = async (method: "link" | "code", subject: string) => {
 		const requested = await client.POST("/v1/auth/request", {
+			params: simulatedCaptcha("sign_in"),
 			body: { email },
 		});
 		expect(requested.response.status).toBe(202);
@@ -129,7 +140,10 @@ test("generated client reads its account, project, and tenant administration dat
 	const invitee = `${crypto.randomUUID()}@example.test`;
 	const invitation = await client.POST(
 		"/v1/organizations/{organization}/invitations",
-		{ params, body: { email: invitee, is_admin: false } },
+		{
+			params: { ...params, ...simulatedCaptcha("invitation") },
+			body: { email: invitee, is_admin: false },
+		},
 	);
 	if (!invitation.data) throw new Error("Invitation creation returned no ID");
 	const invitations = await client.GET(
