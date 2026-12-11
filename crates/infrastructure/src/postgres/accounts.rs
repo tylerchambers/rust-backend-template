@@ -1,13 +1,14 @@
 use super::{
     Database,
-    authentication::{charge_budget, lock_mailboxes},
+    authentication::{admit_budget, charge_budget, lock_mailboxes},
     invitations::pending_invitation_predicate,
     sessions::{live_session_predicate, retire_user_sessions, touch_live_session},
     transaction::{
         lock_organizations, select_tenant, set_discovery_and_recipient, set_discovery_user,
     },
 };
-use crate::crypto::token_hash;
+use crate::crypto::{code_mac, token_hash, token_hash_bytes};
+use application::authentication::{EmailChallenge, EmailChangeProof};
 use domain::Error;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
@@ -81,6 +82,16 @@ impl Caller {
             .await
             .map_err(storage)?
             .ok_or(Error::Unauthenticated)?;
+        Ok(())
+    }
+
+    // Session cleanup takes the session lock before the proof row.
+    async fn lock_session(&self, tx: &mut Tx<'_>) -> Result<(), Error> {
+        sqlx::query("SELECT id FROM sessions WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(self.session_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
         Ok(())
     }
 
@@ -227,13 +238,17 @@ impl Database {
         Ok(caller.user_id.into())
     }
 
+    fn email_change_code_tag(&self, email: &str, code: &str) -> ring::hmac::Tag {
+        code_mac(&self.login_code_key, b"email-change-code-v1\0", email, code)
+    }
+
     pub(super) async fn store_email_change(
         &self,
         session: &str,
         email: &str,
-        proof: &str,
+        challenge: &EmailChallenge,
     ) -> Result<(), Error> {
-        let hash = token_hash(session);
+        let hash = token_hash_bytes(session);
         let mut tx = self.begin("accounts").await?;
         let caller = Caller::resolve(&mut *tx, &hash).await?;
         caller.check_email_change(email)?;
@@ -242,23 +257,19 @@ impl Database {
             .await?
             && charge_budget(&mut *tx, email, 5).await?;
         let conflict = if admitted {
-            // Take the session lock before its proof row, matching retirement and
-            // session cleanup. Check session lifetime/freshness after all waits.
-            sqlx::query("SELECT id FROM sessions WHERE id=$1 FOR NO KEY UPDATE")
-                .bind(caller.session_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(storage)?;
+            caller.lock_session(&mut tx).await?;
             sqlx::query(
-                "INSERT INTO email_change_proofs(user_id,session_id,new_email,token_hash)
-                 VALUES($1,$2,$3,$4) ON CONFLICT(user_id) DO UPDATE SET session_id=EXCLUDED.session_id,
-                 new_email=EXCLUDED.new_email, token_hash=EXCLUDED.token_hash, expires_at=EXCLUDED.expires_at
+                "INSERT INTO email_change_proofs(user_id,session_id,new_email,token_hash,code_mac)
+                 VALUES($1,$2,$3,$4,$5) ON CONFLICT(user_id) DO UPDATE SET session_id=EXCLUDED.session_id,
+                 new_email=EXCLUDED.new_email, token_hash=EXCLUDED.token_hash,
+                 code_mac=EXCLUDED.code_mac, expires_at=EXCLUDED.expires_at
                  WHERE email_change_proofs.expires_at<=clock_timestamp()",
             )
             .bind(caller.user_id)
             .bind(caller.session_id)
             .bind(email)
-            .bind(token_hash(proof))
+            .bind(&token_hash_bytes(&challenge.token)[..])
+            .bind(self.email_change_code_tag(email, &challenge.code).as_ref())
             .execute(&mut *tx)
             .await
             .map_err(storage)?
@@ -283,36 +294,61 @@ impl Database {
     pub(super) async fn apply_email_change(
         &self,
         session: &str,
-        proof: &str,
+        proof: EmailChangeProof<'_>,
         correlation: Uuid,
     ) -> Result<(), Error> {
-        let hash = token_hash(session);
-        let proof_hash = token_hash(proof);
-        let (mut tx, caller, proposed, orgs) = loop {
+        let hash = token_hash_bytes(session);
+        let caller = Caller::resolve(&self.pool, &hash).await?;
+        // Failed guesses must survive rollback. A lock-order retry is still one attempt.
+        admit_budget(
+            &self.pool,
+            &format!("confirm-email-change:{}", caller.user_id),
+            5,
+        )
+        .await?;
+        let (proposed, link_hash, tag): (String, Vec<u8>, Vec<u8>) = sqlx::query_as(
+            "SELECT new_email, token_hash, code_mac FROM email_change_proofs
+             WHERE user_id=$1 AND session_id=$2 AND expires_at>clock_timestamp()",
+        )
+        .bind(caller.user_id)
+        .bind(caller.session_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(storage)?
+        .ok_or(Error::Invalid)?;
+        let valid = match proof {
+            EmailChangeProof::Token(token) => token_hash_bytes(token).as_slice() == link_hash,
+            EmailChangeProof::Code(code) => {
+                self.email_change_code_tag(&proposed, code.as_str())
+                    .as_ref()
+                    == tag
+            }
+        };
+        if !valid {
+            return Err(Error::Invalid);
+        }
+
+        let (mut tx, orgs) = loop {
             let mut tx = self.begin("accounts").await?;
-            let caller = Caller::resolve(&mut *tx, &hash).await?;
-            // Re-read and consume after locks; never lock an address supplied by the confirmer.
-            let proposed: String = sqlx::query_scalar(
-                "SELECT new_email FROM email_change_proofs
-                 WHERE user_id=$1 AND session_id=$2 AND token_hash=$3 AND expires_at>clock_timestamp()",
-            )
-            .bind(caller.user_id)
-            .bind(caller.session_id)
-            .bind(&proof_hash)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(storage)?
-            .ok_or(Error::Invalid)?;
             if let Some(orgs) = caller.lock_for_release(&mut tx, Some(&proposed)).await? {
-                break (tx, caller, proposed, orgs);
+                break (tx, orgs);
             }
             tx.rollback().await.map_err(storage)?;
         };
-        caller.lock_sessions(&mut tx).await?;
-        let deadline: jiff_sqlx::Timestamp = sqlx::query_scalar("DELETE FROM email_change_proofs WHERE user_id=$1 AND session_id=$2
-            AND token_hash=$3 AND new_email=$4 AND expires_at>clock_timestamp() RETURNING expires_at")
-            .bind(caller.user_id).bind(caller.session_id).bind(proof_hash).bind(&proposed)
-            .fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::Invalid)?;
+        caller.lock_session(&mut tx).await?;
+        // The unique link hash pins both proofs to the exact challenge verified before locking.
+        let deadline: jiff_sqlx::Timestamp = sqlx::query_scalar(
+            "DELETE FROM email_change_proofs WHERE user_id=$1 AND session_id=$2
+             AND token_hash=$3 AND new_email=$4 AND expires_at>clock_timestamp() RETURNING expires_at",
+        )
+        .bind(caller.user_id)
+        .bind(caller.session_id)
+        .bind(link_hash)
+        .bind(&proposed)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(storage)?
+        .ok_or(Error::Invalid)?;
         let taken: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE email=$1)")
             .bind(&proposed)
             .fetch_one(&mut *tx)
@@ -335,7 +371,7 @@ impl Database {
                 .revoke_released_invitations(&mut tx, org, correlation)
                 .await?;
         }
-        caller.retire_sessions(&mut tx, &hash).await?;
+        touch_live_session(&mut tx, caller.user_id, caller.session_id, &hash).await?;
         let changed = sqlx::query("UPDATE users SET email=$2,verified_at=clock_timestamp() WHERE id=$1 AND $3::timestamptz>clock_timestamp()")
             .bind(caller.user_id).bind(proposed).bind(deadline).execute(&mut *tx).await.map_err(|error| {
                 if error.as_database_error().is_some_and(|db| db.constraint()==Some("users_email_key")) {

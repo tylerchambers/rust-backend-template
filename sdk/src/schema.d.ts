@@ -1044,6 +1044,8 @@ export interface components {
         };
         ConfirmEmailChangeRequest: {
             token: string;
+        } | {
+            code: string;
         };
         CreateOrganizationRequest: {
             name: string;
@@ -2820,14 +2822,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Sign-in address changed and all sessions revoked */
+            /** @description Sign-in address changed. All active sessions remain signed in. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Invalid or expired confirmation code */
+            /** @description Invalid or expired confirmation link or code */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2836,7 +2838,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Live session required */
+            /** @description Live session that requested the change required */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -2847,6 +2849,15 @@ export interface operations {
             };
             /** @description Address unavailable */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Confirmation limit of five attempts per account in 15 minutes exceeded */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2881,7 +2892,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Confirmation code sent to proposed address */
+            /** @description Confirmation link and six-digit code sent to the proposed address */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -2915,7 +2926,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another email change is pending; its code remains valid */
+            /** @description Another email change is pending; its link and code remain valid */
             409: {
                 headers: {
                     [name: string]: unknown;

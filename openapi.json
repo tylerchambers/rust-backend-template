@@ -2487,10 +2487,10 @@
         },
         "responses": {
           "204": {
-            "description": "Sign-in address changed and all sessions revoked"
+            "description": "Sign-in address changed. All active sessions remain signed in."
           },
           "400": {
-            "description": "Invalid or expired confirmation code",
+            "description": "Invalid or expired confirmation link or code",
             "content": {
               "application/json": {
                 "schema": {
@@ -2500,7 +2500,7 @@
             }
           },
           "401": {
-            "description": "Live session required",
+            "description": "Live session that requested the change required",
             "content": {
               "application/json": {
                 "schema": {
@@ -2511,6 +2511,16 @@
           },
           "409": {
             "description": "Address unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Confirmation limit of five attempts per account in 15 minutes exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -2584,7 +2594,7 @@
         },
         "responses": {
           "202": {
-            "description": "Confirmation code sent to proposed address"
+            "description": "Confirmation link and six-digit code sent to the proposed address"
           },
           "400": {
             "description": "Invalid input, or a missing, invalid, expired or reused CAPTCHA token (code captcha_failed)",
@@ -2617,7 +2627,7 @@
             }
           },
           "409": {
-            "description": "Another email change is pending; its code remains valid",
+            "description": "Another email change is pending; its link and code remain valid",
             "content": {
               "application/json": {
                 "schema": {
@@ -4548,16 +4558,34 @@
         "additionalProperties": false
       },
       "ConfirmEmailChangeRequest": {
-        "type": "object",
-        "required": [
-          "token"
-        ],
-        "properties": {
-          "token": {
-            "type": "string"
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "token"
+            ],
+            "properties": {
+              "token": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[0-9]{6}$"
+              }
+            },
+            "additionalProperties": false
           }
-        },
-        "additionalProperties": false
+        ]
       },
       "CreateOrganizationRequest": {
         "type": "object",

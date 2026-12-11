@@ -99,8 +99,8 @@ pub trait SecurityLimiter: Send + Sync {
     async fn admit(&self, key: RateLimitKey<'_>) -> Result<(), Error>;
 }
 
-/// Alternative proofs for one login. Never serialize or log these credentials.
-pub struct LoginChallenge {
+/// Alternative proofs for one mailbox challenge. Never serialize or log these credentials.
+pub struct EmailChallenge {
     pub token: String,
     pub code: String,
 }
@@ -109,6 +109,12 @@ pub struct LoginChallenge {
 pub enum LoginAudience {
     New,
     Returning,
+}
+
+/// The requesting session identifies the pending change and its destination.
+pub enum EmailChangeProof<'a> {
+    Token(&'a str),
+    Code(domain::LoginCode<'a>),
 }
 
 pub enum LoginProof<'a> {
@@ -137,10 +143,11 @@ pub trait LoginMailer: Send + Sync {
     async fn send_login(
         &self,
         email: &str,
-        challenge: &LoginChallenge,
+        challenge: &EmailChallenge,
         audience: LoginAudience,
     ) -> Result<(), Error>;
-    async fn send_email_change(&self, email: &str, proof: &str) -> Result<(), Error>;
+    async fn send_email_change(&self, email: &str, challenge: &EmailChallenge)
+    -> Result<(), Error>;
 }
 /// Atomic identity operations. The adapter owns database-time validity, budgets,
 /// token hashing and conditional consumption; these are not generic user CRUD.
@@ -158,7 +165,7 @@ pub trait IdentityRepository: Send + Sync {
         &self,
         email: &str,
         secrets: &dyn Secrets,
-    ) -> Result<(LoginChallenge, LoginAudience), Error>;
+    ) -> Result<(EmailChallenge, LoginAudience), Error>;
     async fn consume_login(
         &self,
         proof: LoginProof<'_>,
@@ -177,12 +184,12 @@ pub trait IdentityRepository: Send + Sync {
         &self,
         session: &str,
         email: &str,
-        proof: &str,
+        challenge: &EmailChallenge,
     ) -> Result<(), Error>;
     async fn confirm_email_change(
         &self,
         session: &str,
-        proof: &str,
+        proof: EmailChangeProof<'_>,
         correlation: uuid::Uuid,
     ) -> Result<(), Error>;
     async fn deletion_blockers(&self, actor: &Actor) -> Result<Vec<DeletionBlocker>, Error>;
@@ -306,7 +313,7 @@ impl Authentication {
     ) -> Result<Option<PendingEmailChange>, Error> {
         self.identities.pending_email_change(actor).await
     }
-    /// Send a single-use confirmation code to the proposed sign-in address.
+    /// Send a confirmation link and six-digit code to the proposed sign-in address.
     ///
     /// # Errors
     /// Rejects a pass for another action, invalid addresses, inactive sessions, an
@@ -326,21 +333,26 @@ impl Authentication {
                 .await?;
             limiter.admit(RateLimitKey::EmailChange(user)).await?;
         }
-        let proof = self.secrets.token();
+        let challenge = EmailChallenge {
+            token: self.secrets.token(),
+            code: self.secrets.login_code(),
+        };
         self.identities
-            .issue_email_change(session, email.as_str(), &proof)
+            .issue_email_change(session, email.as_str(), &challenge)
             .await?;
-        self.mail.send_email_change(email.as_str(), &proof).await
+        self.mail
+            .send_email_change(email.as_str(), &challenge)
+            .await
     }
 
-    /// Verify the new address and sign the account out everywhere.
+    /// Verify the new address without changing any session credentials or lifetimes.
     ///
     /// # Errors
-    /// Rejects invalid sessions, invalid or expired codes, and address collisions.
+    /// Rejects invalid sessions, invalid or expired proofs, excess attempts and address collisions.
     pub async fn confirm_email_change(
         &self,
         session: &str,
-        proof: &str,
+        proof: EmailChangeProof<'_>,
         correlation: uuid::Uuid,
     ) -> Result<(), Error> {
         self.identities

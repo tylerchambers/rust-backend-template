@@ -357,10 +357,12 @@ test("deleting a blocker submits the reviewed archive state and surfaces stale a
 	).toContain("Sign out and sign in again");
 });
 
-test("account writes send the CSRF header and put confirmation codes only in the request body", async () => {
+test("account writes send CSRF and put the link token or six-digit code only in the request body", async () => {
+	const token = "b".repeat(64);
 	const writes: [string, string, unknown][] = [];
 	const auth = adapter(async (request) => {
-		const path = new URL(request.url).pathname;
+		const { pathname: path, search } = new URL(request.url);
+		expect(search).toBe("");
 		expect(request.headers.get("x-csrf-token")).toBe(cookie);
 		expect(request.headers.get("Origin")).toBe(origin);
 		writes.push([
@@ -373,13 +375,35 @@ test("account writes send the CSRF header and put confirmation codes only in the
 		});
 	});
 	await auth.requestEmailChange("  person@example.test ", "captcha-token");
-	await auth.confirmEmailChange(" proof ");
+	await auth.confirmEmailChange({ token });
+	await auth.confirmEmailChange({ code: "012345" });
 	await auth.deleteAccount();
 	expect(writes).toEqual([
 		["POST", "/v1/me/email/request", { email: "person@example.test" }],
-		["POST", "/v1/me/email/confirm", { token: "proof" }],
+		["POST", "/v1/me/email/confirm", { token }],
+		["POST", "/v1/me/email/confirm", { code: "012345" }],
 		["DELETE", "/v1/me", null],
 	]);
+});
+
+test("email confirmation distinguishes invalid proofs, missing sessions and rate limits", async () => {
+	const rejected = (status: number) =>
+		adapter(() => Response.json({}, { status }));
+	expect(
+		await rejectionMessage(
+			rejected(400).confirmEmailChange({ code: "123456" }),
+		),
+	).toContain("link or code is invalid or has expired");
+	expect(
+		await rejectionMessage(
+			rejected(401).confirmEmailChange({ token: "c".repeat(64) }),
+		),
+	).toContain("browser where you requested the email change");
+	expect(
+		await rejectionMessage(
+			rejected(429).confirmEmailChange({ code: "123456" }),
+		),
+	).toContain("Wait 15 minutes");
 });
 
 test("only a recent-sign-in rejection tells the user to sign out and use a new link", async () => {
@@ -408,7 +432,7 @@ test("only a recent-sign-in rejection tells the user to sign out and use a new l
 		),
 	).toContain("email change is already pending");
 	expect(
-		await rejectionMessage(conflict.confirmEmailChange("proof")),
+		await rejectionMessage(conflict.confirmEmailChange({ code: "012345" })),
 	).toContain("already belongs to an account");
 	expect(await rejectionMessage(conflict.deleteAccount())).toContain(
 		"Review your organizations",

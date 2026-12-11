@@ -7,8 +7,9 @@
 mod support;
 
 use application::Authentication;
-use application::authentication::LoginProof;
-use application::authentication::{LoginMailer, SecurityLimiter};
+use application::authentication::{
+    EmailChallenge, EmailChangeProof, LoginMailer, LoginProof, SecurityLimiter,
+};
 use async_trait::async_trait;
 use domain::Error;
 use infrastructure::system::SystemSecrets;
@@ -32,14 +33,14 @@ fn change_pass() -> application::CaptchaPass {
 #[derive(Default)]
 struct Capture {
     logins: Mutex<Vec<(String, String, application::authentication::LoginAudience)>>,
-    changes: Mutex<Vec<(String, String)>>,
+    changes: Mutex<Vec<(String, String, String)>>,
 }
 #[async_trait]
 impl LoginMailer for Capture {
     async fn send_login(
         &self,
         _email: &str,
-        challenge: &application::authentication::LoginChallenge,
+        challenge: &EmailChallenge,
         audience: application::authentication::LoginAudience,
     ) -> Result<(), Error> {
         self.logins.lock().unwrap().push((
@@ -49,11 +50,16 @@ impl LoginMailer for Capture {
         ));
         Ok(())
     }
-    async fn send_email_change(&self, email: &str, proof: &str) -> Result<(), Error> {
-        self.changes
-            .lock()
-            .unwrap()
-            .push((email.into(), proof.into()));
+    async fn send_email_change(
+        &self,
+        email: &str,
+        challenge: &EmailChallenge,
+    ) -> Result<(), Error> {
+        self.changes.lock().unwrap().push((
+            email.into(),
+            challenge.token.clone(),
+            challenge.code.clone(),
+        ));
         Ok(())
     }
 }
@@ -72,6 +78,7 @@ async fn magic_tokens_are_single_use_identity_is_unique_and_logout_revokes() {
     let actor = application::Actor {
         user_id: Uuid::now_v7().into(),
         session_id: Uuid::now_v7().into(),
+        email_verified_at: jiff::Timestamp::UNIX_EPOCH,
         correlation_id: Uuid::now_v7(),
     };
     for invalid in ["@", "a@@b", "a@", "@example.test", "a..b@example.test"] {
@@ -155,7 +162,7 @@ async fn magic_tokens_are_single_use_identity_is_unique_and_logout_revokes() {
 }
 
 #[tokio::test]
-async fn email_change_code_goes_only_to_the_normalized_new_address() {
+async fn email_change_link_and_code_go_only_to_the_normalized_new_address() {
     let support::TestDatabase { db, .. } = support::database().await;
     let mail = Arc::new(Capture::default());
     let auth = Authentication::new(db, mail.clone(), Arc::new(SystemSecrets));
@@ -192,7 +199,7 @@ async fn email_change_code_goes_only_to_the_normalized_new_address() {
             .await,
         Err(Error::Conflict)
     );
-    let (recipient, code) = {
+    let (recipient, token, code) = {
         let changes = mail.changes.lock().unwrap();
         assert_eq!(changes.len(), 1);
         changes[0].clone()
@@ -202,13 +209,21 @@ async fn email_change_code_goes_only_to_the_normalized_new_address() {
         auth.current_account(&session.token).await.unwrap().email,
         old
     );
-    auth.confirm_email_change(&session.token, &code, Uuid::now_v7())
-        .await
-        .unwrap();
-    assert!(matches!(
-        auth.authenticate(&session.token).await,
-        Err(Error::Unauthenticated)
-    ));
+    assert_eq!(token.len(), 64);
+    auth.confirm_email_change(
+        &session.token,
+        EmailChangeProof::Code(domain::LoginCode::parse(&code).unwrap()),
+        Uuid::now_v7(),
+    )
+    .await
+    .unwrap();
+    let current = auth.current_account(&session.token).await.unwrap();
+    assert_eq!(current.user_id, session.user_id);
+    assert_eq!(current.email, new);
+    assert_eq!(
+        auth.authenticate(&session.token).await.unwrap().session_id,
+        session.id
+    );
 }
 
 #[tokio::test]

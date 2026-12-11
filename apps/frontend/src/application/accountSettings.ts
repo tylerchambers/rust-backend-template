@@ -1,10 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { DeletionBlocker } from "../infrastructure/authentication";
+import { useRef } from "react";
+import type {
+	DeletionBlocker,
+	EmailChangeProof,
+} from "../infrastructure/authentication";
 import { organizationDetailKey } from "../infrastructure/organizations";
 import { sessionChangeKey } from "../infrastructure/sessions";
 import { AuthenticationError } from "../infrastructure/workspaceResponse";
 import { useAccountSession } from "./accountSession";
 import { useAuthentication, useBackend, useSessionNotifier } from "./backend";
+import { useEmailChangeLink } from "./emailChangeLink";
 import {
 	applyOrganizationChange,
 	refreshAfterMembershipLoss,
@@ -23,17 +28,17 @@ function useAccountGuard() {
 			);
 		}
 	}
-	async function recheckAfterSignOut(): Promise<void> {
-		// A lost response can still mean the server retired all credentials.
+	async function refreshSession(): Promise<void> {
+		// A lost response can still mean the address changed or the account was deleted.
 		notifier.notify();
 		await recheck();
 	}
-	return { account, checkAccount, recheckAfterSignOut };
+	return { account, checkAccount, refreshSession };
 }
 
 export function useAccountSettings() {
 	const authentication = useAuthentication();
-	const { account, checkAccount, recheckAfterSignOut } = useAccountGuard();
+	const { account, checkAccount, refreshSession } = useAccountGuard();
 	const client = useQueryClient();
 	const changeState = useQuery({
 		queryKey: emailChangeKey,
@@ -62,20 +67,32 @@ export function useAccountSettings() {
 		onSettled: refreshChange,
 		gcTime: 0,
 	});
+	const confirming = useRef(false);
 	const confirm = useMutation({
 		mutationKey: sessionChangeKey,
-		mutationFn: (proof: string) => authentication.confirmEmailChange(proof),
-		onSettled: recheckAfterSignOut,
+		mutationFn: (proof: EmailChangeProof) =>
+			authentication.confirmEmailChange(proof),
+		onSettled: async () => {
+			await refreshSession();
+			confirming.current = false;
+		},
 		gcTime: 0,
 	});
-	return { account, changeState, request, confirm };
+	function submitProof(proof: EmailChangeProof): void {
+		if (confirming.current) return;
+		confirming.current = true;
+		request.reset();
+		confirm.mutate(proof, { onSuccess: () => confirm.reset() });
+	}
+	useEmailChangeLink((token) => submitProof({ token }));
+	return { account, changeState, request, confirm, submitProof };
 }
 
 export function useAccountDeletion() {
 	const authentication = useAuthentication();
 	const backend = useBackend();
 	const cache = useQueryClient();
-	const { account, checkAccount, recheckAfterSignOut } = useAccountGuard();
+	const { account, checkAccount, refreshSession } = useAccountGuard();
 	const blockers = useQuery({
 		queryKey: ["workspace", "account-deletion-blockers"],
 		queryFn: ({ signal }) => authentication.deletionBlockers(signal),
@@ -108,7 +125,7 @@ export function useAccountDeletion() {
 			await blockers.refetch();
 			throw error;
 		} finally {
-			await recheckAfterSignOut();
+			await refreshSession();
 		}
 	}
 	return {

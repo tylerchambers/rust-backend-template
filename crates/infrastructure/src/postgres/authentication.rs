@@ -1,8 +1,8 @@
 use super::Database;
 use crate::crypto::{code_mac, token_hash_bytes};
 use application::authentication::{
-    CurrentAccount, IdentityRepository, LoginAudience, LoginChallenge, LoginProof,
-    PendingEmailChange, SessionSummary, SignInDetails,
+    CurrentAccount, EmailChallenge, EmailChangeProof, IdentityRepository, LoginAudience,
+    LoginProof, PendingEmailChange, SessionSummary, SignInDetails,
 };
 use application::{Actor, Secrets};
 use async_trait::async_trait;
@@ -86,7 +86,7 @@ impl Database {
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         email: &str,
         secrets: &dyn Secrets,
-    ) -> Result<(LoginChallenge, LoginAudience), Error> {
+    ) -> Result<(EmailChallenge, LoginAudience), Error> {
         if !charge_budget(&mut **tx, email, 5).await? {
             return Err(Error::RateLimited);
         }
@@ -133,7 +133,7 @@ impl Database {
         } else {
             LoginAudience::New
         };
-        Ok((LoginChallenge { token, code }, audience))
+        Ok((EmailChallenge { token, code }, audience))
     }
 }
 
@@ -149,7 +149,7 @@ impl IdentityRepository for Database {
         &self,
         email: &str,
         secrets: &dyn Secrets,
-    ) -> Result<(LoginChallenge, LoginAudience), Error> {
+    ) -> Result<(EmailChallenge, LoginAudience), Error> {
         let mut tx = self.begin("auth").await?;
         lock_mailboxes(&mut tx, email, None).await?;
         let result = self.store_login_challenge(&mut tx, email, secrets).await;
@@ -208,13 +208,13 @@ impl IdentityRepository for Database {
         .await
         .map_err(storage)?
         .ok_or(Error::Unauthenticated)?;
-        let (user_id, disabled): (Uuid, bool) = sqlx::query_as(
+        let (user_id, disabled, verified_at): (Uuid, bool, jiff_sqlx::Timestamp) = sqlx::query_as(
             r"
             INSERT INTO users(id,email)
             VALUES($1,$2)
             ON CONFLICT(email)
             DO UPDATE SET email=EXCLUDED.email
-            RETURNING id,disabled
+            RETURNING id,disabled,verified_at
             ",
         )
         .bind(Uuid::now_v7())
@@ -248,6 +248,7 @@ impl IdentityRepository for Database {
             correlation_id: Uuid::now_v7(),
             user_id: user_id.into(),
             session_id: session_id.into(),
+            email_verified_at: verified_at.to_jiff(),
         })
     }
     async fn authenticate(&self, token: &str) -> Result<Actor, Error> {
@@ -288,14 +289,14 @@ impl IdentityRepository for Database {
         &self,
         session: &str,
         email: &str,
-        proof: &str,
+        challenge: &EmailChallenge,
     ) -> Result<(), Error> {
-        self.store_email_change(session, email, proof).await
+        self.store_email_change(session, email, challenge).await
     }
     async fn confirm_email_change(
         &self,
         session: &str,
-        proof: &str,
+        proof: EmailChangeProof<'_>,
         correlation: Uuid,
     ) -> Result<(), Error> {
         self.apply_email_change(session, proof, correlation).await

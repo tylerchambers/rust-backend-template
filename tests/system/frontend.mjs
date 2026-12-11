@@ -40,6 +40,8 @@ const state = {
 	currentUser: USER_A,
 	confirmCalls: 0,
 	confirmStatus: 200,
+	pendingEmailChange: null,
+	emailChangeStatus: 204,
 	acceptCalls: 0,
 	receivedInvitations: [
 		{
@@ -305,7 +307,18 @@ const server = Bun.serve({
 		}
 
 		if (pathname === "/v1/me/email" && request.method === "GET") {
-			return Response.json({ pending: null });
+			return Response.json({ pending: state.pendingEmailChange });
+		}
+		if (pathname === "/v1/me/email/confirm" && request.method === "POST") {
+			if (state.emailChangeStatus === 429) {
+				return Response.json({ code: "rate_limited" }, { status: 429 });
+			}
+			state.currentUser = {
+				...state.currentUser,
+				email: state.pendingEmailChange.email,
+			};
+			state.pendingEmailChange = null;
+			return new Response(null, { status: 204 });
 		}
 
 		if (pathname === "/v1/auth/sessions" && request.method === "GET") {
@@ -1237,10 +1250,112 @@ try {
 		() => document.activeElement?.getAttribute("name") === "email",
 	);
 
+	await tab2.close();
+	await checkEmailChange(browser);
+
 	console.log(
-		"PASS: project recovery, session metadata, notification invitations, self-leave, cross-tab sign-in, CSRF and keyboard focus",
+		"PASS: project recovery, session metadata, notification invitations, self-leave, cross-tab sign-in, email change, CSRF and keyboard focus",
 	);
 } finally {
 	await browser.close();
 	server.stop(true);
+}
+
+async function checkEmailChange(browser) {
+	// A settings link is stripped before identity resolves and never
+	// survives sign-in, refresh or a rejected confirmation.
+	const settings = await browser.newPage({
+		baseURL: origin,
+		locale: "en-US",
+		timezoneId: "UTC",
+	});
+	const token = "d".repeat(64);
+	const link = `/account/settings#email-change=${token}`;
+	const confirmURL = `${origin}/v1/me/email/confirm`;
+	const confirmations = () =>
+		state.requestLog.filter((entry) => entry === "POST /v1/me/email/confirm");
+	state.holdMe = Promise.withResolvers();
+	await settings.goto(link);
+	await settings.getByText("Checking your session…").waitFor();
+	assert.equal(settings.url(), `${origin}/account/settings`);
+	state.holdMe.resolve();
+	state.holdMe = null;
+	await settings
+		.getByRole("alert")
+		.getByText(/browser where you requested the email change/)
+		.waitFor();
+	assert.equal(confirmations().length, 0);
+
+	state.currentUser = USER_A;
+	const expiry = new Date();
+	expiry.setUTCDate(expiry.getUTCDate() + 1);
+	expiry.setUTCHours(16, 30, 59, 0);
+	const pending = {
+		email: "new@example.test",
+		expires_at: expiry.toISOString(),
+		requested_in_this_session: true,
+	};
+	state.pendingEmailChange = pending;
+	await settings.reload();
+	const confirmationCode = settings.getByRole("textbox", {
+		name: "Confirmation code",
+	});
+	await confirmationCode.waitFor();
+	assert.equal(confirmations().length, 0);
+	await settings.getByText(/The link and code expire at 4:30\sPM\./).waitFor();
+	assert.equal(await confirmationCode.getAttribute("inputmode"), "numeric");
+	const confirmEmail = settings.getByRole("button", {
+		name: "Confirm email change",
+	});
+	await confirmationCode.fill("01234");
+	assert.ok(await confirmEmail.isDisabled());
+	await confirmationCode.fill("01234x");
+	assert.ok(await confirmEmail.isDisabled());
+
+	state.emailChangeStatus = 429;
+	const limited = settings.waitForResponse(confirmURL);
+	await settings.goto(link);
+	const linkRequest = (await limited).request();
+	assert.deepEqual(linkRequest.postDataJSON(), { token });
+	await settings
+		.getByRole("alert")
+		.getByText(/Wait 15 minutes/)
+		.waitFor();
+	assert.equal(settings.url(), `${origin}/account/settings`);
+	assert.equal(confirmations().length, 1);
+	assert.ok(!state.requestLog.some((entry) => entry.includes(token)));
+	await settings.reload();
+	await confirmationCode.fill("012345");
+	assert.equal(confirmations().length, 1);
+	state.emailChangeStatus = 204;
+	const byCode = settings.waitForResponse(confirmURL);
+	await confirmEmail.click();
+	assert.deepEqual((await byCode).request().postDataJSON(), { code: "012345" });
+	const success = settings
+		.getByRole("status")
+		.getByText(/Sign-in email updated/);
+	await success.waitFor();
+	await settings
+		.getByRole("button", { name: `Profile: ${pending.email}` })
+		.waitFor();
+	assert.equal(settings.url(), `${origin}/account/settings`);
+	assert.equal(confirmations().length, 2);
+	await settings.reload();
+	await settings.getByLabel("New sign-in email").waitFor();
+	assert.equal(await success.count(), 0);
+
+	// Opening the message in a fresh document confirms once without a click.
+	state.currentUser = USER_B;
+	state.pendingEmailChange = pending;
+	await settings.goto("/");
+	const byLink = settings.waitForResponse(confirmURL);
+	await settings.goto(link);
+	assert.deepEqual((await byLink).request().postDataJSON(), { token });
+	await success.waitFor();
+	await settings
+		.getByRole("button", { name: `Profile: ${pending.email}` })
+		.waitFor();
+	assert.equal(settings.url(), `${origin}/account/settings`);
+	assert.equal(confirmations().length, 3);
+	await settings.close();
 }

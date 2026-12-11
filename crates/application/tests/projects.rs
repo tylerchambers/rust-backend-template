@@ -210,6 +210,7 @@ fn actor() -> Actor {
     Actor {
         user_id: Uuid::now_v7().into(),
         session_id: Uuid::now_v7().into(),
+        email_verified_at: jiff::Timestamp::UNIX_EPOCH,
         correlation_id: Uuid::now_v7(),
     }
 }

@@ -282,7 +282,6 @@ fn semantically_distinct_commands_have_resource_owned_schemas() {
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
     for (path, schema) in [
         ("/v1/me/email/request", "RequestEmailChangeRequest"),
-        ("/v1/me/email/confirm", "ConfirmEmailChangeRequest"),
         ("/v1/organizations", "CreateOrganizationRequest"),
         (
             "/v1/organizations/{organization}/projects",
@@ -307,16 +306,26 @@ fn semantically_distinct_commands_have_resource_owned_schemas() {
             "{schema}"
         );
     }
-    assert_eq!(
-        contract["paths"]["/v1/auth/confirm"]["post"]["requestBody"]["content"]["application/json"]
-            ["schema"]["$ref"],
-        "#/components/schemas/LoginConfirmationRequest"
-    );
-    let confirmation = &contract["components"]["schemas"]["LoginConfirmationRequest"];
-    let variants = confirmation["oneOf"].as_array().unwrap();
-    assert_eq!(variants.len(), 2);
-    for variant in variants {
-        assert_eq!(variant["additionalProperties"], false);
+    for (path, schema) in [
+        ("/v1/auth/confirm", "LoginConfirmationRequest"),
+        ("/v1/me/email/confirm", "ConfirmEmailChangeRequest"),
+    ] {
+        let operation = &contract["paths"][path]["post"];
+        assert_eq!(
+            operation["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+            format!("#/components/schemas/{schema}")
+        );
+        assert_eq!(
+            operation["responses"]["429"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/ErrorBody"
+        );
+        let variants = contract["components"]["schemas"][schema]["oneOf"]
+            .as_array()
+            .unwrap();
+        assert_eq!(variants.len(), 2);
+        for variant in variants {
+            assert_eq!(variant["additionalProperties"], false);
+        }
     }
     for path in [
         "/v1/me/invitations/{invitation}/accept",
@@ -355,6 +364,24 @@ fn semantically_distinct_commands_have_resource_owned_schemas() {
             ["content"]["application/json"]["schema"]["$ref"],
         "#/components/schemas/InvitationResponse"
     );
+}
+
+#[test]
+fn email_change_accepts_only_a_link_token_or_a_six_digit_code() {
+    let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
+    let variants = contract["components"]["schemas"]["ConfirmEmailChangeRequest"]["oneOf"]
+        .as_array()
+        .unwrap();
+    for (field, pattern) in [("token", "^[0-9a-f]{64}$"), ("code", "^[0-9]{6}$")] {
+        let variant = variants
+            .iter()
+            .find(|variant| variant["properties"].get(field).is_some())
+            .unwrap();
+        assert_eq!(variant["required"], serde_json::json!([field]));
+        assert_eq!(variant["properties"].as_object().unwrap().len(), 1);
+        assert_eq!(variant["properties"][field]["type"], "string");
+        assert_eq!(variant["properties"][field]["pattern"], pattern);
+    }
 }
 
 #[test]

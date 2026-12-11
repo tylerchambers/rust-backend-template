@@ -1,10 +1,11 @@
 pub mod operator;
 
-use application::authentication::LoginMailer;
+use application::authentication::{EmailChallenge, LoginMailer};
 use async_trait::async_trait;
 use domain::Error;
 use lettre::{
-    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::Mailbox,
+    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
+    message::{Mailbox, header::ContentType},
     transport::smtp::authentication::Credentials,
 };
 use std::time::Duration;
@@ -20,6 +21,7 @@ impl SmtpMailer {
             .from(self.from.clone())
             .to(email.parse().map_err(|_| Error::Invalid)?)
             .subject(subject)
+            .header(ContentType::TEXT_PLAIN)
             .body(body)
             .map_err(|_| Error::Invalid)?;
         self.transport.send(message).await.map_err(|_| {
@@ -131,7 +133,7 @@ impl LoginMailer for SmtpMailer {
     async fn send_login(
         &self,
         email: &str,
-        challenge: &application::authentication::LoginChallenge,
+        challenge: &EmailChallenge,
         audience: application::authentication::LoginAudience,
     ) -> Result<(), Error> {
         use application::authentication::LoginAudience;
@@ -155,12 +157,20 @@ impl LoginMailer for SmtpMailer {
         )
         .await
     }
-    async fn send_email_change(&self, email: &str, proof: &str) -> Result<(), Error> {
+    async fn send_email_change(
+        &self,
+        email: &str,
+        challenge: &EmailChallenge,
+    ) -> Result<(), Error> {
         self.send_message(
             email,
             "Confirm your new sign-in email",
-            format!("Enter this code in Account settings in the browser where you requested the change. It expires in 10 minutes.\n\n{proof}\n\nIf you didn’t request this change, do not share the code."),
-        ).await
+            format!(
+                "Confirm your new sign-in email for Project desk:\n{}/account/settings#email-change={}\n\nOr enter this code in Account settings: {}\n\nUse either option within 10 minutes, in the browser where you requested the change. You’ll stay signed in on all your devices.\n\nIf you didn’t request this change, ignore this email and don’t share the code.",
+                self.origin, challenge.token, challenge.code
+            ),
+        )
+        .await
     }
 }
 

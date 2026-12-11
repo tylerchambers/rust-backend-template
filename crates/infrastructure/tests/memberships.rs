@@ -57,9 +57,8 @@ async fn membership_changes_require_a_live_admin_and_only_real_changes_retire_se
         .await
         .unwrap();
     let wrong = Actor {
-        correlation_id: Uuid::now_v7(),
-        user_id: actor.user_id,
         session_id: member.session_id,
+        ..actor
     };
     let missing_org = Uuid::now_v7().into();
     for (unauthorized, tenant) in [

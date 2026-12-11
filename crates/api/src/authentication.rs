@@ -52,9 +52,42 @@ pub struct RequestEmailChangeRequest {
 }
 
 #[derive(Deserialize, ToSchema)]
+#[serde(untagged, from = "EmailChangeFields")]
+pub enum ConfirmEmailChangeRequest {
+    Link(#[schema(inline)] EmailChangeLinkRequest),
+    Code(#[schema(inline)] EmailChangeCodeRequest),
+}
+
+// Serde also accepts positional arrays for newtype-wrapped structs. Named
+// untagged variants require the proof field to be present in a JSON object.
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum EmailChangeFields {
+    Link { token: String },
+    Code { code: String },
+}
+
+impl From<EmailChangeFields> for ConfirmEmailChangeRequest {
+    fn from(fields: EmailChangeFields) -> Self {
+        match fields {
+            EmailChangeFields::Link { token } => Self::Link(EmailChangeLinkRequest { token }),
+            EmailChangeFields::Code { code } => Self::Code(EmailChangeCodeRequest { code }),
+        }
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ConfirmEmailChangeRequest {
+pub struct EmailChangeLinkRequest {
+    #[schema(pattern = "^[0-9a-f]{64}$")]
     token: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EmailChangeCodeRequest {
+    #[schema(pattern = "^[0-9]{6}$")]
+    code: String,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -126,11 +159,11 @@ pub(crate) async fn email_change_state(
     request_body=RequestEmailChangeRequest,
     params(("x-captcha-token"=String,Header,description="Single-use CAPTCHA token for this operation; see GET /v1/captcha")),
     responses(
-        (status=202,description="Confirmation code sent to proposed address"),
+        (status=202,description="Confirmation link and six-digit code sent to the proposed address"),
         (status=400,description="Invalid input, or a missing, invalid, expired or reused CAPTCHA token (code captcha_failed)",body=ErrorBody),
         (status=401,description="Live session required",body=ErrorBody),
         (status=403,description="Recent passwordless sign-in and valid CSRF proof required",body=ErrorBody),
-        (status=409,description="Another email change is pending; its code remains valid",body=ErrorBody),
+        (status=409,description="Another email change is pending; its link and code remain valid",body=ErrorBody),
         (status=429,description="Email change request rate limit exceeded",body=ErrorBody),
     )
 )]
@@ -152,10 +185,11 @@ pub(crate) async fn request_email_change(
     post, path="/v1/me/email/confirm", security(("session"=[])),
     request_body=ConfirmEmailChangeRequest,
     responses(
-        (status=204,description="Sign-in address changed and all sessions revoked"),
-        (status=400,description="Invalid or expired confirmation code",body=ErrorBody),
-        (status=401,description="Live session required",body=ErrorBody),
+        (status=204,description="Sign-in address changed. All active sessions remain signed in."),
+        (status=400,description="Invalid or expired confirmation link or code",body=ErrorBody),
+        (status=401,description="Live session that requested the change required",body=ErrorBody),
         (status=409,description="Address unavailable",body=ErrorBody),
+        (status=429,description="Confirmation limit of five attempts per account in 15 minutes exceeded",body=ErrorBody),
     )
 )]
 pub(crate) async fn confirm_email_change(
@@ -163,12 +197,29 @@ pub(crate) async fn confirm_email_change(
     SessionToken(session): SessionToken,
     CorrelationId(correlation): CorrelationId,
     Json(input): Json<ConfirmEmailChangeRequest>,
-) -> Result<Response, ApiError> {
+) -> Result<StatusCode, ApiError> {
+    use application::authentication::EmailChangeProof;
+    let proof = match &input {
+        ConfirmEmailChangeRequest::Link(input) => {
+            if input.token.len() != 64
+                || !input
+                    .token
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            {
+                return Err(domain::Error::Invalid.into());
+            }
+            EmailChangeProof::Token(&input.token)
+        }
+        ConfirmEmailChangeRequest::Code(input) => {
+            EmailChangeProof::Code(domain::LoginCode::parse(&input.code)?)
+        }
+    };
     state
         .auth
-        .confirm_email_change(&session, &input.token, correlation)
+        .confirm_email_change(&session, proof, correlation)
         .await?;
-    Ok(signed_out_response())
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Serialize, ToSchema)]

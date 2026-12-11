@@ -18,6 +18,33 @@ async function signIn(page, email, subject = "Welcome to Project desk") {
 	await page.getByRole("button", { name: `Profile: ${email}` }).waitFor();
 }
 
+async function requestEmailChange(page, email) {
+	await page.goto("/account/settings");
+	await page.getByLabel("New sign-in email").waitFor();
+	assert.equal(await page.getByLabel("Confirmation code").count(), 0);
+	await page.getByLabel("New sign-in email").fill(email);
+	await passCaptcha(page);
+	await page.getByRole("button", { name: "Send confirmation email" }).click();
+	await page.getByLabel("Confirmation code").waitFor();
+	const text = await mailText(email, "Confirm your new sign-in email");
+	assert.ok(
+		text.includes("don’t share the code"),
+		"The email’s safety warning must survive UTF-8 delivery",
+	);
+	const link = /^https?:\/\/\S+/m.exec(text)?.[0];
+	assert.ok(link, "Missing email change link");
+	const url = new URL(link);
+	assert.equal(url.origin, origin);
+	assert.equal(url.pathname, "/account/settings");
+	assert.equal(url.search, "");
+	assert.ok(/^#email-change=[a-f0-9]{64}$/.test(url.hash));
+	const code = /^Or enter this code in Account settings: ([0-9]{6})\r?$/m.exec(
+		text,
+	)?.[1];
+	assert.ok(code, "Missing six-digit email change code");
+	return { url, code };
+}
+
 async function post(page, path, data, status) {
 	const csrf = (await page.context().cookies()).find(
 		(cookie) => cookie.name === "__Host-csrf",
@@ -45,7 +72,8 @@ async function confirm(page, trigger, label = trigger) {
 
 const browser = await chromium.launch({ headless: true });
 try {
-	const admin = await browser.newPage({ baseURL: origin });
+	const adminContext = await browser.newContext({ baseURL: origin });
+	const admin = await adminContext.newPage();
 	const member = await browser.newPage({ baseURL: origin });
 	const memberEmail = `${crypto.randomUUID()}@example.test`;
 	const adminEmail = `${crypto.randomUUID()}@example.test`;
@@ -521,14 +549,8 @@ try {
 		[],
 	);
 
-	await member.goto("/account/settings");
 	const newEmail = `${crypto.randomUUID()}@example.test`;
-	await member.getByLabel("New sign-in email").waitFor();
-	assert.equal(await member.getByLabel("Confirmation code").count(), 0);
-	await member.getByLabel("New sign-in email").fill(newEmail);
-	await passCaptcha(member);
-	await member.getByRole("button", { name: "Send confirmation code" }).click();
-	await member.getByLabel("Confirmation code").waitFor();
+	const change = await requestEmailChange(member, newEmail);
 	await member.reload();
 	await member.getByLabel("Confirmation code").waitFor();
 	assert.equal(await member.getByLabel("New sign-in email").count(), 0);
@@ -538,24 +560,79 @@ try {
 		{ email: `${crypto.randomUUID()}@example.test` },
 		409,
 	);
-	const proof = (
-		await mailText(newEmail, "Confirm your new sign-in email")
-	).match(/^[a-f0-9]{64}\r?$/m)?.[0];
-	assert.ok(proof);
-	await member.getByLabel("Confirmation code").fill(proof.trim());
+	// The link cannot be used by a different signed-in account, even when
+	// opening it only changes the fragment of an already open settings page.
+	const confirmURL = `${origin}/v1/me/email/confirm`;
+	const wrongSession = admin.waitForResponse(confirmURL);
+	await admin.goto(change.url.href);
+	assert.equal((await wrongSession).status(), 400);
+	await admin
+		.getByRole("alert")
+		.getByText(/invalid or has expired/i)
+		.waitFor();
+	assert.equal(new URL(admin.url()).hash, "");
+
+	const byCode = member.waitForResponse(confirmURL);
+	await member.getByLabel("Confirmation code").fill(change.code);
 	await member.getByRole("button", { name: "Confirm email change" }).click();
-	await member.getByLabel("Email address").waitFor();
-	await signIn(member, newEmail, "Sign in to Project desk");
+	assert.equal((await byCode).status(), 204);
+	await member
+		.getByRole("status")
+		.getByText(/Sign-in email updated/)
+		.waitFor();
+	await member.getByRole("button", { name: `Profile: ${newEmail}` }).waitFor();
+	assert.equal(new URL(member.url()).pathname, "/account/settings");
 	assert.deepEqual(await (await member.request.get("/v1/me")).json(), {
 		user_id: memberId,
 		email: newEmail,
 	});
+	// A second browser has an independent session, not just another tab.
+	const otherDevice = await browser.newPage({ baseURL: origin });
+	await signIn(otherDevice, adminEmail, "Sign in to Project desk");
+	const newAdminEmail = `${crypto.randomUUID()}@example.test`;
+	const adminChange = await requestEmailChange(admin, newAdminEmail);
+	const { user_id: adminId } = await (await admin.request.get("/v1/me")).json();
+	const linkTab = await adminContext.newPage();
+	const byLink = linkTab.waitForResponse(confirmURL);
+	await linkTab.goto(adminChange.url.href);
+	assert.equal((await byLink).status(), 204);
+	for (const tab of [linkTab, admin]) {
+		await tab
+			.getByRole("status")
+			.getByText(/Sign-in email updated/)
+			.waitFor();
+		await tab
+			.getByRole("button", { name: `Profile: ${newAdminEmail}` })
+			.waitFor();
+		assert.equal(tab.url(), `${origin}/account/settings`);
+	}
+	await linkTab.close();
+	await otherDevice.goto("/account/settings");
+	await otherDevice
+		.getByRole("button", { name: `Profile: ${newAdminEmail}` })
+		.waitFor();
+	for (const device of [admin, otherDevice]) {
+		assert.deepEqual(await (await device.request.get("/v1/me")).json(), {
+			user_id: adminId,
+			email: newAdminEmail,
+		});
+	}
+	await admin.getByRole("button", { name: /^Revoke session:/ }).click();
+	await admin
+		.getByRole("dialog")
+		.getByRole("button", { name: "Confirm revocation" })
+		.click();
+	await admin.getByText("Session revoked.", { exact: true }).waitFor();
+	assert.equal((await otherDevice.request.get("/v1/me")).status(), 401);
+	assert.equal((await admin.request.get("/v1/me")).status(), 200);
+	await otherDevice.close();
+
 	await member.goto("/account/settings");
 	await confirm(member, "Delete account", "Permanently delete account");
 	await member.getByLabel("Email address").waitFor();
 	assert.equal((await member.request.get("/v1/me")).status(), 401);
 	console.log(
-		"PASS: direct invitation code sign-in, notification decline, project search, organization archive, restore and leave, email change and account deletion",
+		"PASS: direct invitation code sign-in, notification decline, project search, organization archive, restore and leave, email change by link and code, multi-device session retention, manual revocation, and account deletion",
 	);
 } finally {
 	await browser.close();
