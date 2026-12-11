@@ -45,6 +45,21 @@ const deletionBlockers = z.array(deletionBlocker);
 export type DeletionBlocker = z.output<typeof deletionBlocker>;
 
 export type Account = { id: string; email: string };
+export type EmailChangeProof =
+	| { token: string; code?: never }
+	| { code: string; token?: never };
+
+export const signedOutEmailChange =
+	"Open the link in the browser where you requested the email change. If you signed out, sign in and request a new change.";
+const invalidEmailChange =
+	"This link or code is invalid or has expired. Use the latest email in the browser where you requested the change.";
+const confirmEmailChangeCopy: StatusCopy = {
+	400: invalidEmailChange,
+	401: signedOutEmailChange,
+	409: "That address already belongs to an account. Your sign-in email has not changed.",
+	429: "Too many confirmation attempts. Wait 15 minutes, then request a new link and code.",
+	fallback: "The email change could not be confirmed. Try again.",
+};
 
 const requestSignInCopy: StatusCopy = {
 	400: "Check the email address and try again.",
@@ -159,7 +174,7 @@ export class Authentication {
 		if (response.status === 409)
 			throw new WorkspaceHttpError(
 				409,
-				"An email change is already pending. No new code was sent.",
+				"An email change is already pending. No new link or code was sent.",
 			);
 		if (response.status !== 202) {
 			throw this.#accountError(
@@ -170,26 +185,15 @@ export class Authentication {
 		}
 	}
 
-	async confirmEmailChange(token: string): Promise<void> {
-		const { response, error } = await this.#client.POST(
-			"/v1/me/email/confirm",
-			{
-				body: { token: token.trim() },
-				parseAs: "text",
-			},
-		);
-		if (response.status === 409)
-			throw new WorkspaceHttpError(
-				409,
-				"That address already belongs to an account. Your sign-in email has not changed.",
-			);
-		if (response.status !== 204) {
-			throw this.#accountError(
-				response.status,
-				error,
-				"This code is invalid or has expired. Use the code sent to the pending address in the browser where you requested it.",
-			);
-		}
+	async confirmEmailChange(proof: EmailChangeProof): Promise<void> {
+		if (proof.token !== undefined && !/^[a-f0-9]{64}$/.test(proof.token))
+			throw new AuthenticationError(invalidEmailChange);
+		const { response } = await this.#client.POST("/v1/me/email/confirm", {
+			body: proof,
+			parseAs: "text",
+		});
+		if (response.status !== 204)
+			throw new WorkspaceHttpError(response.status, confirmEmailChangeCopy);
 	}
 
 	async deletionBlockers(signal: AbortSignal): Promise<DeletionBlocker[]> {

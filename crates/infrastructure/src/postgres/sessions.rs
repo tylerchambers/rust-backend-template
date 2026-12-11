@@ -80,16 +80,17 @@ impl Database {
         if token.len() != 64 {
             return Err(Error::Unauthenticated);
         }
-        let row: Option<(Uuid, Uuid)> =
-            sqlx::query_as(authenticated_session_sql!("s.user_id,s.id"))
+        let row: Option<(Uuid, Uuid, Timestamp)> =
+            sqlx::query_as(authenticated_session_sql!("s.user_id,s.id,u.verified_at"))
                 .bind(token_hash(token))
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(storage)?;
-        row.map(|(user_id, session_id)| Actor {
+        row.map(|(user_id, session_id, verified_at)| Actor {
             correlation_id: Uuid::now_v7(),
             user_id: user_id.into(),
             session_id: session_id.into(),
+            email_verified_at: verified_at.to_jiff(),
         })
         .ok_or(Error::Unauthenticated)
     }
@@ -192,7 +193,7 @@ impl Database {
         let old_hash = token_hash(old);
         let mut tx = self.begin("sessions").await?;
         let (user_id, session_id) = lock_live_caller_user(&mut tx, &old_hash).await?;
-        let n = sqlx::query(concat!(
+        let verified_at: Timestamp = sqlx::query_scalar(concat!(
             r"
             UPDATE sessions s
             SET token_hash=$1, last_seen_at=clock_timestamp()
@@ -204,18 +205,16 @@ impl Database {
             AND s.token_hash=$4
             AND ",
             live_session_predicate!("s."),
+            " RETURNING u.verified_at",
         ))
         .bind(token_hash(new))
         .bind(session_id)
         .bind(user_id)
         .bind(&old_hash)
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(storage)?
-        .rows_affected();
-        if n != 1 {
-            return Err(Error::Unauthenticated);
-        }
+        .ok_or(Error::Unauthenticated)?;
         sqlx::query("INSERT INTO session_revocation_handles(token_hash,session_id) VALUES($1,$2)")
             .bind(&old_hash)
             .bind(session_id)
@@ -227,6 +226,7 @@ impl Database {
             correlation_id: Uuid::now_v7(),
             user_id: user_id.into(),
             session_id: session_id.into(),
+            email_verified_at: verified_at.to_jiff(),
         })
     }
     pub(super) async fn session_revoke_session(

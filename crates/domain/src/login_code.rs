@@ -1,6 +1,6 @@
 use crate::Error;
 
-/// Validated six-digit one-time mailbox login code, preserving leading zeroes.
+/// Validated six-digit mailbox verification code, preserving leading zeroes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoginCode<'a>(&'a str);
 

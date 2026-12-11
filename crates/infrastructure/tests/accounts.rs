@@ -6,7 +6,7 @@
 
 mod support;
 
-use application::authentication::{DeletionBlocker, LoginProof};
+use application::authentication::{DeletionBlocker, EmailChallenge, EmailChangeProof, LoginProof};
 use application::{
     Actor, Organizations, Secrets, authentication::IdentityRepository, invitations::Invitations,
 };
@@ -33,6 +33,17 @@ fn address() -> String {
     format!("{}@example.test", Uuid::now_v7())
 }
 
+fn challenge() -> EmailChallenge {
+    EmailChallenge {
+        token: SystemSecrets.token(),
+        code: SystemSecrets.login_code(),
+    }
+}
+
+fn code(digits: &str) -> EmailChangeProof<'_> {
+    EmailChangeProof::Code(domain::LoginCode::parse(digits).unwrap())
+}
+
 impl Fixture {
     async fn new() -> Self {
         let support::TestDatabase { admin, db, .. } = support::database().await;
@@ -46,12 +57,24 @@ impl Fixture {
             .0
             .token
     }
+    async fn assert_login_rejected(&self, proof: LoginProof<'_>) {
+        assert!(matches!(
+            self.db
+                .consume_login(
+                    proof,
+                    &SystemSecrets.token(),
+                    application::authentication::SignInDetails::UNKNOWN,
+                )
+                .await,
+            Err(Error::Unauthenticated)
+        ));
+    }
     async fn login(&self, email: &str) -> (Actor, String) {
         let signed_in = support::sign_in_as(&self.db, email).await;
         (signed_in.actor, signed_in.session)
     }
-    async fn proof(&self, session: &str, email: &str) -> String {
-        let proof = SystemSecrets.token();
+    async fn request_change(&self, session: &str, email: &str) -> EmailChallenge {
+        let proof = challenge();
         self.db
             .issue_email_change(session, email, &proof)
             .await
@@ -103,72 +126,71 @@ impl Fixture {
 }
 
 #[tokio::test]
-async fn changing_email_requires_the_original_code_and_session_and_retires_old_credentials() {
+async fn changing_email_keeps_active_sessions_and_invalidates_outstanding_login_proofs() {
     let f = Fixture::new().await;
     let (old, new) = (address(), address());
     let (actor, session) = f.login(&old).await;
-    let (_, second) = f.login(&old).await;
+    let (other, second) = f.login(&old).await;
     let (_, stranger) = f.login(&address()).await;
     let old_login = f.login_link(&old).await;
     let (new_challenge, _) = f.db.issue_login(&new, &SystemSecrets).await.unwrap();
     let new_login = new_challenge.token;
-    let proof = f.proof(&session, &new).await;
-    let rejected = SystemSecrets.token();
+    let proof = f.request_change(&session, &new).await;
+    let rejected = challenge();
     assert_eq!(
         f.db.issue_email_change(&session, &new, &rejected).await,
         Err(Error::Conflict)
     );
     assert_eq!(f.db.current_account(&session).await.unwrap().email, old);
-    for (session, code) in [
-        (&session, &rejected),
-        (&second, &proof),
-        (&stranger, &proof),
-        (&session, &new_login),
+    for (session, invalid) in [
+        (&session, EmailChangeProof::Token(&rejected.token)),
+        (&second, EmailChangeProof::Token(&proof.token)),
+        (&stranger, code(&proof.code)),
+        (&session, EmailChangeProof::Token(&new_login)),
     ] {
         assert_eq!(
-            f.db.confirm_email_change(session, code, Uuid::now_v7())
+            f.db.confirm_email_change(session, invalid, Uuid::now_v7())
                 .await,
             Err(Error::Invalid)
         );
     }
+    f.assert_login_rejected(LoginProof::Token(&proof.token))
+        .await;
+    f.db.confirm_email_change(
+        &session,
+        EmailChangeProof::Token(&proof.token),
+        Uuid::now_v7(),
+    )
+    .await
+    .unwrap();
+    for (token, original) in [(&session, &actor), (&second, &other)] {
+        let current = f.db.current_account(token).await.unwrap();
+        assert_eq!(current.email, new);
+        assert_eq!(current.user_id, actor.user_id);
+        assert_eq!(
+            f.db.authenticate(token).await.unwrap().session_id,
+            original.session_id
+        );
+    }
+    assert_eq!(f.db.list_sessions(&session, None).await.unwrap().len(), 2);
+    assert!(
+        !f.db
+            .revoke_session(&session, other.session_id)
+            .await
+            .unwrap()
+    );
     assert!(matches!(
-        f.db.consume_login(
-            LoginProof::Token(&proof),
-            &SystemSecrets.token(),
-            application::authentication::SignInDetails::UNKNOWN
-        )
-        .await,
+        f.db.authenticate(&second).await,
         Err(Error::Unauthenticated)
     ));
-    f.db.confirm_email_change(&session, &proof, Uuid::now_v7())
-        .await
-        .unwrap();
-    for stale in [&session, &second] {
-        assert!(matches!(
-            f.db.current_account(stale).await,
-            Err(Error::Unauthenticated)
-        ));
+    assert_eq!(f.db.current_account(&session).await.unwrap().email, new);
+    for stale in [
+        LoginProof::Token(&old_login),
+        LoginProof::Token(&new_login),
+        LoginProof::code(&new, &new_challenge.code).unwrap(),
+    ] {
+        f.assert_login_rejected(stale).await;
     }
-    for stale in [&old_login, &new_login] {
-        assert!(matches!(
-            f.db.consume_login(
-                LoginProof::Token(stale),
-                &SystemSecrets.token(),
-                application::authentication::SignInDetails::UNKNOWN
-            )
-            .await,
-            Err(Error::Unauthenticated)
-        ));
-    }
-    assert!(matches!(
-        f.db.consume_login(
-            LoginProof::code(&new, &new_challenge.code).unwrap(),
-            &SystemSecrets.token(),
-            application::authentication::SignInDetails::UNKNOWN,
-        )
-        .await,
-        Err(Error::Unauthenticated)
-    ));
     let (renamed, fresh_session) = f.login(&new).await;
     assert_eq!(renamed.user_id, actor.user_id);
     assert_eq!(
@@ -176,7 +198,7 @@ async fn changing_email_requires_the_original_code_and_session_and_retires_old_c
         new
     );
     assert_eq!(
-        f.db.confirm_email_change(&fresh_session, &proof, Uuid::now_v7())
+        f.db.confirm_email_change(&session, code(&proof.code), Uuid::now_v7())
             .await,
         Err(Error::Invalid)
     );
@@ -191,14 +213,14 @@ async fn concurrent_email_changes_publish_one_destination_and_one_usable_code() 
     let (left, left_session) = f.login(&email).await;
     let (right, right_session) = f.login(&email).await;
     let (a, b) = (address(), address());
-    let (a_proof, b_proof) = (SystemSecrets.token(), SystemSecrets.token());
+    let (a_proof, b_proof) = (challenge(), challenge());
     let results = tokio::join!(
         f.db.issue_email_change(&left_session, &a, &a_proof),
         f.db.issue_email_change(&right_session, &b, &b_proof)
     );
     let (winner, loser, destination, session, proof) = match results {
-        (Ok(()), Err(Error::Conflict)) => (left, right, a, left_session, a_proof),
-        (Err(Error::Conflict), Ok(())) => (right, left, b, right_session, b_proof),
+        (Ok(()), Err(Error::Conflict)) => (left, right, a, &left_session, a_proof),
+        (Err(Error::Conflict), Ok(())) => (right, left, b, &right_session, b_proof),
         other => panic!("expected exactly one pending change: {other:?}"),
     };
     let pending = f.db.pending_email_change(&winner).await.unwrap().unwrap();
@@ -215,9 +237,15 @@ async fn concurrent_email_changes_publish_one_destination_and_one_usable_code() 
             .unwrap()
             .is_none()
     );
-    f.db.confirm_email_change(&session, &proof, Uuid::now_v7())
+    f.db.confirm_email_change(session, code(&proof.code), Uuid::now_v7())
         .await
         .unwrap();
+    for token in [&left_session, &right_session] {
+        assert_eq!(
+            f.db.current_account(token).await.unwrap().email,
+            destination
+        );
+    }
     assert_eq!(f.login(&destination).await.0.user_id, winner.user_id);
 }
 
@@ -227,11 +255,15 @@ async fn two_accounts_racing_for_one_verified_email_never_merge() {
     let (left, right, target) = (address(), address(), address());
     let (a, a_session) = f.login(&left).await;
     let (b, b_session) = f.login(&right).await;
-    let a_proof = f.proof(&a_session, &target).await;
-    let b_proof = f.proof(&b_session, &target).await;
+    let a_proof = f.request_change(&a_session, &target).await;
+    let b_proof = f.request_change(&b_session, &target).await;
     let (a_result, b_result) = tokio::join!(
-        f.db.confirm_email_change(&a_session, &a_proof, Uuid::now_v7()),
-        f.db.confirm_email_change(&b_session, &b_proof, Uuid::now_v7())
+        f.db.confirm_email_change(&a_session, code(&a_proof.code), Uuid::now_v7()),
+        f.db.confirm_email_change(
+            &b_session,
+            EmailChangeProof::Token(&b_proof.token),
+            Uuid::now_v7()
+        )
     );
     let (winner, loser, loser_session, loser_email, spent) = match (a_result, b_result) {
         (Ok(()), Err(Error::Conflict)) => (a, b, b_session, right, b_proof),
@@ -243,7 +275,7 @@ async fn two_accounts_racing_for_one_verified_email_never_merge() {
     let other = f.db.current_account(&loser_session).await.unwrap();
     assert_eq!((other.user_id, other.email), (loser.user_id, loser_email));
     assert_eq!(
-        f.db.confirm_email_change(&loser_session, &spent, Uuid::now_v7())
+        f.db.confirm_email_change(&loser_session, code(&spent.code), Uuid::now_v7())
             .await,
         Err(Error::Invalid)
     );
@@ -254,11 +286,11 @@ async fn racing_a_first_login_cannot_give_a_preexisting_proof_access_to_a_rename
     let f = Fixture::new().await;
     let (old, target) = (address(), address());
     let (original, session) = f.login(&old).await;
-    let change = f.proof(&session, &target).await;
+    let change = f.request_change(&session, &target).await;
     let login = f.login_link(&target).await;
     let contested_session = SystemSecrets.token();
     let (change_result, login_result) = tokio::join!(
-        f.db.confirm_email_change(&session, &change, Uuid::now_v7()),
+        f.db.confirm_email_change(&session, code(&change.code), Uuid::now_v7()),
         f.db.consume_login(
             LoginProof::Token(&login),
             &contested_session,
@@ -314,7 +346,7 @@ async fn recipient_discovery_switches_to_the_new_address_only_after_confirmation
         .await
         .unwrap();
     assert_conflict_preserves_delivered_invitation(&f, &actor, &session, &taken, old_id).await;
-    let proof = f.proof(&session, &new).await;
+    let proof = f.request_change(&session, &new).await;
     let old_offers = invites.received_invitations(&actor, None).await.unwrap();
     assert!(matches!(&old_offers[..], [offer] if offer.id == old_id));
     let organizations = Organizations::new(f.db.clone(), Arc::new(SystemIds));
@@ -325,7 +357,7 @@ async fn recipient_discovery_switches_to_the_new_address_only_after_confirmation
     assert_eq!(invites.received_invitations(&actor, None).await, Ok(vec![]));
     assert_eq!(invites.accept(&actor, old_id).await, Err(Error::NotFound));
     let correlation = Uuid::now_v7();
-    f.db.confirm_email_change(&session, &proof, correlation)
+    f.db.confirm_email_change(&session, code(&proof.code), correlation)
         .await
         .unwrap();
     f.assert_release_audit(&actor, correlation, &[(org, old_id)])
@@ -338,7 +370,8 @@ async fn recipient_discovery_switches_to_the_new_address_only_after_confirmation
         .set_archived(&admin, org.into(), false)
         .await
         .unwrap();
-    let (renamed, _) = f.login(&new).await;
+    // A new request with the very same cookie now sees only the new mailbox.
+    let renamed = f.db.authenticate(&session).await.unwrap();
     let new_offers = invites.received_invitations(&renamed, None).await.unwrap();
     assert!(matches!(&new_offers[..], [offer] if offer.id == new_id));
     let kept_admin: bool = sqlx::query_scalar(
@@ -381,9 +414,9 @@ async fn assert_conflict_preserves_delivered_invitation(
     old_id: InvitationId,
 ) {
     let conflict = Uuid::now_v7();
-    let unusable_proof = f.proof(session, taken).await;
+    let unusable_proof = f.request_change(session, taken).await;
     assert_eq!(
-        f.db.confirm_email_change(session, &unusable_proof, conflict)
+        f.db.confirm_email_change(session, code(&unusable_proof.code), conflict)
             .await,
         Err(Error::Conflict)
     );
@@ -402,22 +435,24 @@ async fn expired_proofs_disabled_accounts_and_stale_but_live_sessions_cannot_pub
     let f = Fixture::new().await;
     let (actor, session) = f.login(&address()).await;
     let target = address();
-    let proof = f.proof(&session, &target).await;
+    let proof = f.request_change(&session, &target).await;
     f.expire_change(&actor).await;
     assert!(f.db.pending_email_change(&actor).await.unwrap().is_none());
-    assert_eq!(
-        f.db.confirm_email_change(&session, &proof, Uuid::now_v7())
-            .await,
-        Err(Error::Invalid)
-    );
-    let proof = f.proof(&session, &target).await;
+    for expired in [code(&proof.code), EmailChangeProof::Token(&proof.token)] {
+        assert_eq!(
+            f.db.confirm_email_change(&session, expired, Uuid::now_v7())
+                .await,
+            Err(Error::Invalid)
+        );
+    }
+    let proof = f.request_change(&session, &target).await;
     sqlx::query("UPDATE users SET disabled=true WHERE id=$1")
         .bind(actor.user_id.into_uuid())
         .execute(&f.admin)
         .await
         .unwrap();
     assert_eq!(
-        f.db.confirm_email_change(&session, &proof, Uuid::now_v7())
+        f.db.confirm_email_change(&session, code(&proof.code), Uuid::now_v7())
             .await,
         Err(Error::Unauthenticated)
     );
@@ -441,7 +476,7 @@ async fn expired_proofs_disabled_accounts_and_stale_but_live_sessions_cannot_pub
     f.db.rotate(&session, &rotated).await.unwrap();
     assert!(f.db.current_account(&rotated).await.is_ok());
     assert_eq!(
-        f.db.issue_email_change(&rotated, &target, &SystemSecrets.token())
+        f.db.issue_email_change(&rotated, &target, &challenge())
             .await,
         Err(Error::RecentSignInRequired)
     );
@@ -450,9 +485,109 @@ async fn expired_proofs_disabled_accounts_and_stale_but_live_sessions_cannot_pub
         Err(Error::RecentSignInRequired)
     );
     // The already issued code is short lived, and rotation preserves the initiating session ID.
-    f.db.confirm_email_change(&rotated, &proof, Uuid::now_v7())
+    let before = f.db.list_sessions(&rotated, None).await.unwrap().remove(0);
+    f.db.confirm_email_change(&rotated, code(&proof.code), Uuid::now_v7())
         .await
         .unwrap();
+    let after = f.db.list_sessions(&rotated, None).await.unwrap().remove(0);
+    assert_eq!(after.id, before.id);
+    assert_eq!(after.created_at, before.created_at);
+    assert_eq!(after.expires_at, before.expires_at);
+    assert_eq!(after.device_label, before.device_label);
+    assert_eq!(after.country_code, before.country_code);
+    assert_eq!(
+        f.db.delete_account(&rotated, Uuid::now_v7()).await,
+        Err(Error::RecentSignInRequired)
+    );
+    // A delayed logout from before the rotation still reaches this browser.
+    f.db.revoke(&session).await.unwrap();
+    assert!(matches!(
+        f.db.authenticate(&rotated).await,
+        Err(Error::Unauthenticated)
+    ));
+}
+
+#[tokio::test]
+async fn email_change_codes_are_keyed_and_bound_to_the_proposed_mailbox_and_requesting_session() {
+    let support::TestDatabase { admin, runtime, db } = support::database().await;
+    let owner = support::sign_in(&db).await;
+    let other = support::sign_in_as(&db, &owner.email).await;
+    let target = address();
+    let proof = EmailChallenge {
+        token: SystemSecrets.token(),
+        code: "004219".into(),
+    };
+    db.issue_email_change(&owner.session, &target, &proof)
+        .await
+        .unwrap();
+    let wrong_key = Database::new(runtime, &[27; 32]).unwrap();
+    for (adapter, session) in [(&wrong_key, &owner.session), (db.as_ref(), &other.session)] {
+        assert_eq!(
+            adapter
+                .confirm_email_change(session, code(&proof.code), Uuid::now_v7())
+                .await,
+            Err(Error::Invalid)
+        );
+    }
+    let change_target = |email: String| {
+        sqlx::query("UPDATE email_change_proofs SET new_email=$2 WHERE user_id=$1")
+            .bind(owner.actor.user_id.into_uuid())
+            .bind(email)
+    };
+    change_target(address()).execute(&admin).await.unwrap();
+    assert_eq!(
+        db.confirm_email_change(&owner.session, code(&proof.code), Uuid::now_v7())
+            .await,
+        Err(Error::Invalid)
+    );
+    change_target(target.clone()).execute(&admin).await.unwrap();
+    db.confirm_email_change(&owner.session, code(&proof.code), Uuid::now_v7())
+        .await
+        .unwrap();
+    assert_eq!(
+        support::sign_in_as(&db, &target).await.actor.user_id,
+        owner.actor.user_id
+    );
+}
+
+#[tokio::test]
+async fn email_confirmation_budget_survives_failed_guesses_and_new_requests_in_other_sessions() {
+    let f = Fixture::new().await;
+    let old = address();
+    let (actor, first) = f.login(&old).await;
+    let (_, second) = f.login(&old).await;
+    let proof = f.request_change(&first, &address()).await;
+    let wrong = if proof.code == "000000" {
+        "000001"
+    } else {
+        "000000"
+    };
+    for _ in 0..5 {
+        assert_eq!(
+            f.db.confirm_email_change(&first, code(wrong), Uuid::now_v7())
+                .await,
+            Err(Error::Invalid)
+        );
+    }
+    f.expire_change(&actor).await;
+    let new = address();
+    let next = f.request_change(&second, &new).await;
+    for valid in [code(&next.code), EmailChangeProof::Token(&next.token)] {
+        assert_eq!(
+            f.db.confirm_email_change(&second, valid, Uuid::now_v7())
+                .await,
+            Err(Error::RateLimited)
+        );
+    }
+    assert_eq!(f.db.current_account(&second).await.unwrap().email, old);
+
+    sqlx::query("UPDATE auth_limits SET window_start=clock_timestamp()-interval '15 minutes' WHERE key_hash=$1")
+        .bind(infrastructure::postgres::token_hash(&format!("confirm-email-change:{}", actor.user_id)))
+        .execute(&f.admin).await.unwrap();
+    f.db.confirm_email_change(&second, code(&next.code), Uuid::now_v7())
+        .await
+        .unwrap();
+    assert_eq!(f.login(&new).await.0.user_id, actor.user_id);
 }
 
 #[tokio::test]
@@ -464,16 +599,16 @@ async fn changing_email_shares_the_mailbox_budget_and_limits_target_hopping() {
         f.login_link(&target).await;
     }
     assert_eq!(
-        f.db.issue_email_change(&session, &target, &SystemSecrets.token())
+        f.db.issue_email_change(&session, &target, &challenge())
             .await,
         Err(Error::RateLimited)
     );
     for _ in 0..4 {
-        f.proof(&session, &address()).await;
+        f.request_change(&session, &address()).await;
         f.expire_change(&actor).await;
     }
     assert_eq!(
-        f.db.issue_email_change(&session, &address(), &SystemSecrets.token())
+        f.db.issue_email_change(&session, &address(), &challenge())
             .await,
         Err(Error::RateLimited)
     );
@@ -486,7 +621,7 @@ async fn deletion_cannot_strand_a_tenant_and_erases_identity_but_not_audit() {
     let (actor, session) = f.login(&old).await;
     let (_, other_session) = f.login(&old).await;
     let pending_login = f.login_link(&old).await;
-    let pending_change = f.proof(&session, &address()).await;
+    let pending_change = f.request_change(&session, &address()).await;
     let (other, invitation, archived) = deletion_relationships(&f, &actor, &old).await;
     assert_eq!(
         f.db.deletion_blockers(&actor).await.unwrap(),
@@ -552,7 +687,7 @@ async fn deletion_cannot_strand_a_tenant_and_erases_identity_but_not_audit() {
     let (replacement, fresh) = f.login(&old).await;
     assert_ne!(replacement.user_id, actor.user_id);
     assert_eq!(
-        f.db.confirm_email_change(&fresh, &pending_change, Uuid::now_v7())
+        f.db.confirm_email_change(&fresh, code(&pending_change.code), Uuid::now_v7())
             .await,
         Err(Error::Invalid)
     );
@@ -829,7 +964,7 @@ async fn release_while_another_tenant_is_issuing(release: Release) {
         .await
         .unwrap();
     let proof = match release {
-        Release::Change => Some(f.proof(&session, &address()).await),
+        Release::Change => Some(f.request_change(&session, &address()).await),
         Release::Delete => None,
     };
 
@@ -855,7 +990,10 @@ async fn release_while_another_tenant_is_issuing(release: Release) {
     let correlation = Uuid::now_v7();
     let releasing = tokio::spawn(async move {
         match proof {
-            Some(proof) => db.confirm_email_change(&session, &proof, correlation).await,
+            Some(proof) => {
+                db.confirm_email_change(&session, code(&proof.code), correlation)
+                    .await
+            }
             None => db.delete_account(&session, correlation).await,
         }
     });
@@ -893,12 +1031,46 @@ async fn deletion_rechecks_grants_issued_by_an_undiscovered_organization() {
 }
 
 #[tokio::test]
-async fn self_invitation_waiting_on_email_change_cannot_use_the_retired_admin_session() {
+async fn logout_waiting_on_email_change_still_revokes_the_requesting_session() {
+    let f = Fixture::new().await;
+    let email = address();
+    let (_, session) = f.login(&email).await;
+    let proof = f.request_change(&session, &address()).await;
+    // Block the change at login invalidation, after it has locked the requesting session.
+    let mut gate = f.admin.begin().await.unwrap();
+    let blocker =
+        sqlx::query_scalar("SELECT pg_backend_pid() FROM magic_links WHERE email=$1 FOR UPDATE")
+            .bind(&email)
+            .fetch_one(&mut *gate)
+            .await
+            .unwrap();
+    let db = f.db.clone();
+    let original = session.clone();
+    let change = tokio::spawn(async move {
+        db.confirm_email_change(&original, code(&proof.code), Uuid::now_v7())
+            .await
+    });
+    let change_pid = blocked_backend(&f.admin, blocker).await;
+    let release = async {
+        blocked_backend(&f.admin, change_pid).await;
+        gate.commit().await.unwrap();
+    };
+    let (logout, ()) = tokio::join!(f.db.revoke(&session), release);
+    change.await.unwrap().unwrap();
+    logout.unwrap();
+    assert!(matches!(
+        f.db.authenticate(&session).await,
+        Err(Error::Unauthenticated)
+    ));
+}
+
+#[tokio::test]
+async fn self_invitation_waiting_on_email_change_cannot_grant_access_to_the_released_address() {
     let f = Fixture::new().await;
     let old = address();
     let (admin, session) = f.login(&old).await;
     let org = f.org(&admin).await;
-    let proof = f.proof(&session, &address()).await;
+    let proof = f.request_change(&session, &address()).await;
 
     let mut gate = f.admin.begin().await.unwrap();
     let holder: i32 =
@@ -909,10 +1081,10 @@ async fn self_invitation_waiting_on_email_change_cannot_use_the_retired_admin_se
             .unwrap();
     let db = f.db.clone();
     let change = tokio::spawn(async move {
-        db.confirm_email_change(&session, &proof, Uuid::now_v7())
+        db.confirm_email_change(&session, code(&proof.code), Uuid::now_v7())
             .await
     });
-    // Change holds the mailbox but cannot retire the admin/session yet. The
+    // Change holds the mailbox but cannot update the admin's address yet. The
     // invite's nonlocking precheck still sees a live admin in its own tenant.
     let change_pid = blocked_backend(&f.admin, holder).await;
     let invites = f.invites();

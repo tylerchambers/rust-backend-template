@@ -23,7 +23,7 @@ use std::sync::Arc;
 use tower::ServiceExt;
 #[derive(Default)]
 struct Mail {
-    email_change: std::sync::Mutex<Option<(String, String)>>,
+    email_change: std::sync::Mutex<Option<(String, String, String)>>,
     operator_code: std::sync::Mutex<Option<(String, String)>>,
     logins: std::sync::Mutex<Vec<String>>,
 }
@@ -32,15 +32,23 @@ impl LoginMailer for Mail {
     async fn send_login(
         &self,
         email: &str,
-        _: &application::authentication::LoginChallenge,
+        _: &application::authentication::EmailChallenge,
         _: application::authentication::LoginAudience,
     ) -> Result<(), Error> {
         self.logins.lock().unwrap().push(email.to_owned());
         Ok(())
     }
 
-    async fn send_email_change(&self, email: &str, proof: &str) -> Result<(), Error> {
-        *self.email_change.lock().unwrap() = Some((email.to_owned(), proof.to_owned()));
+    async fn send_email_change(
+        &self,
+        email: &str,
+        challenge: &application::authentication::EmailChallenge,
+    ) -> Result<(), Error> {
+        *self.email_change.lock().unwrap() = Some((
+            email.to_owned(),
+            challenge.token.clone(),
+            challenge.code.clone(),
+        ));
         Ok(())
     }
 }
@@ -1231,7 +1239,7 @@ fn assert_session_cookie_cleared(response: &axum::response::Response) {
 }
 
 #[tokio::test]
-async fn verified_email_change_and_account_deletion_clear_the_session_cookie() {
+async fn verified_email_change_keeps_the_session_cookie_and_deletion_clears_it() {
     let (_, db) = database().await;
     let mail = Arc::new(Mail::default());
     let app = test_app_with_mail(&db, mail.clone());
@@ -1278,7 +1286,7 @@ async fn verified_email_change_and_account_deletion_clear_the_session_cookie() {
         assert_eq!(issued.status(), expected);
     }
     assert_email_change_state(&app, &session, Some(&new_email)).await;
-    let (recipient, proof) = mail.email_change.lock().unwrap().take().unwrap();
+    let (recipient, proof, _) = mail.email_change.lock().unwrap().take().unwrap();
     assert_eq!(recipient, new_email);
     assert_eq!(db.current_account(&session).await.unwrap().email, old_email);
     let confirmed = app
@@ -1292,25 +1300,11 @@ async fn verified_email_change_and_account_deletion_clear_the_session_cookie() {
         .await
         .unwrap();
     assert_eq!(confirmed.status(), 204);
-    assert_session_cookie_cleared(&confirmed);
-    assert!(matches!(
-        db.current_account(&session).await,
-        Err(Error::Unauthenticated)
-    ));
-
-    let session = secret.token();
-    let login = db.issue_login(&new_email, &secret).await.unwrap().0.token;
-    assert_eq!(
-        db.consume_login(
-            LoginProof::Token(&login),
-            &session,
-            application::authentication::SignInDetails::UNKNOWN
-        )
-        .await
-        .unwrap()
-        .user_id,
-        actor.user_id
-    );
+    assert!(!confirmed.headers().contains_key("set-cookie"));
+    let current = db.current_account(&session).await.unwrap();
+    assert_eq!(current.user_id, actor.user_id);
+    assert_eq!(current.email, new_email);
+    assert_email_change_state(&app, &session, None).await;
     let deleted = app
         .oneshot(request("DELETE", "/v1/me", &session, Body::empty()))
         .await
@@ -1540,6 +1534,115 @@ async fn confirmation_requires_exactly_one_complete_proof_and_six_ascii_digits()
     }
 }
 
+async fn pending_email_change(
+    app: &axum::Router,
+    mail: &Mail,
+    session: &str,
+) -> (String, String, String) {
+    let email = format!("{}@example.test", uuid::Uuid::now_v7());
+    let response = app
+        .clone()
+        .oneshot(protected_post(
+            "/v1/me/email/request",
+            Some(session),
+            None,
+            &serde_json::json!({"email": email}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 202);
+    let challenge = mail.email_change.lock().unwrap().take().unwrap();
+    assert_eq!(challenge.0, email);
+    challenge
+}
+
+#[tokio::test]
+async fn email_change_requires_exactly_one_proof_and_accepts_the_mailed_code() {
+    let (_, db) = database().await;
+    let mail = Arc::new(Mail::default());
+    let app = test_app_with_mail(&db, mail.clone());
+    let (session, _) = signed_in(&db).await;
+    let (email, token, code) = pending_email_change(&app, &mail, &session).await;
+    for (body, expected) in [
+        (serde_json::json!({}), 422),
+        (serde_json::json!([token]), 422),
+        (serde_json::json!([code]), 422),
+        (serde_json::json!({"token":token, "code":code}), 422),
+        (serde_json::json!({"token":token, "extra":true}), 422),
+        (serde_json::json!({"email":email, "code":code}), 422),
+        (serde_json::json!({"code":123_456}), 422),
+        (serde_json::json!({"code":"１２３４５６"}), 400),
+        (serde_json::json!({"code":"12345"}), 400),
+        (serde_json::json!({"code":"1234567"}), 400),
+        (serde_json::json!({"code":"12345a"}), 400),
+        (serde_json::json!({"token":"A".repeat(64)}), 400),
+        (serde_json::json!({"token":"a".repeat(63)}), 400),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(protected_post(
+                "/v1/me/email/confirm",
+                Some(&session),
+                None,
+                &body,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+        assert!(!response.headers().contains_key("set-cookie"));
+    }
+    assert_email_change_state(&app, &session, Some(&email)).await;
+    let confirmed = app
+        .oneshot(protected_post(
+            "/v1/me/email/confirm",
+            Some(&session),
+            None,
+            &serde_json::json!({"code":code}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(confirmed.status(), 204);
+    assert!(!confirmed.headers().contains_key("set-cookie"));
+    assert_eq!(db.current_account(&session).await.unwrap().email, email);
+}
+
+#[tokio::test]
+async fn email_change_link_and_code_share_five_confirmation_attempts() {
+    let (_, db) = database().await;
+    let mail = Arc::new(Mail::default());
+    let app = test_app_with_mail(&db, mail.clone());
+    let (session, _) = signed_in(&db).await;
+    let (email, token, code) = pending_email_change(&app, &mail, &session).await;
+    let wrong_code = if code == "000000" { "000001" } else { "000000" };
+    for _ in 0..5 {
+        let rejected = app
+            .clone()
+            .oneshot(protected_post(
+                "/v1/me/email/confirm",
+                Some(&session),
+                None,
+                &serde_json::json!({"code":wrong_code}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), 400);
+        assert_eq!(error_code(rejected).await, "invalid_input");
+    }
+    let limited = app
+        .clone()
+        .oneshot(protected_post(
+            "/v1/me/email/confirm",
+            Some(&session),
+            None,
+            &serde_json::json!({"token":token}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(limited.status(), 429);
+    assert_eq!(error_code(limited).await, "rate_limited");
+    assert_email_change_state(&app, &session, Some(&email)).await;
+}
+
 async fn error_code(response: axum::response::Response) -> serde_json::Value {
     let bytes = axum::body::to_bytes(response.into_body(), 1024)
         .await
@@ -1675,7 +1778,7 @@ async fn sign_in_email_is_sent_only_after_a_passing_captcha() {
 }
 
 #[tokio::test]
-async fn email_change_code_is_sent_only_after_a_passing_captcha() {
+async fn email_change_challenge_is_sent_only_after_a_passing_captcha() {
     let (admin, db) = database().await;
     let mail = Arc::new(Mail::default());
     let captcha = FakeCaptcha::new(Ok(()));

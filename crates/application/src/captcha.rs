@@ -19,7 +19,7 @@ pub const MAX_TOKEN_LEN: usize = 8192;
 pub enum CaptchaAction {
     /// Request a sign-in email (also registration and account recovery).
     SignIn,
-    /// Send a confirmation code to a proposed new sign-in address.
+    /// Send a confirmation link and code to a proposed new sign-in address.
     EmailChange,
     /// Email an organization invitation to a recipient.
     Invitation,

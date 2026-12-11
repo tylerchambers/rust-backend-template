@@ -19,7 +19,11 @@ import {
 } from "react";
 import { useAuthentication, useSessionNotifier } from "../application/backend";
 import { useCaptcha } from "../application/captcha";
-import { authenticationMessage } from "../infrastructure/authentication";
+import { useEmailChangeLink } from "../application/emailChangeLink";
+import {
+	authenticationMessage,
+	signedOutEmailChange,
+} from "../infrastructure/authentication";
 import { CaptchaField } from "./CaptchaField";
 
 type Step = "request" | "sent" | "manual";
@@ -31,12 +35,17 @@ export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 	const id = useId();
 	const [step, setStep] = useState<Step>("request");
 	const [email, setEmail] = useState("");
-	const [error, setError] = useState("");
+	const [error, setError] = useState<{ title: string; message: string } | null>(
+		null,
+	);
 	const [pending, setPending] = useState(false);
 	const submitting = useRef(false);
 	const emailInput = useRef<HTMLInputElement>(null);
 	const codeInput = useRef<HTMLInputElement>(null);
 	const previousStep = useRef(step);
+	useEmailChangeLink(() =>
+		setError({ title: "Email not changed", message: signedOutEmailChange }),
+	);
 	useEffect(() => {
 		if (previousStep.current !== step) {
 			const field =
@@ -55,7 +64,7 @@ export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 		const code = new FormData(event.currentTarget).get("code");
 		submitting.current = true;
 		setPending(true);
-		setError("");
+		setError(null);
 		try {
 			if (step === "request") {
 				try {
@@ -74,7 +83,11 @@ export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 				window.location.reload();
 			}
 		} catch (cause) {
-			setError(authenticationMessage(cause));
+			setError({
+				title:
+					step === "request" ? "Could not send email" : "Sign-in not confirmed",
+				message: authenticationMessage(cause),
+			});
 		} finally {
 			submitting.current = false;
 			setPending(false);
@@ -102,7 +115,7 @@ export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 			<CardContent>
 				<form
 					onSubmit={submit}
-					onChange={() => error && setError("")}
+					onChange={() => error && setError(null)}
 					className="space-y-4"
 				>
 					{step !== "sent" && (
@@ -142,16 +155,7 @@ export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 					{step === "request" && (
 						<CaptchaField captcha={captcha} disabled={pending} />
 					)}
-					{error && (
-						<QueryErrorAlert
-							title={
-								step === "request"
-									? "Could not send email"
-									: "Sign-in not confirmed"
-							}
-							message={error}
-						/>
-					)}
+					{error && <QueryErrorAlert {...error} />}
 					<FormActions>
 						<Button
 							type="submit"
@@ -167,7 +171,7 @@ export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 							variant="outline"
 							disabled={pending}
 							onClick={() => {
-								setError("");
+								setError(null);
 								setStep(step === "request" ? "manual" : "request");
 							}}
 						>

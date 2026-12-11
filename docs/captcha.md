@@ -18,7 +18,7 @@ through `POST /v1/auth/request`, which emails a link and a six-digit code.
 | Operation | Why |
 | --- | --- |
 | `POST /v1/auth/request` | **Registration, sign-in and recovery.** An unauthenticated caller can make us email any address. A new address gets a welcome email, so this endpoint also starts registration. Each request also issues a fresh code for the confirmation step. Budgets limit volume per mailbox and per source but cannot tell a script from a person, and a botnet gets past per-source limits. |
-| `POST /v1/me/email/request` | **Email change.** Sends a code to an address the caller chooses, which may belong to someone else. A recent sign-in and one pending change per account limit this. Without CAPTCHA, a script holding many cheap accounts could still mail arbitrary addresses. |
+| `POST /v1/me/email/request` | **Email change.** Sends a link and code to an address the caller chooses, which may belong to someone else. A recent sign-in and one pending change per account limit this. Without CAPTCHA, a script holding many cheap accounts could still mail arbitrary addresses. |
 | `POST /v1/organizations/{id}/invitations` | **Invitations.** Sends mail to a third party. Budgets per organization and per recipient exist, but one account can create any number of organizations. Invitation spam is a common way to abuse a SaaS product. |
 
 There is no separate "resend" endpoint. Resending a sign-in email or an
@@ -37,8 +37,9 @@ no password to stuff:
   CAPTCHA is therefore worth at most five guesses, out of one million codes. A
   second CAPTCHA at confirmation would add friction to the emailed link and
   would not reduce that bound much.
-- `POST /v1/me/email/confirm` needs a live session and a single-use proof
-  delivered to the new mailbox.
+- `POST /v1/me/email/confirm` accepts the link token or six-digit code sent
+  to the new mailbox, only in the requesting session. Each account gets five
+  confirmation attempts per fifteen minutes across both options.
 
 Conditional enforcement needs failure signals, and the per-mailbox counters
 already provide them. If a password or another long-lived guessable credential

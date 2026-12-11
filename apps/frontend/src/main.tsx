@@ -4,6 +4,10 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BackendContext } from "./application/backend";
+import {
+	captureEmailChangeLinks,
+	EmailChangeLinks,
+} from "./application/emailChangeLink";
 import { createWorkspaceRouter } from "./bootstrap/router";
 import { identityQueryKey } from "./infrastructure/authentication";
 import { BrowserSessionNotifier } from "./infrastructure/browser";
@@ -36,15 +40,16 @@ const services = createWorkspaceServices({
 	},
 });
 
-// The sign-in fragment is a credential, not a workspace route.
-const pathname = window.location.pathname;
+// Capture credentials before the workspace router reads browser history.
 const page =
-	pathname === "/sign-in" ? (
+	window.location.pathname === "/sign-in" ? (
 		<ProjectDesk homeHref="/">
 			<ConfirmSignIn />
 		</ProjectDesk>
 	) : (
-		<RouterProvider router={createWorkspaceRouter()} />
+		<EmailChangeLinks.Provider value={captureEmailChangeLinks()}>
+			<RouterProvider router={createWorkspaceRouter()} />
+		</EmailChangeLinks.Provider>
 	);
 
 createRoot(root).render(

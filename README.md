@@ -63,9 +63,11 @@ change your sign-in address, review devices, or delete your account. Under
 **Appearance**, turn **Dark mode** on or off for this browser. Account deletion
 lists organizations where you're the only active admin. Transfer admin access
 in Settings, or delete the organization if you're its only member. Request
-one email change at a time, then enter the code sent to
-the new address in the browser session that requested it. Use `localhost`
-consistently: the frontend and [API](http://localhost:58039/openapi.json)
+one email change at a time. In the browser where you requested the change,
+open the link sent to the new address or enter the six-digit code in Account
+settings. Both expire after ten minutes. You stay signed in on all your
+devices. To sign out a device, go to **Sessions** in Account settings.
+Use `localhost` consistently: the frontend and [API](http://localhost:58039/openapi.json)
 share the origin and cookies. Development email stays in the capture service.
 
 Open [Administration](http://admin.localhost:58039/) to sign in as a platform

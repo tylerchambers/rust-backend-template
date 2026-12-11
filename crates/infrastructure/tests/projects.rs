@@ -43,9 +43,8 @@ async fn project_policy_concurrency_and_organization_atomicity() {
         project: Uuid::now_v7().into(),
     });
     let invalid = Actor {
-        correlation_id: Uuid::now_v7(),
-        user_id: actor.user_id,
         session_id: Uuid::now_v7().into(),
+        ..actor
     };
     assert!(
         Organizations::new(db.clone(), ids.clone())

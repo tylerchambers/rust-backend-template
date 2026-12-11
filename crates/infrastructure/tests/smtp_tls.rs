@@ -4,7 +4,7 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
-use application::authentication::{LoginAudience, LoginChallenge, LoginMailer};
+use application::authentication::{EmailChallenge, LoginAudience, LoginMailer};
 use infrastructure::smtp::SmtpMailer;
 #[tokio::test]
 async fn production_smtp_requires_verified_starttls_and_delivers_to_capture() {
@@ -20,7 +20,7 @@ async fn production_smtp_requires_verified_starttls_and_delivers_to_capture() {
         Some(&ca),
     )
     .unwrap();
-    let challenge = LoginChallenge {
+    let challenge = EmailChallenge {
         token: "tls-test-only-not-an-actual-login-token".into(),
         code: "000042".into(),
     };

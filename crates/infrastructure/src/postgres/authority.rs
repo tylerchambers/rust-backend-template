@@ -28,6 +28,8 @@ pub(crate) async fn lock_actor(
 
 /// Recheck time-sensitive authority in a fresh statement after all lock waits.
 /// Caller must already hold the identity and session locks until publication.
+/// An email change invalidates the old invocation, not the browser's session.
+/// In particular, a waiting self-invitation must not go to a released mailbox.
 pub(crate) async fn live_email(
     tx: &mut Transaction<'_, Postgres>,
     actor: &Actor,
@@ -36,7 +38,7 @@ pub(crate) async fn live_email(
         r"
         SELECT u.email
         FROM users u JOIN sessions s ON s.user_id=u.id
-        WHERE u.id=$1 AND s.id=$2
+        WHERE u.id=$1 AND s.id=$2 AND u.verified_at=$3
         AND ",
         live_session_predicate!("s.", "u."),
         r"
@@ -44,6 +46,7 @@ pub(crate) async fn live_email(
     ))
     .bind(actor.user_id.into_uuid())
     .bind(actor.session_id.into_uuid())
+    .bind(jiff_sqlx::Timestamp::from(actor.email_verified_at))
     .fetch_optional(&mut **tx)
     .await
     .map_err(storage)

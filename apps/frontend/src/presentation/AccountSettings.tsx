@@ -1,4 +1,8 @@
-import { LoadingNotice, QueryErrorAlert } from "@repo/ui/components/feedback";
+import {
+	LoadingNotice,
+	QueryErrorAlert,
+	StatusNotice,
+} from "@repo/ui/components/feedback";
 import { FormField } from "@repo/ui/components/form-field";
 import { StackedForm } from "@repo/ui/components/form-layout";
 import { SettingsSection } from "@repo/ui/components/page-header";
@@ -34,11 +38,17 @@ function RequestEmailForm({
 				}
 			}}
 		>
-			<FormField id={id} label="New sign-in email" required>
+			<FormField
+				id={id}
+				label="New sign-in email"
+				description="We’ll send a confirmation link and a six-digit code to this address. Use either one in this browser."
+				required
+			>
 				<Input
 					id={id}
 					type="email"
 					autoComplete="email"
+					aria-describedby={`${id}-description`}
 					required
 					value={email}
 					disabled={disabled}
@@ -50,7 +60,7 @@ function RequestEmailForm({
 				type="submit"
 				disabled={disabled || !email.trim() || !captcha.token}
 			>
-				Send confirmation code
+				Send confirmation email
 			</Button>
 		</StackedForm>
 	);
@@ -61,39 +71,44 @@ function ConfirmEmailForm({
 	onConfirm,
 }: {
 	disabled: boolean;
-	onConfirm: (proof: string) => void;
+	onConfirm: (code: string) => void;
 }): JSX.Element {
 	const id = useId();
-	const [proof, setProof] = useState("");
+	const [code, setCode] = useState("");
+	const valid = /^[0-9]{6}$/.test(code);
 	return (
 		<StackedForm
 			compact
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (!disabled && proof.trim()) {
-					onConfirm(proof.trim());
-					setProof("");
+				if (!disabled && valid) {
+					onConfirm(code);
+					setCode("");
 				}
 			}}
 		>
 			<FormField
 				id={id}
 				label="Confirmation code"
-				description="Confirming signs out all sessions. Sign in again with your new address."
+				description="You’ll stay signed in on all your devices."
 				required
 			>
 				<Input
 					id={id}
-					type="password"
+					name="code"
+					type="text"
+					inputMode="numeric"
 					autoComplete="one-time-code"
+					pattern="[0-9]{6}"
+					maxLength={6}
 					required
-					value={proof}
+					value={code}
 					disabled={disabled}
 					aria-describedby={`${id}-description`}
-					onChange={(event) => setProof(event.target.value)}
+					onChange={(event) => setCode(event.target.value)}
 				/>
 			</FormField>
-			<Button type="submit" disabled={disabled || !proof.trim()}>
+			<Button type="submit" disabled={disabled || !valid}>
 				Confirm email change
 			</Button>
 		</StackedForm>
@@ -101,7 +116,12 @@ function ConfirmEmailForm({
 }
 
 export function AccountSettings(): JSX.Element {
-	const { account, changeState, request, confirm } = useAccountSettings();
+	const { account, changeState, request, confirm, submitProof } =
+		useAccountSettings();
+	// A link can confirm the change in another tab. Wait for the verified
+	// account to update rather than relying on this tab's mutation result.
+	const [previousEmail, setPreviousEmail] = useState(account.email);
+	const changed = account.email !== previousEmail && changeState.data === null;
 	const verifying = useSessionVerifying();
 	const disabled = verifying || request.isPending || confirm.isPending;
 	return (
@@ -109,6 +129,9 @@ export function AccountSettings(): JSX.Element {
 			title="Sign-in email"
 			description={`Current verified address: ${account.email}`}
 		>
+			{changed && (
+				<StatusNotice message="Sign-in email updated. Use your new address the next time you sign in." />
+			)}
 			{changeState.isError ? (
 				<QueryErrorAlert
 					title="Could not check for a pending email change"
@@ -122,6 +145,7 @@ export function AccountSettings(): JSX.Element {
 				<RequestEmailForm
 					disabled={disabled}
 					onRequest={(email, captchaToken) => {
+						setPreviousEmail(account.email);
 						confirm.reset();
 						request.mutate({ email, captchaToken });
 					}}
@@ -132,11 +156,15 @@ export function AccountSettings(): JSX.Element {
 						<AlertDescription>
 							<p className="wrap-anywhere">
 								{changeState.data.requestedInThisSession
-									? `Check ${changeState.data.email} for your confirmation code.`
-									: `A change to ${changeState.data.email} is pending. Enter the code in the browser where you requested it.`}{" "}
-								The code expires at{" "}
+									? `Open the link we emailed to ${changeState.data.email} in this browser, or enter the six-digit code below.`
+									: `A change to ${changeState.data.email} is pending. Open the link or enter the six-digit code in the browser where you requested the change.`}{" "}
+								The link and code expire at{" "}
 								<time dateTime={changeState.data.expiresAt}>
-									{new Date(changeState.data.expiresAt).toLocaleTimeString()}
+									{/* Intl truncates the omitted seconds, so the shown time never overstates validity. */}
+									{new Date(changeState.data.expiresAt).toLocaleTimeString([], {
+										hour: "numeric",
+										minute: "2-digit",
+									})}
 								</time>
 								.
 							</p>
@@ -146,21 +174,18 @@ export function AccountSettings(): JSX.Element {
 						<ConfirmEmailForm
 							key={changeState.data.expiresAt}
 							disabled={disabled}
-							onConfirm={(proof) => {
-								request.reset();
-								confirm.mutate(proof);
-							}}
+							onConfirm={(code) => submitProof({ code })}
 						/>
 					)}
 				</>
 			)}
-			{request.isError && (
+			{!changed && request.isError && (
 				<QueryErrorAlert
 					title="Email change request"
 					message={authenticationMessage(request.error)}
 				/>
 			)}
-			{confirm.isError && (
+			{!changed && confirm.isError && (
 				<QueryErrorAlert
 					title="Email not changed"
 					message={authenticationMessage(confirm.error)}

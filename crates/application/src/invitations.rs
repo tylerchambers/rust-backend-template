@@ -1,6 +1,6 @@
 use crate::{
     Actor, CaptchaAction, CaptchaPass,
-    authentication::{LoginAudience, LoginChallenge, RateLimitKey, SecurityLimiter},
+    authentication::{EmailChallenge, LoginAudience, RateLimitKey, SecurityLimiter},
     transaction::{NotifyingTenantTransaction, TenantTransaction},
 };
 use async_trait::async_trait;
@@ -14,7 +14,7 @@ pub struct InvitationDelivery {
     pub organization_name: String,
     pub inviter_name: String,
     pub audience: LoginAudience,
-    pub challenge: LoginChallenge,
+    pub challenge: EmailChallenge,
 }
 
 #[async_trait]

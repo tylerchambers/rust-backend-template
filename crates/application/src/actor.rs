@@ -8,4 +8,6 @@ pub struct Actor {
     pub correlation_id: Uuid,
     pub user_id: UserId,
     pub session_id: SessionId,
+    /// Bind this invocation, not the session, to the verified mailbox it started with.
+    pub email_verified_at: jiff::Timestamp,
 }

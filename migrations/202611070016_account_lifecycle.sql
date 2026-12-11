@@ -8,6 +8,7 @@ CREATE TABLE email_change_proofs (
     session_id uuid NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     new_email text NOT NULL CHECK (new_email=lower(new_email)),
     token_hash bytea NOT NULL UNIQUE CHECK (octet_length(token_hash)=32),
+    code_mac bytea NOT NULL CHECK (octet_length(code_mac)=32),
     expires_at timestamptz NOT NULL DEFAULT (clock_timestamp()+interval '10 minutes')
 );
 GRANT SELECT,INSERT,UPDATE,DELETE ON email_change_proofs TO template_app;
