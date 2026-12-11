@@ -92,4 +92,11 @@
   - Notification paging replaced a hand-rolled `rows.length === API_PAGE_SIZE` composite cursor with `nextPageCursor(rows, getter)`.
   - Anti-regression: `tests/workspace.test.mjs` forbids per-call `redirect`/`cache: "no-store"`, hand-written `x-csrf-token` and manual page-boundary checks in app sources (negative probe verified). The SDK unit test asserts every request is `no-store` and `redirect: "error"`.
   - Verification: `just check-frontend` PASS (88 tests); workspace rules PASS. No backend change.
+- **R13 — One test-database fixture; adapter tests run under RLS**: `done`
+  - Added `crates/infrastructure/tests/support` (`database()`, `admin_pool()`, `runtime_pool()`, `sign_in`/`sign_in_as`, `mailbox()`, `LOGIN_CODE_KEY`). Adapters always run on the runtime role (`DATABASE_URL`, subject to FORCE RLS as in production). The superuser pool is named `admin` and used only for migrations, seeding and cross-tenant assertions.
+  - Fidelity fix: 9 test files (17 constructions) had built `Database` on the superuser pool, which bypasses RLS, so their adapter calls could not detect a policy bug. All now run as the runtime role, and the River worker tests run as the role the worker uses. Assertions that relied on the bypass now name `admin`, including the "illegal invitation transition is rejected even for the owner" checks, which would otherwise become silent zero-row no-ops.
+  - Deleted 7 copies of the sign-in helper and 14 hand-rolled connect, migrate and construct setups. `Database.pool` is now `pub(crate)` (only tests reached into it).
+  - Anti-regression: `tests/workspace.test.mjs` forbids direct `TEST_DATABASE_URL`/`DATABASE_URL` reads and ad-hoc `Database::new(.., &[17; 32])` in infrastructure tests outside `support`. `rls.rs` is exempt because it needs one connection that switches roles. A negative probe confirmed the rule fires.
+  - Follow-up (open, R14 candidate): `crates/api/tests/http.rs` still builds its adapters on the superuser pool, including the operator issuer pool. Moving it to the runtime role needs an issuer-role connection in the test environment (`template_operator_issuer`).
+  - Verification: `just check-backend` PASS; DB-backed suite PASS (31 suites, 98 tests).
 

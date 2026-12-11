@@ -4,36 +4,25 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
+mod support;
+
 use application::Actor;
 use application::Organizations;
-use application::Secrets;
-use application::authentication::LoginProof;
-use application::authentication::{IdentityRepository, SignInDetails};
+use application::authentication::IdentityRepository;
 use application::memberships::Memberships;
 use domain::Error;
 use infrastructure::postgres::Database;
-use infrastructure::system::{SystemIds, SystemSecrets};
+use infrastructure::system::SystemIds;
 use std::sync::Arc;
 use uuid::Uuid;
 
-async fn sign_in(db: &Database, email: &str) -> (Actor, String) {
-    let session = SystemSecrets.token();
-    let link = db.issue_login(email, &SystemSecrets).await.unwrap().0.token;
-    let actor = db
-        .consume_login(LoginProof::Token(&link), &session, SignInDetails::UNKNOWN)
-        .await
-        .unwrap();
-    (actor, session)
-}
-
 #[tokio::test]
 async fn membership_changes_require_a_live_admin_and_only_real_changes_retire_sessions() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool.clone(), &[17; 32]).unwrap());
-    let (actor, session) = sign_in(&db, &format!("{}@example.test", Uuid::now_v7())).await;
+    let support::TestDatabase {
+        admin: pool, db, ..
+    } = support::database().await;
+    let support::SignedIn { actor, session, .. } =
+        support::sign_in_as(&db, &format!("{}@example.test", Uuid::now_v7())).await;
     let organizations = Organizations::new(db.clone(), Arc::new(SystemIds));
     let org = organizations
         .create(&actor, "Memberships".into())
@@ -53,7 +42,11 @@ async fn membership_changes_require_a_live_admin_and_only_real_changes_retire_se
         .execute(&pool)
         .await
         .unwrap();
-    let (member, target_session) = sign_in(&db, &format!("{target}@example.test")).await;
+    let support::SignedIn {
+        actor: member,
+        session: target_session,
+        ..
+    } = support::sign_in_as(&db, &format!("{target}@example.test")).await;
     let other_org = organizations
         .create(&member, "Other tenant".into())
         .await
@@ -145,7 +138,7 @@ async fn assert_disabled_admin_and_pending_invitation_revocation(
     // Removing a member must revoke their pending invitations in the same
     // transaction so a pending admin invite cannot resurrect or escalate them.
     let rejoin_email = format!("{}@example.test", Uuid::now_v7());
-    let (rejoin_member, _) = sign_in(db, &rejoin_email).await;
+    let rejoin_member = support::sign_in_as(db, &rejoin_email).await.actor;
     sqlx::query("INSERT INTO memberships(organization_id,user_id,is_admin) VALUES($1,$2,false)")
         .bind(org.into_uuid())
         .bind(rejoin_member.user_id.into_uuid())

@@ -56,7 +56,7 @@ fn test_state(db: &Arc<Database>, mail: Arc<Mail>) -> api::State {
     let operator_auth = application::OperatorAuthentication::new(
         Arc::new(infrastructure::postgres::OperatorIdentity::new(
             db.as_ref().clone(),
-            Some(db.pool.clone()),
+            Some(sqlx::PgPool::connect_lazy(&std::env::var("TEST_DATABASE_URL").unwrap()).unwrap()),
         )),
         Arc::new(OperatorMailQueue::start(mail.clone())),
         secrets.clone(),

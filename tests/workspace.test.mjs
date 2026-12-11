@@ -132,3 +132,18 @@ test("browser apps do not restate SDK transport or paging policy", async () => {
 		}
 	}
 });
+
+// `crates/infrastructure/tests/support` owns test database access: adapters run
+// on the RLS-enforced runtime role and the superuser pool is explicit. Only the
+// raw RLS tests, which need a single connection that switches roles, connect directly.
+test("infrastructure integration tests obtain databases through the shared fixture", async () => {
+	const direct =
+		/env::var\("(?:TEST_)?DATABASE_URL"\)|Database::new\([^)]*&\[17; 32\]/;
+	const exempt = new Set(["rls.rs"]);
+	for await (const file of new Bun.Glob(
+		"crates/infrastructure/tests/*.rs",
+	).scan()) {
+		if (exempt.has(file.split("/").at(-1))) continue;
+		expect(direct.test(await Bun.file(file).text()), file).toBe(false);
+	}
+});

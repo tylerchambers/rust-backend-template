@@ -4,15 +4,15 @@
     reason = "Test setup and assertions must fail immediately on unexpected errors"
 )]
 
+mod support;
+
 use application::Actor;
 use application::Organizations;
-use application::authentication::IdentityRepository;
-use application::authentication::LoginProof;
+use application::Projects;
 use application::projects::ProjectCache;
-use application::{Projects, Secrets};
 use domain::{Error, OrganizationId, Project};
 use infrastructure::postgres::Database;
-use infrastructure::system::{SystemClock, SystemIds, SystemSecrets};
+use infrastructure::system::{SystemClock, SystemIds};
 use std::sync::Arc;
 use uuid::Uuid;
 struct FixedIds {
@@ -34,26 +34,10 @@ impl application::IdGenerator for FixedIds {
     }
 }
 
-async fn sign_in(db: &Database) -> Actor {
-    let link = db
-        .issue_login(&format!("{}@example.test", Uuid::now_v7()), &SystemSecrets)
-        .await
-        .unwrap()
-        .0
-        .token;
-    db.consume_login(
-        LoginProof::Token(&link),
-        &SystemSecrets.token(),
-        application::authentication::SignInDetails::UNKNOWN,
-    )
-    .await
-    .unwrap()
-}
-
 #[tokio::test]
 async fn project_policy_concurrency_and_organization_atomicity() {
     let (pool, db) = project_database().await;
-    let actor = sign_in(&db).await;
+    let actor = support::sign_in(&db).await.actor;
     let ids = Arc::new(FixedIds {
         organization: Uuid::now_v7().into(),
         project: Uuid::now_v7().into(),
@@ -100,7 +84,7 @@ async fn project_policy_concurrency_and_organization_atomicity() {
             .await,
         Err(Error::Forbidden)
     ));
-    let member = sign_in(&db).await;
+    let member = support::sign_in(&db).await.actor;
     sqlx::query("INSERT INTO memberships(organization_id,user_id,is_admin) VALUES($1,$2,false)")
         .bind(org.into_uuid())
         .bind(member.user_id.into_uuid())
@@ -152,19 +136,13 @@ async fn project_policy_concurrency_and_organization_atomicity() {
 }
 
 async fn project_database() -> (sqlx::PgPool, Arc<Database>) {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let runtime = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    (pool, Arc::new(Database::new(runtime, &[17; 32]).unwrap()))
+    let support::TestDatabase { admin, db, .. } = support::database().await;
+    (admin, db)
 }
 
 async fn project_workspace() -> (sqlx::PgPool, Arc<Database>, Projects, Actor, OrganizationId) {
     let (pool, db) = project_database().await;
-    let actor = sign_in(&db).await;
+    let actor = support::sign_in(&db).await.actor;
     let org = Organizations::new(db.clone(), Arc::new(SystemIds))
         .create(&actor, "Lifecycle".into())
         .await
@@ -191,7 +169,7 @@ impl ProjectCache for StalePage {
 #[tokio::test]
 async fn archive_transitions_require_live_authority_and_version_even_with_stale_cache() {
     let (pool, db, projects, admin, org) = project_workspace().await;
-    let member = sign_in(&db).await;
+    let member = support::sign_in(&db).await.actor;
     sqlx::query("INSERT INTO memberships(organization_id,user_id,is_admin) VALUES($1,$2,false)")
         .bind(org.into_uuid())
         .bind(member.user_id.into_uuid())
@@ -342,7 +320,7 @@ async fn competing_rename_and_archive_cannot_both_commit_the_reviewed_version() 
 #[tokio::test]
 async fn search_pages_literal_indexed_names_and_returns_only_the_authorized_tenant() {
     let (pool, db, projects, actor, org) = project_workspace().await;
-    let stranger = sign_in(&db).await;
+    let stranger = support::sign_in(&db).await.actor;
     let other = Organizations::new(db, Arc::new(SystemIds))
         .create(&stranger, "Hidden".into())
         .await
