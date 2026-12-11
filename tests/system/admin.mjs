@@ -82,7 +82,7 @@ async function switchOperators(context, admin) {
 		// Headless pages stay visible. Deliver the browser's visibility notification
 		// explicitly, but let the actual identity endpoint answer it.
 		await admin.evaluate(() =>
-			window.dispatchEvent(new Event("visibilitychange")),
+			document.dispatchEvent(new Event("visibilitychange")),
 		);
 		await checking.waitFor();
 		await dialog.waitFor({ state: "hidden" });

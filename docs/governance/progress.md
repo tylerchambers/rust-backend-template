@@ -113,4 +113,17 @@ Rejected as not entropy (Deletion Test or different semantics):
 - `NotFound`/`SessionGate`/`SignIn` in both SPAs: app-specific copy and destinations, so this belongs to P6 (UX parity), not mechanical duplication.
 - Configuration is already centralized in `bootstrap::config` (192 lines). Apps only add their own surface-specific keys.
 
-No safe, high-value refactor remains without a product decision. Open items: P3 (decompose `IdentityRepository`), P4 (authority lock-ladder typestate), P5 (`ADMIN_ORIGIN` without `OPERATOR_ISSUER_PASSWORD` fail-fast), P6 (copy/UX parity).
+No safe, high-value refactor remained without a product decision. The user then delegated P3–P5 and approved P6; see below.
+
+### Session 2: delegated decisions (P3–P6)
+- **Dev database**: recreated the `rust-backend-template` compose stack (`down -v`, including the Redis profile). `just check-db` now passes against it: 98/98. Run from a worktree with `COMPOSE_PROJECT_NAME=rust-backend-template`, or compose creates a second stack on the same ports.
+- **P6 (`1dec480`)**:
+  - `@repo/ui/lib/messages` owns standard request-failure copy. `knownStatusMessage` also defines which statuses are definite admin rejections and which are unknown outcomes.
+  - Operation copy overrides only its own statuses, and its fallback never masks standard copy (new test).
+  - Vocabulary: Sign in/out, admin (organization role), operator (platform), Invitations, Search, "Load more <noun>", "Could not …", no "Please", typographic punctuation.
+  - The admin portal gained the shared dark-mode control it already stored a preference for.
+  - Guard: the vocabulary rule and the single-source rule in `tests/workspace.test.mjs`, both checked with negative probes.
+- **P5 (`7d2853d`)**: kept the optional issuer. Fixed `just dev`, which advertised a portal that could not sign in; verified a 202 from `/v1/admin/auth/request` on the dev stack (previously 503).
+- **P4 (`953981e`)**: replaced the three-trait ladder with a single `authorize_admin` port method and one adapter lock sequence, shared with self-leave. `just check-backend` and the DB suite pass.
+- **P3**: closed as intentional (see the task pool).
+

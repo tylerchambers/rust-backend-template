@@ -990,7 +990,7 @@ try {
 		await page.goto(path);
 		await page
 			.getByRole("alert")
-			.getByText("You don’t have permission")
+			.getByText("This request was not allowed")
 			.waitFor();
 		assert.equal(await breadcrumbs.getByText("My Unsaved Draft").count(), 0);
 		assert.equal(await breadcrumbs.getByText("Org Alpha").count(), 0);
