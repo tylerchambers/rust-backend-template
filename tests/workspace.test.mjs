@@ -103,3 +103,19 @@ test("JavaScript workspaces depend only on permitted internal and framework pack
 		}
 	}
 });
+
+// `crates/api/src/transport.rs` owns browser-write transport rules, `cookies.rs`
+// owns cookie names, and `openapi.rs` derives their documentation; handlers
+// must not restate them.
+test("API handlers do not hand-write transport parameters or the default error envelope", async () => {
+	const owners = new Set(["transport.rs", "openapi.rs", "cookies.rs"]);
+	const restated =
+		/"(?:Origin|x-csrf-token)"\s*=\s*String\s*,\s*Header|status\s*=\s*"default"|"__Host-(?:session|operator|csrf)"/;
+	for await (const file of new Bun.Glob("crates/api/src/**/*.rs").scan()) {
+		if (owners.has(file.split("/").at(-1)) || file.endsWith("/tests.rs"))
+			continue;
+		const source = await Bun.file(file).text();
+		const production = source.split("#[cfg(test)]")[0];
+		expect(restated.test(production), file).toBe(false);
+	}
+});

@@ -4,7 +4,6 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
-import type { WriteHeaders } from "../infrastructure/browser";
 import {
 	invitationListKey,
 	receivedInvitationsKey,
@@ -55,11 +54,10 @@ export async function applyOrganizationChange(
 	cache: QueryClient,
 	organizationId: string,
 	action: OrganizationAction,
-	header?: WriteHeaders,
 ): Promise<void> {
 	const detailKey = organizationDetailKey(organizationId);
 	if (action.kind === "rename") {
-		await renameOrganization(client, organizationId, action.name, header);
+		await renameOrganization(client, organizationId, action.name);
 		await Promise.all([
 			cache.invalidateQueries({ queryKey: detailKey }),
 			cache.invalidateQueries({ queryKey: organizationListKey }),
@@ -68,15 +66,8 @@ export async function applyOrganizationChange(
 		]);
 		return;
 	}
-	if (action.kind === "leave")
-		await leaveOrganization(client, organizationId, header);
-	else
-		await changeOrganizationArchive(
-			client,
-			organizationId,
-			action.kind,
-			header,
-		);
+	if (action.kind === "leave") await leaveOrganization(client, organizationId);
+	else await changeOrganizationArchive(client, organizationId, action.kind);
 	await refreshAfterMembershipLoss(cache, organizationId);
 	cache.removeQueries({ queryKey: detailKey });
 }

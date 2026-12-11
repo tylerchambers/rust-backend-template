@@ -353,6 +353,49 @@ fn semantically_distinct_commands_have_resource_owned_schemas() {
 }
 
 #[test]
+fn every_write_documents_the_enforced_origin_and_csrf_proof_and_reads_do_not() {
+    let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
+    for (path, item) in contract["paths"].as_object().unwrap() {
+        let admin = path == "/v1/admin" || path.starts_with("/v1/admin/");
+        for (method, operation) in item.as_object().unwrap() {
+            let headers: Vec<(&str, &str)> = operation["parameters"]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .filter(|parameter| parameter["in"] == "header")
+                .map(|parameter| {
+                    assert_eq!(parameter["required"], true, "{method} {path}");
+                    (
+                        parameter["name"].as_str().unwrap(),
+                        parameter["description"].as_str().unwrap(),
+                    )
+                })
+                .collect();
+            if matches!(method.as_str(), "get" | "head" | "options") {
+                assert!(headers.is_empty(), "{method} {path}: {headers:?}");
+                continue;
+            }
+            let origin = if admin {
+                "Exact configured admin origin"
+            } else {
+                "Exact configured public origin"
+            };
+            assert_eq!(
+                headers,
+                [
+                    ("Origin", origin),
+                    (
+                        "x-csrf-token",
+                        "Current __Host-csrf cookie value; required with matching __Host-csrf cookie"
+                    ),
+                ],
+                "{method} {path}"
+            );
+        }
+    }
+}
+
+#[test]
 fn every_operation_describes_errors_and_html_pages_describe_text() {
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
     for (path, item) in contract["paths"].as_object().unwrap() {

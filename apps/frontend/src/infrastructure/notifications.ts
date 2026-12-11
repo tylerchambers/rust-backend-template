@@ -1,7 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
 import { z } from "zod";
-import { type WriteHeaders, writeHeaders } from "./browser";
 import { workspacePageSize } from "./workspacePage";
 import { workspaceBody } from "./workspaceResponse";
 
@@ -179,11 +178,10 @@ export function activeNotificationCount(
 export async function dismissNotification(
 	client: CustomerClient,
 	id: string,
-	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
 	workspaceBody(
 		await client.POST("/v1/me/notifications/{notification}/dismiss", {
-			params: { path: { notification: id }, header },
+			params: { path: { notification: id } },
 			redirect: "error",
 		}),
 	);

@@ -1,6 +1,6 @@
 use crate::{
     State,
-    error::{ApiError, ErrorBody},
+    error::ApiError,
     extractors::{CorrelationId, OperatorToken},
     invitations::InvitationStatusResponse,
 };
@@ -166,7 +166,7 @@ impl AuditPage {
 macro_rules! collection {
     ($handler:ident, $method:ident, $path:literal, $query:ident, $row:ident) => {
         #[utoipa::path(get, path=$path, tag="Platform administration", security(("operator"=[])), params($query),
-            responses((status=200, description="Page of up to 50 resources", body=Vec<$row>), (status="default",description="Request rejected or unavailable",body=ErrorBody)))]
+            responses((status=200, description="Page of up to 50 resources", body=Vec<$row>)))]
         pub(crate) async fn $handler(Extract(state): Extract<State>, OperatorToken(token): OperatorToken, Query(page): Query<$query>) -> Result<Json<Vec<$row>>, ApiError> {
             let rows = state.platform.$method(&token, &page.filter()?).await?;
             Ok(Json(rows.into_iter().map(Into::into).collect()))
@@ -219,7 +219,7 @@ collection!(
 macro_rules! detail {
     ($handler:ident, $method:ident, $path:literal, $id:ty, $row:ident) => {
         #[utoipa::path(get, path=$path, tag="Platform administration", security(("operator"=[])), params(("id"=Uuid, Path)),
-            responses((status=200,description="Current resource",body=$row),(status="default",description="Request rejected or unavailable",body=ErrorBody)))]
+            responses((status=200,description="Current resource",body=$row)))]
         pub(crate) async fn $handler(Extract(state): Extract<State>, OperatorToken(token): OperatorToken, Path(id): Path<Uuid>) -> Result<Json<$row>, ApiError> {
             Ok(Json(state.platform.$method(&token, <$id>::from(id)).await?.into()))
         }
@@ -264,7 +264,7 @@ detail!(
 macro_rules! memberships {
     ($method:ident, $path:literal, $id:ty) => {
         #[utoipa::path(get, path=$path, tag="Platform administration", security(("operator"=[])), params(("id"=Uuid,Path), Page),
-            responses((status=200,description="Memberships of the specified resource",body=Vec<PlatformMembership>),(status="default",description="Request rejected or unavailable",body=ErrorBody)))]
+            responses((status=200,description="Memberships of the specified resource",body=Vec<PlatformMembership>)))]
         pub(crate) async fn $method(Extract(state): Extract<State>, OperatorToken(token): OperatorToken, Path(id): Path<Uuid>, Query(page): Query<Page>) -> Result<Json<Vec<PlatformMembership>>, ApiError> {
             let rows = state.platform.$method(&token, <$id>::from(id), &page.filter()?).await?;
             Ok(Json(rows.into_iter().map(Into::into).collect()))
@@ -298,8 +298,8 @@ pub(crate) struct ProjectLifecycleRequest {
 }
 macro_rules! lifecycle {
     ($handler:ident, $path:literal, $body:ident, $id:ty, $command:ident) => {
-        #[utoipa::path(post, path=$path, tag="Platform administration", security(("operator"=[])), params(("id"=Uuid,Path), ("Origin"=String,Header,description="Exact configured admin origin"), ("x-csrf-token"=String,Header,description="Must match the CSRF cookie")), request_body=$body,
-            responses((status=204,description="Transition and administrative audit event committed"),(status="default",description="Request rejected or unavailable",body=ErrorBody)))]
+        #[utoipa::path(post, path=$path, tag="Platform administration", security(("operator"=[])), params(("id"=Uuid,Path)), request_body=$body,
+            responses((status=204,description="Transition and administrative audit event committed")))]
         pub(crate) async fn $handler(Extract(state): Extract<State>, OperatorToken(token): OperatorToken, Path(id): Path<Uuid>, CorrelationId(correlation): CorrelationId, Json(body): Json<$body>) -> Result<StatusCode, ApiError> {
             let command = PlatformCommand::$command(<$id>::from(id));
             state.platform.change(&token, command, correlation, &body.reason).await?;
@@ -307,8 +307,8 @@ macro_rules! lifecycle {
         }
     };
     ($handler:ident, $path:literal, $body:ident, $id:ty, $command:ident, version) => {
-        #[utoipa::path(post, path=$path, tag="Platform administration", security(("operator"=[])), params(("id"=Uuid,Path), ("Origin"=String,Header,description="Exact configured admin origin"), ("x-csrf-token"=String,Header,description="Must match the CSRF cookie")), request_body=$body,
-            responses((status=204,description="Transition and administrative audit event committed"),(status="default",description="Request rejected or unavailable",body=ErrorBody)))]
+        #[utoipa::path(post, path=$path, tag="Platform administration", security(("operator"=[])), params(("id"=Uuid,Path)), request_body=$body,
+            responses((status=204,description="Transition and administrative audit event committed")))]
         pub(crate) async fn $handler(Extract(state): Extract<State>, OperatorToken(token): OperatorToken, Path(id): Path<Uuid>, CorrelationId(correlation): CorrelationId, Json(body): Json<$body>) -> Result<StatusCode, ApiError> {
             let command = PlatformCommand::$command { id: <$id>::from(id), version: body.version };
             state.platform.change(&token, command, correlation, &body.reason).await?;

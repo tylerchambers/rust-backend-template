@@ -38,7 +38,6 @@ pub struct SessionSummaryResponse {
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Page of the current account's sessions",body=Vec<SessionSummaryResponse>),
     )
 )]
@@ -70,13 +69,10 @@ pub(crate) async fn sessions(
     post,
     path="/v1/auth/sessions/{session}/revoke",
     params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("session"=Uuid,Path),
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=204,description="Session revoked"),
         (status=404,description="Session not found for this account",body=ErrorBody),
     )
@@ -98,12 +94,7 @@ pub(crate) async fn revoke_session(
     post,
     path="/v1/auth/sessions/revoke-all",
     security(("session"=[])),
-    params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-    ),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=204,description="All sessions revoked"),
     )
 )]
@@ -119,12 +110,7 @@ pub(crate) async fn revoke_all(
     post,
     path="/v1/auth/sessions/rotate",
     security(("session"=[])),
-    params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-    ),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=204,description="Current session rotated"),
     )
 )]

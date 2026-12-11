@@ -12,9 +12,9 @@ import {
 } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { createAdminClient } from "rust-backend-template-sdk";
+import { cookieCsrfToken, createAdminClient } from "rust-backend-template-sdk";
 import { z } from "zod";
-import { AdminApi, csrfCookie } from "./api";
+import { AdminApi } from "./api";
 import { ApiContext } from "./context";
 import { resourceName } from "./models";
 import { ResourcePage } from "./ResourcePage";
@@ -88,9 +88,16 @@ declare module "@tanstack/react-router" {
 
 const target = document.getElementById("root");
 if (!target) throw new Error("Missing administration root");
-const csrf = () => csrfCookie(document.cookie);
 const origin = window.location.origin;
-const api = new AdminApi(createAdminClient(origin, csrf), origin, csrf);
+const api = new AdminApi(
+	createAdminClient({
+		baseUrl: origin,
+		csrfToken: cookieCsrfToken({
+			baseUrl: origin,
+			bootstrapPath: "/v1/admin/auth/confirmation",
+		}),
+	}),
+);
 const sessionQueries = new QueryClient({
 	defaultOptions: {
 		queries: { retry: false },

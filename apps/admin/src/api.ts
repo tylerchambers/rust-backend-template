@@ -1,9 +1,7 @@
 import {
 	type AdminClient,
 	API_PAGE_SIZE,
-	CsrfBootstrapper,
-	isValidCsrfToken,
-	parseCsrfCookie,
+	CsrfUnavailableError,
 } from "rust-backend-template-sdk";
 import { z } from "zod";
 import {
@@ -15,8 +13,6 @@ import {
 	type Resource,
 	type Transition,
 } from "./models";
-
-export { parseCsrfCookie as csrfCookie };
 
 export class AdminError extends Error {
 	constructor(
@@ -41,6 +37,14 @@ export class ChangeError extends AdminError {
 
 export function errorMessage(error: unknown): string {
 	if (error instanceof AdminError) return error.message;
+	if (error instanceof CsrfUnavailableError) {
+		if (error.reason === "cookie")
+			return "Allow cookies for this site to continue.";
+		return (
+			(error.status === undefined ? undefined : statusMessages[error.status]) ??
+			"The service could not prepare a secure request. Please try again."
+		);
+	}
 	if (error instanceof z.ZodError)
 		return "The server returned unexpected administrative data.";
 	return "The service could not be reached. Check your connection and try again.";
@@ -83,26 +87,7 @@ export function conflictMessage(change: Transition): string {
 }
 
 export class AdminApi {
-	readonly #csrfBootstrap: CsrfBootstrapper;
-
-	constructor(
-		private readonly client: AdminClient,
-		private readonly origin: string,
-		private readonly csrf: () => string,
-	) {
-		this.#csrfBootstrap = new CsrfBootstrapper(async (signal) => {
-			const { response } = await this.client.GET(
-				"/v1/admin/auth/confirmation",
-				{
-					parseAs: "text",
-					cache: "no-store",
-					redirect: "error",
-					signal,
-				},
-			);
-			this.check(response, 200);
-		});
-	}
+	constructor(private readonly client: AdminClient) {}
 
 	private check(
 		response: Response,
@@ -118,16 +103,6 @@ export class AdminApi {
 			);
 	}
 
-	private async headers(signal?: AbortSignal) {
-		if (!isValidCsrfToken(this.csrf())) {
-			await this.#csrfBootstrap.run(signal);
-		}
-		const token = this.csrf();
-		if (!isValidCsrfToken(token))
-			throw new AdminError("Allow cookies for this site to continue.");
-		return { Origin: this.origin, "x-csrf-token": token };
-	}
-
 	async me(signal: AbortSignal): Promise<Operator | null> {
 		const { response, data } = await this.client.GET("/v1/admin/me", {
 			signal,
@@ -141,7 +116,6 @@ export class AdminApi {
 
 	async requestCode(email: string): Promise<void> {
 		const { response } = await this.client.POST("/v1/admin/auth/request", {
-			params: { header: await this.headers() },
 			body: { email: email.trim() },
 			redirect: "error",
 			parseAs: "text",
@@ -151,7 +125,6 @@ export class AdminApi {
 
 	async confirmCode(email: string, code: string): Promise<void> {
 		const { response } = await this.client.POST("/v1/admin/auth/confirm", {
-			params: { header: await this.headers() },
 			body: { email: email.trim(), code },
 			redirect: "error",
 			parseAs: "text",
@@ -163,7 +136,6 @@ export class AdminApi {
 
 	async logout(): Promise<void> {
 		const { response } = await this.client.POST("/v1/admin/auth/logout", {
-			params: { header: await this.headers() },
 			redirect: "error",
 			parseAs: "text",
 		});
@@ -237,8 +209,9 @@ export class AdminApi {
 		return row;
 	}
 
-	// Only classify failures after dispatch here. Validation and CSRF preparation
-	// happen before a POST and cannot have applied the change.
+	// Only classify failures after dispatch here. Validation precedes the POST,
+	// and the client's CSRF source fails before sending, so neither can have
+	// applied the change.
 	private async finishChange(
 		request: Promise<{ response: Response }>,
 		messages: Readonly<Record<number, string>>,
@@ -247,6 +220,7 @@ export class AdminApi {
 		try {
 			({ response } = await request);
 		} catch (cause) {
+			if (cause instanceof CsrfUnavailableError) throw cause;
 			throw new ChangeError("unknown", unknownOutcome, undefined, { cause });
 		}
 		const status = response.status;
@@ -258,7 +232,7 @@ export class AdminApi {
 
 	async change(change: Transition, input: string): Promise<void> {
 		const reason = auditReason.parse(input);
-		const params = { path: { id: change.id }, header: await this.headers() };
+		const params = { path: { id: change.id } };
 		const options = { params, redirect: "error", parseAs: "text" } as const;
 		const request =
 			change.resource === "projects"
@@ -281,7 +255,6 @@ export class AdminApi {
 	async provision(email: string, input: string): Promise<void> {
 		const body = { email: email.trim(), reason: auditReason.parse(input) };
 		const request = this.client.POST("/v1/admin/operators", {
-			params: { header: await this.headers() },
 			body,
 			redirect: "error",
 			parseAs: "text",

@@ -20,21 +20,19 @@ import { workspaceError } from "../src/infrastructure/workspaceResponse";
 
 const org = "b340a05b-bcaf-4bcb-bfe2-e2300ccf32af";
 const other = "019d2fa2-99f8-7d09-87ba-12df307e99ed";
-const header = {
-	Origin: "https://workspace.test",
-	"x-csrf-token": "a".repeat(64),
-};
+const origin = "https://workspace.test";
+const csrf = "a".repeat(64);
 
 function respond(status: number) {
 	const requests: { method: string; path: string; body: unknown }[] = [];
-	const client = createCustomerClient(
-		header.Origin,
-		() => header["x-csrf-token"],
-	);
+	const client = createCustomerClient({
+		baseUrl: origin,
+		csrfToken: () => csrf,
+	});
 	client.use({
 		onRequest: async ({ request }) => {
-			expect(request.headers.get("Origin")).toBe(header.Origin);
-			expect(request.headers.get("x-csrf-token")).toBe(header["x-csrf-token"]);
+			expect(request.headers.get("Origin")).toBe(origin);
+			expect(request.headers.get("x-csrf-token")).toBe(csrf);
 			expect(request.redirect).toBe("error");
 			requests.push({
 				method: request.method,
@@ -72,13 +70,10 @@ function seededCache(): QueryClient {
 test("rename refreshes the detail and organization names in lists and inboxes", async () => {
 	const { client, requests } = respond(204);
 	const cache = seededCache();
-	await applyOrganizationChange(
-		client,
-		cache,
-		org,
-		{ kind: "rename", name: "Renamed" },
-		header,
-	);
+	await applyOrganizationChange(client, cache, org, {
+		kind: "rename",
+		name: "Renamed",
+	});
 	expect(requests).toEqual([
 		{
 			method: "PATCH",
@@ -97,7 +92,7 @@ for (const kind of ["leave", "archive", "restore"] as const) {
 	test(`${kind} clears cached tenant data after success without targeting another user`, async () => {
 		const { client, requests } = respond(204);
 		const cache = seededCache();
-		await applyOrganizationChange(client, cache, org, { kind }, header);
+		await applyOrganizationChange(client, cache, org, { kind });
 		expect(requests).toEqual([
 			{
 				method: "POST",
@@ -115,13 +110,9 @@ for (const kind of ["leave", "archive", "restore"] as const) {
 test("last-admin conflict explains the rule without discarding organization state", async () => {
 	const { client } = respond(409);
 	const cache = seededCache();
-	const error = await applyOrganizationChange(
-		client,
-		cache,
-		org,
-		{ kind: "leave" },
-		header,
-	).then(
+	const error = await applyOrganizationChange(client, cache, org, {
+		kind: "leave",
+	}).then(
 		() => null,
 		(cause: unknown) => cause,
 	);

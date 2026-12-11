@@ -55,7 +55,6 @@ pub struct InvitationSummaryResponse {
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Page of organization invitations",body=Vec<InvitationSummaryResponse>),
     )
 )]
@@ -98,7 +97,6 @@ pub struct ReceivedInvitationResponse {
     params(("after"=Option<Uuid>,Query,description="Exclusive invitation ID cursor. Returns up to 50 pending offers in ascending ID order.")),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication and availability failures",body=ErrorBody),
         (status=200,description="Pending invitations addressed to the current account",body=Vec<ReceivedInvitationResponse>),
     )
 )]
@@ -129,13 +127,10 @@ pub(crate) async fn list_received_invitations(
     post,
     path="/v1/me/invitations/{invitation}/decline",
     params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("invitation"=Uuid,Path),
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication and availability failures",body=ErrorBody),
         (status=404,description="No matching pending invitation for this account",body=ErrorBody),
         (status=204,description="Invitation declined"),
     )
@@ -163,14 +158,11 @@ pub struct InvitationRequest {
     post,
     path="/v1/organizations/{organization}/invitations/{invitation}/revoke",
     params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
         ("invitation"=Uuid,Path),
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=204,description="Invitation revoked"),
     )
 )]
@@ -190,14 +182,11 @@ pub(crate) async fn revoke_invitation(
     post,
     path="/v1/organizations/{organization}/invitations",
     params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
     ),
     request_body=InvitationRequest,
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=201,description="Invitation created",body=InvitationResponse),
         (status=429,description="Invitation rate limit exceeded",body=ErrorBody),
     )
@@ -222,13 +211,10 @@ pub(crate) async fn invite(
     post,
     path="/v1/me/invitations/{invitation}/accept",
     params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("invitation"=Uuid,Path),
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=404,description="No matching pending invitation for this account",body=ErrorBody),
         (status=204,description="Invitation accepted"),
     )

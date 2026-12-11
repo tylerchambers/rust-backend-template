@@ -13,7 +13,7 @@ import {
 } from "../src/infrastructure/workspaceResponse";
 
 const origin = "https://workspace.example";
-const headers = { Origin: origin, "x-csrf-token": "a".repeat(64) };
+const csrf = "a".repeat(64);
 const first = "0199cf64-3983-790b-8f65-1c61039eb75c";
 const last = "0199cf64-3983-790b-8f65-1c61039eb75d";
 
@@ -30,7 +30,10 @@ function wireSession(id: string, isCurrent = false) {
 }
 
 function serve(response: (request: Request) => Response) {
-	const client = createCustomerClient(origin, () => headers["x-csrf-token"]);
+	const client = createCustomerClient({
+		baseUrl: origin,
+		csrfToken: () => csrf,
+	});
 	client.use({ onRequest: ({ request }) => response(request) });
 	return client;
 }
@@ -109,21 +112,17 @@ test("session changes send authenticated CSRF-protected POSTs to their exact tar
 		expect(request.method).toBe("POST");
 		expect(request.credentials).toBe("include");
 		expect(request.headers.get("Origin")).toBe(origin);
-		expect(request.headers.get("x-csrf-token")).toBe(headers["x-csrf-token"]);
+		expect(request.headers.get("x-csrf-token")).toBe(csrf);
 		expect(request.redirect).toBe("error");
 		return new Response(null, { status: 204 });
 	});
-	await changeSession(
-		client,
-		{
-			kind: "revoke",
-			id: first,
-			isCurrent: false,
-			deviceLabel: "Safari on iPad",
-		},
-		headers,
-	);
-	await changeSession(client, { kind: "revokeAll" }, headers);
+	await changeSession(client, {
+		kind: "revoke",
+		id: first,
+		isCurrent: false,
+		deviceLabel: "Safari on iPad",
+	});
+	await changeSession(client, { kind: "revokeAll" });
 	expect(paths).toEqual([
 		`/v1/auth/sessions/${first}/revoke`,
 		"/v1/auth/sessions/revoke-all",
@@ -139,16 +138,12 @@ test("revocation requires a confirmed 204 and keeps the response body out of err
 		[503, "The service did not confirm the session request."],
 	] as const) {
 		const client = serve(() => new Response("private detail", { status }));
-		const failure = await changeSession(
-			client,
-			{
-				kind: "revoke",
-				id: first,
-				isCurrent: false,
-				deviceLabel: "Safari on iPad",
-			},
-			headers,
-		).then(
+		const failure = await changeSession(client, {
+			kind: "revoke",
+			id: first,
+			isCurrent: false,
+			deviceLabel: "Safari on iPad",
+		}).then(
 			() => undefined,
 			(error: unknown) => error,
 		);

@@ -71,7 +71,6 @@ pub struct CurrentAccountResponse {
     path="/v1/me",
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Current account",body=CurrentAccountResponse),
     )
 )]
@@ -104,7 +103,6 @@ pub struct EmailChangeStateResponse {
     responses(
         (status=200,description="Unexpired email change, or null when the account has no pending change",body=EmailChangeStateResponse),
         (status=401,description="Live session required",body=ErrorBody),
-        (status="default",description="Stable JSON error envelope",body=ErrorBody)
     )
 )]
 pub(crate) async fn email_change_state(
@@ -124,17 +122,12 @@ pub(crate) async fn email_change_state(
 #[utoipa::path(
     post, path="/v1/me/email/request", security(("session"=[])),
     request_body=RequestEmailChangeRequest,
-    params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-    ),
     responses(
         (status=202,description="Confirmation code sent to proposed address"),
         (status=401,description="Live session required",body=ErrorBody),
         (status=403,description="Recent passwordless sign-in and valid CSRF proof required",body=ErrorBody),
         (status=409,description="Another email change is pending; its code remains valid",body=ErrorBody),
         (status=429,description="Email change request rate limit exceeded",body=ErrorBody),
-        (status="default",description="Stable JSON error envelope",body=ErrorBody)
     )
 )]
 pub(crate) async fn request_email_change(
@@ -152,16 +145,11 @@ pub(crate) async fn request_email_change(
 #[utoipa::path(
     post, path="/v1/me/email/confirm", security(("session"=[])),
     request_body=ConfirmEmailChangeRequest,
-    params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-    ),
     responses(
         (status=204,description="Sign-in address changed and all sessions revoked"),
         (status=400,description="Invalid or expired confirmation code",body=ErrorBody),
         (status=401,description="Live session required",body=ErrorBody),
         (status=409,description="Address unavailable",body=ErrorBody),
-        (status="default",description="Stable JSON error envelope",body=ErrorBody)
     )
 )]
 pub(crate) async fn confirm_email_change(
@@ -190,7 +178,6 @@ pub struct DeletionBlockerResponse {
     responses(
         (status=200,description="Organizations where this account is the only active administrator",body=Vec<DeletionBlockerResponse>),
         (status=401,description="Live session required",body=ErrorBody),
-        (status="default",description="Stable JSON error envelope",body=ErrorBody)
     )
 )]
 pub(crate) async fn deletion_blockers(
@@ -224,8 +211,6 @@ pub(crate) struct ReviewedArchiveState {
     params(
         ("organization"=Uuid,Path),
         ("archived"=bool,Query,description="The archive state reviewed before confirmation"),
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
     ),
     responses(
         (status=204,description="Blocking organization and its projects permanently deleted"),
@@ -233,7 +218,6 @@ pub(crate) struct ReviewedArchiveState {
         (status=403,description="Recent passwordless sign-in and valid CSRF proof required",body=ErrorBody),
         (status=404,description="Organization not found or caller is not its administrator",body=ErrorBody),
         (status=409,description="Another member exists or the archive state changed",body=ErrorBody),
-        (status="default",description="Stable JSON error envelope",body=ErrorBody)
     )
 )]
 pub(crate) async fn delete_blocking_organization(
@@ -252,16 +236,11 @@ pub(crate) async fn delete_blocking_organization(
 
 #[utoipa::path(
     delete, path="/v1/me", security(("session"=[])),
-    params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-    ),
     responses(
         (status=204,description="Account deleted and all sessions revoked"),
         (status=401,description="Live session required",body=ErrorBody),
         (status=403,description="Recent passwordless sign-in and valid CSRF proof required",body=ErrorBody),
         (status=409,description="Another active administrator is required before deleting this account",body=ErrorBody),
-        (status="default",description="Stable JSON error envelope",body=ErrorBody)
     )
 )]
 pub(crate) async fn delete_account(
@@ -277,12 +256,7 @@ pub(crate) async fn delete_account(
     post,
     path="/v1/auth/request",
     request_body=LoginRequest,
-    params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-    ),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=202,description="Login request accepted"),
         (status=429,description="Login request rate limit exceeded",body=ErrorBody),
     )
@@ -299,12 +273,7 @@ pub(crate) async fn request_login(
     post,
     path="/v1/auth/confirm",
     request_body=LoginConfirmationRequest,
-    params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-    ),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Login confirmed and session established",body=IdentityResponse),
         (status=401,description="Login confirmation rejected",body=ErrorBody),
         (status=400,description="Malformed mailbox or sign-in code",body=ErrorBody),
@@ -352,7 +321,6 @@ const CONFIRMATION_CSP: &str = "default-src 'none'; script-src 'sha256-GWvDRI9iV
     get,
     path="/v1/auth/confirmation",
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,body=String,content_type="text/html",description="Scanner-safe page; use SDK parseAs: text"),
     )
 )]
@@ -373,12 +341,7 @@ pub(crate) async fn confirmation(Extract(state): Extract<State>) -> Response {
     post,
     path="/v1/auth/logout",
     security(("session"=[])),
-    params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-    ),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=204,description="Signed out"),
     )
 )]

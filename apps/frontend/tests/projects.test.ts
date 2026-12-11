@@ -18,7 +18,7 @@ test("each archive filter and search term starts its own cursor", async () => {
 		archived: false,
 		version: 4,
 	}));
-	const client = createCustomerClient(origin, () => "");
+	const client = createCustomerClient({ baseUrl: origin, csrfToken: () => "" });
 	const requests: [string | null, string | null, string | null][] = [];
 	client.use({
 		onRequest: ({ request }) => {
@@ -53,8 +53,11 @@ test("each archive filter and search term starts its own cursor", async () => {
 });
 
 test("restoring sends the reviewed version and protected write headers", async () => {
-	const header = { Origin: origin, "x-csrf-token": "current" };
-	const client = createCustomerClient(origin, () => header["x-csrf-token"]);
+	const csrf = "current";
+	const client = createCustomerClient({
+		baseUrl: origin,
+		csrfToken: () => csrf,
+	});
 	const writes: { method: string; path: string; body: unknown }[] = [];
 	const reviewed = {
 		organizationId: org,
@@ -83,7 +86,7 @@ test("restoring sends the reviewed version and protected write headers", async (
 			});
 		},
 	});
-	const active = await setProjectArchived(client, reviewed, false, header);
+	const active = await setProjectArchived(client, reviewed, false);
 	expect(active).toEqual({ ...reviewed, archived: false, version: 8 });
 	const path = `/v1/organizations/${org}/projects/${id}`;
 	expect(writes).toEqual([

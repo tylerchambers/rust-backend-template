@@ -3,7 +3,6 @@ import type { CustomerClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { type InvitationDraft, invitationStatus } from "../domain/team";
 import { workspaceName } from "../domain/workspace";
-import { type WriteHeaders, writeHeaders } from "./browser";
 import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import { workspaceBody } from "./workspaceResponse";
 
@@ -113,11 +112,10 @@ export function receivedInvitations(client: CustomerClient, mailbox: string) {
 export async function declineInvitation(
 	client: CustomerClient,
 	id: string,
-	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
 	workspaceBody(
 		await client.POST("/v1/me/invitations/{invitation}/decline", {
-			params: { path: { invitation: id }, header },
+			params: { path: { invitation: id } },
 			redirect: "error",
 		}),
 	);
@@ -127,12 +125,11 @@ export async function createInvitation(
 	client: CustomerClient,
 	organizationId: string,
 	draft: InvitationDraft,
-	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
 	const result = await client.POST(
 		"/v1/organizations/{organization}/invitations",
 		{
-			params: { path: { organization: organizationId }, header },
+			params: { path: { organization: organizationId } },
 			body: { email: draft.email, is_admin: draft.isAdmin },
 			redirect: "error",
 		},
@@ -144,7 +141,6 @@ export async function revokeInvitation(
 	client: CustomerClient,
 	organizationId: string,
 	id: string,
-	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
 	workspaceBody(
 		await client.POST(
@@ -152,7 +148,6 @@ export async function revokeInvitation(
 			{
 				params: {
 					path: { organization: organizationId, invitation: id },
-					header,
 				},
 				redirect: "error",
 			},
@@ -163,11 +158,10 @@ export async function revokeInvitation(
 export async function acceptInvitation(
 	client: CustomerClient,
 	id: string,
-	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
 	workspaceBody(
 		await client.POST("/v1/me/invitations/{invitation}/accept", {
-			params: { path: { invitation: id }, header },
+			params: { path: { invitation: id } },
 			redirect: "error",
 		}),
 	);

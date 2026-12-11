@@ -37,12 +37,7 @@ pub struct OrganizationDetailResponse {
     path="/v1/organizations",
     request_body=CreateOrganizationRequest,
     security(("session"=[])),
-    params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-    ),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=201,description="Organization created",body=OrganizationResponse),
     )
 )]
@@ -75,7 +70,6 @@ pub(crate) struct OrganizationPage {
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Page of the current account's organizations",body=Vec<OrganizationSummaryResponse>),
     )
 )]
@@ -107,7 +101,6 @@ pub(crate) async fn list_organizations(
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Organization and current member capabilities",body=OrganizationDetailResponse),
     )
 )]
@@ -142,13 +135,10 @@ pub struct RenameOrganizationRequest {
     request_body=RenameOrganizationRequest,
     params(
         ("organization"=Uuid,Path),
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
     ),
     security(("session"=[])),
     responses(
         (status=204,description="Organization renamed by a current administrator"),
-        (status="default",description="Stable JSON error envelope, including validation, authentication, authorization and availability failures",body=ErrorBody),
     )
 )]
 pub(crate) async fn rename_organization(
@@ -168,14 +158,11 @@ pub(crate) async fn rename_organization(
     post, path="/v1/organizations/{organization}/archive",
     params(
         ("organization"=Uuid,Path),
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
     ),
     security(("session"=[])),
     responses(
         (status=204,description="Organization archived by a current administrator"),
         (status=409,description="Organization is already archived",body=ErrorBody),
-        (status="default",description="Stable JSON error envelope, including authentication, authorization and availability failures",body=ErrorBody),
     )
 )]
 pub(crate) async fn archive_organization(
@@ -194,14 +181,11 @@ pub(crate) async fn archive_organization(
     post, path="/v1/organizations/{organization}/restore",
     params(
         ("organization"=Uuid,Path),
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
     ),
     security(("session"=[])),
     responses(
         (status=204,description="Organization restored by a current administrator"),
         (status=409,description="Organization is already active",body=ErrorBody),
-        (status="default",description="Stable JSON error envelope, including authentication, authorization and availability failures",body=ErrorBody),
     )
 )]
 pub(crate) async fn restore_organization(

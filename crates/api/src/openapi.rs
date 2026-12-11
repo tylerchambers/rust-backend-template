@@ -8,7 +8,19 @@ use crate::{
     projects::{self, CreateProjectRequest, ProjectResponse, RenameProjectRequest},
     sessions,
 };
-use utoipa::OpenApi;
+use crate::{
+    cookies::{CSRF_COOKIE, OPERATOR_COOKIE, SESSION_COOKIE},
+    transport::{CSRF_HEADER, Surface, is_protected_write},
+};
+use axum::http::Method;
+use utoipa::{
+    OpenApi,
+    openapi::{
+        ContentBuilder, Ref, RefOr, Required, Response, ResponseBuilder,
+        path::{Parameter, ParameterBuilder, ParameterIn},
+        schema::{ObjectBuilder, Type},
+    },
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -83,7 +95,7 @@ use utoipa::OpenApi;
         sessions::revoke_all,
         sessions::revoke_session
     ),
-    modifiers(&ContractSecurity),
+    modifiers(&ContractSecurity, &ContractTransport),
     components(schemas(
         LoginRequest,
         LoginConfirmationRequest,
@@ -104,15 +116,92 @@ impl utoipa::Modify for ContractSecurity {
         if let Some(components) = &mut contract.components {
             components.add_security_scheme(
                 "session",
-                SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("__Host-session"))),
+                SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new(SESSION_COOKIE))),
             );
             components.add_security_scheme(
                 "operator",
-                SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("__Host-operator"))),
+                SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new(OPERATOR_COOKIE))),
             );
         }
     }
 }
+
+/// Documents the transport rules the security middleware enforces on every
+/// operation, so handlers never restate them: protected writes require the
+/// surface's exact `Origin` and the double-submit CSRF header, and every
+/// failure uses the [`ErrorBody`] envelope.
+struct ContractTransport;
+impl utoipa::Modify for ContractTransport {
+    fn modify(&self, contract: &mut utoipa::openapi::OpenApi) {
+        for (path, item) in &mut contract.paths.paths {
+            let surface = Surface::of_route(path);
+            for (method, operation) in [
+                (Method::GET, &mut item.get),
+                (Method::PUT, &mut item.put),
+                (Method::POST, &mut item.post),
+                (Method::DELETE, &mut item.delete),
+                (Method::OPTIONS, &mut item.options),
+                (Method::HEAD, &mut item.head),
+                (Method::PATCH, &mut item.patch),
+                (Method::TRACE, &mut item.trace),
+            ] {
+                let Some(operation) = operation else {
+                    continue;
+                };
+                if is_protected_write(&method) {
+                    let parameters = operation.parameters.get_or_insert_with(Vec::new);
+                    parameters.splice(0..0, write_proof_parameters(surface));
+                }
+                operation
+                    .responses
+                    .responses
+                    .insert("default".to_owned(), error_envelope().into());
+            }
+        }
+    }
+}
+
+fn write_proof_parameters(surface: Surface) -> [RefOr<Parameter>; 2] {
+    let origin = match surface {
+        Surface::Customer => "Exact configured public origin",
+        Surface::Admin => "Exact configured admin origin",
+    };
+    [
+        header_parameter("Origin", origin),
+        header_parameter(
+            CSRF_HEADER,
+            &format!(
+                "Current {CSRF_COOKIE} cookie value; required with matching {CSRF_COOKIE} cookie"
+            ),
+        ),
+    ]
+}
+
+fn header_parameter(name: &str, description: &str) -> RefOr<Parameter> {
+    ParameterBuilder::new()
+        .name(name)
+        .parameter_in(ParameterIn::Header)
+        .required(Required::True)
+        .description(Some(description))
+        .schema(Some(ObjectBuilder::new().schema_type(Type::String)))
+        .build()
+        .into()
+}
+
+fn error_envelope() -> Response {
+    ResponseBuilder::new()
+        .description(
+            "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
+        )
+        .content(
+            "application/json",
+            ContentBuilder::new()
+                .schema(Some(Ref::from_schema_name("ErrorBody")))
+                .build(),
+        )
+        .build()
+}
+
 #[must_use]
 /// Serialize the statically derived API contract.
 ///

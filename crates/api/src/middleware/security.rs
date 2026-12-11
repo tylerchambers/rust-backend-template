@@ -1,7 +1,8 @@
 use crate::{
-    cookies::{cookie, single_header},
+    cookies::{CSRF_COOKIE, cookie, single_header},
     error::{ApiError, ErrorBody},
     state::State,
+    transport::{CSRF_HEADER, Surface, is_protected_write},
 };
 use axum::{
     Json,
@@ -35,27 +36,23 @@ pub(super) async fn security(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let is_mutation = !matches!(
-        *request.method(),
-        axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
-    );
+    let is_mutation = is_protected_write(request.method());
     let route = request
         .extensions()
         .get::<axum::extract::MatchedPath>()
         .map_or("unmatched", axum::extract::MatchedPath::as_str);
     let mut csrf_denied = false;
     if is_mutation {
-        let expected_origin = if route == "/v1/admin" || route.starts_with("/v1/admin/") {
-            &state.admin_origin
-        } else {
-            &state.origin
+        let expected_origin = match Surface::of_route(route) {
+            Surface::Admin => &state.admin_origin,
+            Surface::Customer => &state.origin,
         };
         let headers = request.headers();
-        let csrf = single_header(headers, "x-csrf-token");
+        let csrf = single_header(headers, CSRF_HEADER);
         if single_header(headers, "origin") != Some(expected_origin.as_ref())
             || csrf.is_none()
             || csrf.map(str::len) != Some(64)
-            || csrf != cookie(headers, "__Host-csrf").as_deref()
+            || csrf != cookie(headers, CSRF_COOKIE).as_deref()
         {
             csrf_denied = true;
         }

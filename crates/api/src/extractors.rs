@@ -1,4 +1,8 @@
-use crate::{cookies::cookie, error::ApiError, state::State};
+use crate::{
+    cookies::{OPERATOR_COOKIE, SESSION_COOKIE, cookie},
+    error::ApiError,
+    state::State,
+};
 use application::Actor;
 use axum::{
     extract::FromRequestParts,
@@ -13,7 +17,7 @@ pub(crate) struct SessionToken(pub(crate) String);
 
 impl SessionToken {
     fn from_headers(headers: &HeaderMap) -> Result<Self, ApiError> {
-        cookie(headers, "__Host-session")
+        cookie(headers, SESSION_COOKIE)
             .map(Self)
             .ok_or(ApiError(Error::Unauthenticated))
     }
@@ -35,7 +39,7 @@ pub(crate) struct OperatorToken(pub(crate) String);
 
 impl OperatorToken {
     fn from_headers(headers: &HeaderMap) -> Result<Self, ApiError> {
-        cookie(headers, "__Host-operator")
+        cookie(headers, OPERATOR_COOKIE)
             .map(Self)
             .ok_or(ApiError(Error::Unauthenticated))
     }

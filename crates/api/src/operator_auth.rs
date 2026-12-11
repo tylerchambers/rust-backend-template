@@ -60,7 +60,6 @@ pub struct OperatorRevokeRequest {
 #[utoipa::path(
     get, path="/v1/admin/auth/confirmation",
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,body=String,content_type="text/html",description="Sets the operator host's CSRF cookie without issuing a session; use SDK parseAs: text"),
     )
 )]
@@ -70,12 +69,7 @@ pub(crate) async fn operator_confirmation(state: Extract<State>) -> Response {
 
 #[utoipa::path(
     post, path="/v1/admin/auth/request", request_body=OperatorLoginRequest,
-    params(
-        ("Origin"=String,Header,description="Exact configured admin origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-    ),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=202,description="Accepted without waiting for email; delivery is attempted only for active operators"),
         (status=429,description="Sign-in budget exhausted",body=ErrorBody),
         (status=503,description="Request could not be admitted or stored",body=ErrorBody),
@@ -91,12 +85,7 @@ pub(crate) async fn operator_request(
 
 #[utoipa::path(
     post, path="/v1/admin/auth/confirm", request_body=OperatorLoginConfirmation,
-    params(
-        ("Origin"=String,Header,description="Exact configured admin origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-    ),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=204,description="Mailbox verified and __Host-operator cookie issued"),
         (status=401,description="Invalid, expired or used operator code",body=ErrorBody),
         (status=429,description="Confirmation budget exhausted",body=ErrorBody),
@@ -119,12 +108,7 @@ pub(crate) async fn operator_confirm(
 
 #[utoipa::path(
     post, path="/v1/admin/auth/logout", security(("operator"=[])),
-    params(
-        ("Origin"=String,Header,description="Exact configured admin origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-    ),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=204,description="Operator session ended; customer sessions are unchanged"),
     )
 )]
@@ -139,7 +123,6 @@ pub(crate) async fn operator_logout(
 #[utoipa::path(
     get, path="/v1/admin/me", security(("operator"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Current platform operator",body=PlatformOperator),
     )
 )]
@@ -152,12 +135,7 @@ pub(crate) async fn operator_me(
 
 #[utoipa::path(
     post, path="/v1/admin/operators", security(("operator"=[])), request_body=OperatorProvisionRequest,
-    params(
-        ("Origin"=String,Header,description="Exact configured admin origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
-    ),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=204,description="Operator provisioned"),
         (status=409,description="Operator is already active",body=ErrorBody),
     )
@@ -179,11 +157,8 @@ pub(crate) async fn provision_operator(
     post, path="/v1/admin/operators/{id}/revoke", security(("operator"=[])), request_body=OperatorRevokeRequest,
     params(
         ("id"=Uuid,Path),
-        ("Origin"=String,Header,description="Exact configured admin origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
     ),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=204,description="Access revoked, including outstanding codes and sessions"),
         (status=404,description="Operator not found",body=ErrorBody),
         (status=409,description="Final active operator or operator already revoked",body=ErrorBody),

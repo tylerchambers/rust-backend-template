@@ -44,13 +44,12 @@ test("generated client reads its account, project, and tenant administration dat
 		}
 	};
 	captureCookies(await fetch(`${origin}/v1/auth/confirmation`));
-	const client = createBackendClient(
-		origin,
-		() => cookies.get("__Host-csrf") ?? "",
-	);
+	const client = createBackendClient({
+		baseUrl: origin,
+		csrfToken: () => cookies.get("__Host-csrf") ?? "",
+	});
 	client.use({
 		onRequest({ request }) {
-			request.headers.set("Origin", origin);
 			request.headers.set(
 				"Cookie",
 				[...cookies].map(([key, value]) => `${key}=${value}`).join("; "),
@@ -62,20 +61,14 @@ test("generated client reads its account, project, and tenant administration dat
 			return response;
 		},
 	});
-	const headers = {
-		Origin: origin,
-		"x-csrf-token": cookies.get("__Host-csrf") ?? "",
-	};
 	const email = `${crypto.randomUUID()}@example.test`;
 	const signIn = async (method: "link" | "code", subject: string) => {
 		const requested = await client.POST("/v1/auth/request", {
-			params: { header: headers },
 			body: { email },
 		});
 		expect(requested.response.status).toBe(202);
 		const { token, code } = await mailboxChallenge(email, subject);
 		const login = await client.POST("/v1/auth/confirm", {
-			params: { header: headers },
 			body: method === "link" ? { token } : { email, code },
 		});
 		expect(login.response.status).toBe(200);
@@ -87,12 +80,10 @@ test("generated client reads its account, project, and tenant administration dat
 	expect(me.data).toEqual(account);
 	expect(me.response.headers.get("cache-control")).toBe("no-store");
 	const organization = await client.POST("/v1/organizations", {
-		params: { header: headers },
 		body: { name: "SDK tenant" },
 	});
 	if (!organization.data) throw new Error("Organization creation failed");
 	const params = {
-		header: headers,
 		path: { organization: organization.data.id },
 	};
 	const orgDetail = await client.GET("/v1/organizations/{organization}", {
@@ -159,16 +150,12 @@ test("generated client reads its account, project, and tenant administration dat
 		"/v1/organizations/{organization}/invitations/{invitation}/revoke",
 		{
 			params: {
-				header: headers,
 				path: { ...params.path, invitation: invitation.data.id },
 			},
 		},
 	);
 	expect(revocation.response.status).toBe(204);
-	expect(
-		(await client.POST("/v1/auth/logout", { params: { header: headers } }))
-			.response.status,
-	).toBe(204);
+	expect((await client.POST("/v1/auth/logout")).response.status).toBe(204);
 	expect(await signIn("code", "Sign in to Project desk")).toEqual(account);
 	const sessions = await client.GET("/v1/auth/sessions");
 	expect(sessions.data).toHaveLength(1);
@@ -180,7 +167,7 @@ test("generated client reads its account, project, and tenant administration dat
 		[session.id, 204],
 	] as const) {
 		const revoked = await client.POST("/v1/auth/sessions/{session}/revoke", {
-			params: { header: headers, path: { session: id } },
+			params: { path: { session: id } },
 		});
 		expect(revoked.response.status).toBe(status);
 	}

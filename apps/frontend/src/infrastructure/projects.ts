@@ -2,7 +2,6 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import { workspaceName } from "../domain/workspace";
-import { writeHeaders } from "./browser";
 import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import { workspaceBody } from "./workspaceResponse";
 
@@ -148,7 +147,6 @@ export async function createProject(
 		{
 			params: {
 				path: { organization: organizationId },
-				header: writeHeaders(),
 			},
 			body: { name },
 			redirect: "error",
@@ -167,7 +165,6 @@ export async function renameProject(
 		{
 			params: {
 				path: { organization: project.organizationId, project: project.id },
-				header: writeHeaders(),
 			},
 			body: { name, version: project.version },
 			redirect: "error",
@@ -182,14 +179,12 @@ export async function setProjectArchived(
 	client: CustomerClient,
 	project: Project,
 	archived: boolean,
-	header = writeHeaders(),
 ): Promise<Project> {
 	const result = await client.PATCH(
 		"/v1/organizations/{organization}/projects/{project}/status",
 		{
 			params: {
 				path: { organization: project.organizationId, project: project.id },
-				header,
 			},
 			body: { archived, version: project.version },
 			redirect: "error",

@@ -30,7 +30,10 @@ const wireProject = {
 };
 
 function serve(read: (url: URL) => unknown): CustomerClient {
-	const client = createCustomerClient("https://workspace.test", () => "");
+	const client = createCustomerClient({
+		baseUrl: "https://workspace.test",
+		csrfToken: () => "",
+	});
 	client.use({
 		onRequest: ({ request }) => Response.json(read(new URL(request.url))),
 	});
@@ -109,7 +112,10 @@ test("organization and project queries disable caching, reject redirects, and is
 		cache: RequestCache;
 		redirect: RequestRedirect;
 	}[] = [];
-	const client = createCustomerClient("https://workspace.test", () => "");
+	const client = createCustomerClient({
+		baseUrl: "https://workspace.test",
+		csrfToken: () => "",
+	});
 	client.use({
 		onRequest: ({ request }) => {
 			seen.push({
@@ -194,10 +200,10 @@ test("account query client disables focus refetching and invalidates organizatio
 		name: "Org",
 		isAdmin: true,
 	});
-	const forbiddenClient = createCustomerClient(
-		"https://workspace.test",
-		() => "",
-	);
+	const forbiddenClient = createCustomerClient({
+		baseUrl: "https://workspace.test",
+		csrfToken: () => "",
+	});
 	forbiddenClient.use({
 		onRequest: () => new Response(null, { status: 403 }),
 	});

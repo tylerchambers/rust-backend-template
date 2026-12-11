@@ -188,7 +188,6 @@ fn notification_cursor(value: &str) -> Result<NotificationCursor, domain::Error>
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication and availability failures",body=ErrorBody),
         (status=200,description="Page of account-wide notifications",body=Vec<NotificationResponse>),
     )
 )]
@@ -215,7 +214,6 @@ pub(crate) async fn list_notifications(
     path="/v1/me/notifications/active-count",
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication and availability failures",body=ErrorBody),
         (status=200,description="Number of non-dismissed notifications across the current account",body=ActiveCountResponse),
     )
 )]
@@ -231,13 +229,10 @@ pub(crate) async fn active_notifications(
     post,
     path="/v1/me/notifications/{notification}/read",
     params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("notification"=Uuid,Path),
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication and availability failures",body=ErrorBody),
         (status=204,description="Notification marked as read"),
         (status=409,description="Dismissed notifications cannot be marked as read",body=ErrorBody),
     )
@@ -255,13 +250,10 @@ pub(crate) async fn read_notification(
     post,
     path="/v1/me/notifications/{notification}/dismiss",
     params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("notification"=Uuid,Path),
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication and availability failures",body=ErrorBody),
         (status=204,description="Notification dismissed"),
     )
 )]

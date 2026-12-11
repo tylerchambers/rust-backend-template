@@ -59,14 +59,11 @@ impl From<domain::Project> for ProjectResponse {
     post,
     path="/v1/organizations/{organization}/projects",
     params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
     ),
     request_body=CreateProjectRequest,
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=201,description="Project created",body=ProjectResponse),
     )
 )]
@@ -99,7 +96,6 @@ pub(crate) async fn create_project(
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Page of organization projects",body=Vec<ProjectResponse>),
     )
 )]
@@ -133,7 +129,6 @@ pub(crate) async fn list_projects(
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Project details",body=ProjectResponse),
     )
 )]
@@ -150,15 +145,12 @@ pub(crate) async fn get_project(
     patch,
     path="/v1/organizations/{organization}/projects/{project}",
     params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
         ("project"=Uuid,Path),
     ),
     request_body=RenameProjectRequest,
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Renamed project",body=ProjectResponse),
         (status=409,description="Project is archived or the version is stale",body=ErrorBody),
     )
@@ -182,15 +174,12 @@ pub(crate) async fn rename_project(
     patch,
     path="/v1/organizations/{organization}/projects/{project}/status",
     params(
-        ("Origin"=String,Header,description="Exact configured public origin"),
-        ("x-csrf-token"=String,Header,description="Current __Host-csrf cookie value; required with matching __Host-csrf cookie"),
         ("organization"=Uuid,Path),
         ("project"=Uuid,Path),
     ),
     request_body=ProjectStatusRequest,
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope",body=ErrorBody),
         (status=200,description="Project archived or restored",body=ProjectResponse),
         (status=409,description="Project version or status conflict",body=ErrorBody),
     )

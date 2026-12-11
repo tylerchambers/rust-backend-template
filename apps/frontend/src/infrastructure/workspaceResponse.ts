@@ -1,3 +1,4 @@
+import { CsrfUnavailableError } from "rust-backend-template-sdk";
 import { z } from "zod";
 
 /** Copy keyed by response status, with a fallback for any status not listed. */
@@ -79,6 +80,11 @@ function httpErrorMessage(error: WorkspaceHttpError): string | undefined {
 export function workspaceError(error: unknown): string {
 	if (error instanceof AuthenticationError) {
 		return error.message;
+	}
+	if (error instanceof CsrfUnavailableError) {
+		return error.reason === "cookie"
+			? "Allow cookies for this site to continue."
+			: "The service could not prepare a secure request. Please try again.";
 	}
 	if (error instanceof WorkspaceHttpError) {
 		return (

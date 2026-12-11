@@ -1,8 +1,5 @@
 use crate::{
-    error::{ApiError, ErrorBody},
-    extractors::AuthenticatedActor,
-    pagination::UuidCursor,
-    state::State,
+    error::ApiError, extractors::AuthenticatedActor, pagination::UuidCursor, state::State,
 };
 use axum::{
     Json,
@@ -31,7 +28,6 @@ pub struct AuditEventResponse {
     ),
     security(("session"=[])),
     responses(
-        (status="default",description="Stable JSON error envelope, including transport, authentication, authorization and availability failures",body=ErrorBody),
         (status=200,description="Page of organization audit events",body=Vec<AuditEventResponse>),
     )
 )]

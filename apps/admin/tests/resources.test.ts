@@ -24,10 +24,10 @@ test("account memberships page by organization ID rather than repeatedly fetchin
 		is_admin: false,
 		email: "account@example.test",
 	}));
-	const client = createAdminClient(
-		origin,
-		() => "",
-		async (request) => {
+	const client = createAdminClient({
+		baseUrl: origin,
+		csrfToken: () => "",
+		fetch: async (request) => {
 			const url = new URL(request.url);
 			expect(url.pathname).toBe(`/v1/admin/accounts/${id}/memberships`);
 			const after = url.searchParams.get("after");
@@ -36,13 +36,13 @@ test("account memberships page by organization ID rather than repeatedly fetchin
 				: 0;
 			return Response.json(all.slice(start, start + 50));
 		},
-	);
+	});
 	const cache = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
 	const pages = await cache.fetchInfiniteQuery({
 		...resourcePages(
-			new AdminApi(client, origin, () => ""),
+			new AdminApi(client),
 			{ resource: "memberships", id },
 			accountMembershipsSpec,
 			"",
@@ -63,10 +63,10 @@ test("organization-scoped project searches do not reuse global or differently fi
 		archived: false,
 		version: 1,
 	};
-	const client = createAdminClient(
-		origin,
-		() => "",
-		async (request) => {
+	const client = createAdminClient({
+		baseUrl: origin,
+		csrfToken: () => "",
+		fetch: async (request) => {
 			const query = new URL(request.url).searchParams;
 			return Response.json(
 				query.get("organization") === org && query.get("q") === "export"
@@ -74,11 +74,11 @@ test("organization-scoped project searches do not reuse global or differently fi
 					: [],
 			);
 		},
-	);
+	});
 	const cache = new QueryClient({
 		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 	});
-	const api = new AdminApi(client, origin, () => "");
+	const api = new AdminApi(client);
 	const local = { resource: "projects", organization: org } as const;
 	const search = (scope: typeof local | { resource: "projects" }, q: string) =>
 		cache.fetchInfiniteQuery(resourcePages(api, scope, projectSpec, q, {}));
@@ -99,12 +99,12 @@ test("an organization detail rejects another tenant’s project instead of offer
 		archived: false,
 		version: 1,
 	};
-	const client = createAdminClient(
-		origin,
-		() => "",
-		async () => Response.json([row]),
-	);
-	const api = new AdminApi(client, origin, () => "");
+	const client = createAdminClient({
+		baseUrl: origin,
+		csrfToken: () => "",
+		fetch: async () => Response.json([row]),
+	});
+	const api = new AdminApi(client);
 	await expect(
 		api.list(
 			{ resource: "projects", organization: org },
@@ -117,10 +117,10 @@ test("an organization detail rejects another tenant’s project instead of offer
 
 test("a malformed lifecycle version or mismatched detail cannot become an actionable project", async () => {
 	for (const patch of [{ version: "7" }, { id: org }]) {
-		const client = createAdminClient(
-			origin,
-			() => "",
-			async () =>
+		const client = createAdminClient({
+			baseUrl: origin,
+			csrfToken: () => "",
+			fetch: async () =>
 				Response.json({
 					id,
 					name: "Build",
@@ -131,9 +131,9 @@ test("a malformed lifecycle version or mismatched detail cannot become an action
 					version: 7,
 					...patch,
 				}),
-		);
+		});
 		await expect(
-			new AdminApi(client, origin, () => "").detail(
+			new AdminApi(client).detail(
 				"projects",
 				id,
 				project,

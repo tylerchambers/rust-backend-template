@@ -2,7 +2,6 @@ import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
 import { z } from "zod";
 import type { Member } from "../domain/team";
-import { type WriteHeaders, writeHeaders } from "./browser";
 import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import { workspaceBody } from "./workspaceResponse";
 
@@ -71,13 +70,11 @@ export async function changeMemberRole(
 	organizationId: string,
 	userId: string,
 	isAdmin: boolean,
-	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
 	workspaceBody(
 		await client.POST("/v1/organizations/{organization}/members/{user}/role", {
 			params: {
 				path: { organization: organizationId, user: userId },
-				header,
 			},
 			body: { is_admin: isAdmin },
 			redirect: "error",
@@ -89,7 +86,6 @@ export async function removeMember(
 	client: CustomerClient,
 	organizationId: string,
 	userId: string,
-	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
 	workspaceBody(
 		await client.POST(
@@ -97,7 +93,6 @@ export async function removeMember(
 			{
 				params: {
 					path: { organization: organizationId, user: userId },
-					header,
 				},
 				redirect: "error",
 			},

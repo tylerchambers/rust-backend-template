@@ -50,7 +50,7 @@
             }
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -96,7 +96,7 @@
             }
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -163,7 +163,7 @@
             }
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -188,15 +188,6 @@
         "operationId": "restore_platform_account",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
             "name": "Origin",
             "in": "header",
             "description": "Exact configured admin origin",
@@ -208,10 +199,19 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Must match the CSRF cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -230,7 +230,7 @@
             "description": "Transition and administrative audit event committed"
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -255,15 +255,6 @@
         "operationId": "suspend_platform_account",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
             "name": "Origin",
             "in": "header",
             "description": "Exact configured admin origin",
@@ -275,10 +266,19 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Must match the CSRF cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -297,7 +297,7 @@
             "description": "Transition and administrative audit event committed"
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -397,7 +397,7 @@
             }
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -475,7 +475,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -505,7 +505,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -548,7 +548,7 @@
             "description": "Operator session ended; customer sessions are unchanged"
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -626,7 +626,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -687,7 +687,7 @@
             }
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -733,7 +733,7 @@
             }
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -758,15 +758,6 @@
         "operationId": "revoke_platform_invitation",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
             "name": "Origin",
             "in": "header",
             "description": "Exact configured admin origin",
@@ -778,10 +769,19 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Must match the CSRF cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -800,7 +800,7 @@
             "description": "Transition and administrative audit event committed"
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -835,7 +835,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -893,7 +893,7 @@
             }
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -959,7 +959,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1005,7 +1005,7 @@
             }
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1030,15 +1030,6 @@
         "operationId": "revoke_operator",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
             "name": "Origin",
             "in": "header",
             "description": "Exact configured admin origin",
@@ -1054,6 +1045,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -1092,7 +1092,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1150,7 +1150,7 @@
             }
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1196,7 +1196,7 @@
             }
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1221,15 +1221,6 @@
         "operationId": "archive_platform_organization",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
             "name": "Origin",
             "in": "header",
             "description": "Exact configured admin origin",
@@ -1241,10 +1232,19 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Must match the CSRF cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -1263,7 +1263,7 @@
             "description": "Transition and administrative audit event committed"
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1330,7 +1330,7 @@
             }
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1355,15 +1355,6 @@
         "operationId": "restore_platform_organization",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
             "name": "Origin",
             "in": "header",
             "description": "Exact configured admin origin",
@@ -1375,10 +1366,19 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Must match the CSRF cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -1397,7 +1397,7 @@
             "description": "Transition and administrative audit event committed"
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1463,7 +1463,7 @@
             }
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1509,7 +1509,7 @@
             }
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1534,15 +1534,6 @@
         "operationId": "archive_platform_project",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
             "name": "Origin",
             "in": "header",
             "description": "Exact configured admin origin",
@@ -1554,10 +1545,19 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Must match the CSRF cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -1576,7 +1576,7 @@
             "description": "Transition and administrative audit event committed"
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1601,15 +1601,6 @@
         "operationId": "restore_platform_project",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
             "name": "Origin",
             "in": "header",
             "description": "Exact configured admin origin",
@@ -1621,10 +1612,19 @@
           {
             "name": "x-csrf-token",
             "in": "header",
-            "description": "Must match the CSRF cookie",
+            "description": "Current __Host-csrf cookie value; required with matching __Host-csrf cookie",
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -1643,7 +1643,7 @@
             "description": "Transition and administrative audit event committed"
           },
           "default": {
-            "description": "Request rejected or unavailable",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1738,7 +1738,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1768,7 +1768,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1811,7 +1811,7 @@
             "description": "Signed out"
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1879,7 +1879,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1924,7 +1924,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -1972,7 +1972,7 @@
             "description": "All sessions revoked"
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2020,7 +2020,7 @@
             "description": "Current session rotated"
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2087,7 +2087,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2122,7 +2122,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2198,7 +2198,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2246,7 +2246,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2271,24 +2271,6 @@
         "operationId": "delete_blocking_organization",
         "parameters": [
           {
-            "name": "organization",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "archived",
-            "in": "query",
-            "description": "The archive state reviewed before confirmation",
-            "required": true,
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
             "name": "Origin",
             "in": "header",
             "description": "Exact configured public origin",
@@ -2304,6 +2286,24 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "organization",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "description": "The archive state reviewed before confirmation",
+            "required": true,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -2352,7 +2352,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2397,7 +2397,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2485,7 +2485,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2583,7 +2583,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2633,7 +2633,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2700,7 +2700,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2767,7 +2767,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2825,7 +2825,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2860,7 +2860,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2917,7 +2917,7 @@
             "description": "Notification dismissed"
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -2984,7 +2984,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3043,7 +3043,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3106,7 +3106,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3152,7 +3152,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3175,15 +3175,6 @@
         "operationId": "rename_organization",
         "parameters": [
           {
-            "name": "organization",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
             "name": "Origin",
             "in": "header",
             "description": "Exact configured public origin",
@@ -3199,6 +3190,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "organization",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -3217,7 +3217,7 @@
             "description": "Organization renamed by a current administrator"
           },
           "default": {
-            "description": "Stable JSON error envelope, including validation, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3242,15 +3242,6 @@
         "operationId": "archive_organization",
         "parameters": [
           {
-            "name": "organization",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
             "name": "Origin",
             "in": "header",
             "description": "Exact configured public origin",
@@ -3266,6 +3257,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "organization",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -3284,7 +3284,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3343,7 +3343,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3402,7 +3402,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3484,7 +3484,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3550,7 +3550,7 @@
             "description": "Invitation revoked"
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3575,15 +3575,6 @@
         "operationId": "leave_organization",
         "parameters": [
           {
-            "name": "organization",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
             "name": "Origin",
             "in": "header",
             "description": "Exact configured public origin",
@@ -3599,6 +3590,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "organization",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -3617,7 +3617,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3676,7 +3676,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3735,7 +3735,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3811,7 +3811,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3887,7 +3887,7 @@
             "description": "Member role updated"
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -3964,7 +3964,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -4036,7 +4036,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -4091,7 +4091,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -4182,7 +4182,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including transport, authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -4275,7 +4275,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {
@@ -4300,15 +4300,6 @@
         "operationId": "restore_organization",
         "parameters": [
           {
-            "name": "organization",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
             "name": "Origin",
             "in": "header",
             "description": "Exact configured public origin",
@@ -4324,6 +4315,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "organization",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -4342,7 +4342,7 @@
             }
           },
           "default": {
-            "description": "Stable JSON error envelope, including authentication, authorization and availability failures",
+            "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
             "content": {
               "application/json": {
                 "schema": {

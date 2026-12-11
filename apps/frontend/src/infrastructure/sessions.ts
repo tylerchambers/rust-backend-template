@@ -1,7 +1,6 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
 import { z } from "zod";
-import { type WriteHeaders, writeHeaders } from "./browser";
 import { nextIdCursor, workspacePageSize } from "./workspacePage";
 import {
 	AuthenticationError,
@@ -82,10 +81,8 @@ export type SessionChange =
 export async function changeSession(
 	client: CustomerClient,
 	change: SessionChange,
-	header: WriteHeaders = writeHeaders(),
 ): Promise<void> {
 	const options = {
-		params: { header },
 		parseAs: "text",
 		redirect: "error",
 	} as const;
@@ -102,7 +99,7 @@ export async function changeSession(
 				(
 					await client.POST("/v1/auth/sessions/{session}/revoke", {
 						...options,
-						params: { header, path: { session: change.id } },
+						params: { path: { session: change.id } },
 					})
 				).response,
 				204,

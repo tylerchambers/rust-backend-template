@@ -40,7 +40,7 @@ check-frontend: _install
     bun run --cwd packages/ui check
     bun run --cwd apps/frontend check
     bun run --cwd apps/admin check
-    bun test apps/frontend/tests apps/admin/tests
+    bun test apps/frontend/tests apps/admin/tests sdk/tests/csrf.test.ts
 
 # STARTTLS delivery stays with `just integration`: the development mailpit has no TLS endpoint.
 # Backend adapter and API tests against the development services; starts them via _deps.

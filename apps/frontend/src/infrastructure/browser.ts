@@ -1,21 +1,6 @@
-import { parseCsrfCookie } from "rust-backend-template-sdk";
-
-export { parseCsrfCookie };
-
-export type WriteHeaders = { Origin: string; "x-csrf-token": string };
-
 export interface SessionNotifier {
 	notify(): void;
 	subscribe(listener: () => void): () => void;
-}
-
-export function csrfToken(): string {
-	return parseCsrfCookie(document.cookie);
-}
-
-// The browser supplies Origin on the wire; the generated SDK also requires it in the DTO.
-export function writeHeaders(): WriteHeaders {
-	return { Origin: window.location.origin, "x-csrf-token": csrfToken() };
 }
 
 export class BrowserSessionNotifier implements SessionNotifier {
