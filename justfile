@@ -70,7 +70,9 @@ dev: _build _deps
     export ADMIN_HTML_ROOT="$PWD/apps/admin/dist" ADMIN_ASSETS_ROOT="$PWD/apps/admin/dist/assets"
     export DATABASE_URL="postgres://template_app:local-app-test@127.0.0.1:55439/template" ENVIRONMENT=development MAIL_MODE=capture SMTP_PORT="51029"
     export LOGIN_CODE_KEY="$(openssl rand -hex 32)"
-    unset REDIS_URL OPERATOR_ISSUER_PASSWORD
+    # `_deps` provisions this local login; without it the portal cannot sign in.
+    export OPERATOR_ISSUER_PASSWORD="local-issuer-test"
+    unset REDIS_URL
     exec bun run --parallel dev:edge dev:server dev:worker
 
 _build: _install
