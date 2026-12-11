@@ -104,6 +104,11 @@ fn test_state() -> State {
         Arc::new(Administration::new(db.clone())),
         Arc::new(application::platform::PlatformAdministration::new(db)),
         Arc::new(operator_auth),
+        Arc::new(application::HumanVerification::new(Arc::new(
+            infrastructure::captcha::SimulatedVerifier::new(Arc::new(
+                infrastructure::system::SystemClock,
+            )),
+        ))),
     )
 }
 

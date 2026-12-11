@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { captchaHeaders, passCaptcha } from "./captcha.mjs";
 import { mailText, origin, signInEmail } from "./mail.mjs";
 
 const require = createRequire(
@@ -10,6 +11,7 @@ const { chromium } = require("playwright");
 async function signIn(page, email, subject = "Welcome to Project desk") {
 	await page.goto("/");
 	await page.getByLabel("Email address").fill(email);
+	await passCaptcha(page);
 	await page.getByRole("button", { name: "Send sign-in email" }).click();
 	const { url } = await signInEmail(email, subject);
 	await page.goto(url.href);
@@ -22,7 +24,11 @@ async function post(page, path, data, status) {
 	);
 	assert.ok(csrf);
 	const response = await page.request.post(path, {
-		headers: { Origin: origin, "x-csrf-token": csrf.value },
+		headers: {
+			Origin: origin,
+			"x-csrf-token": csrf.value,
+			...captchaHeaders(path),
+		},
 		data,
 	});
 	assert.equal(response.status(), status, path);
@@ -520,6 +526,7 @@ try {
 	await member.getByLabel("New sign-in email").waitFor();
 	assert.equal(await member.getByLabel("Confirmation code").count(), 0);
 	await member.getByLabel("New sign-in email").fill(newEmail);
+	await passCaptcha(member);
 	await member.getByRole("button", { name: "Send confirmation code" }).click();
 	await member.getByLabel("Confirmation code").waitFor();
 	await member.reload();

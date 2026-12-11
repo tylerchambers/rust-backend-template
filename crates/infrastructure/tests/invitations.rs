@@ -19,6 +19,11 @@ use infrastructure::system::{SystemIds, SystemSecrets};
 use sqlx::PgPool;
 use std::sync::Arc;
 use uuid::Uuid;
+
+/// A pass for exercising the workflow behind its CAPTCHA.
+fn invite_pass() -> application::CaptchaPass {
+    application::CaptchaPass::for_tests(application::CaptchaAction::Invitation)
+}
 struct FixedClock(jiff::Timestamp);
 impl application::Clock for FixedClock {
     fn now(&self) -> jiff::Timestamp {
@@ -91,6 +96,7 @@ async fn concurrent_invitation_acceptance_is_mailbox_bound_and_single_use() {
             org,
             &format!(" {} ", email.to_ascii_uppercase()),
             false,
+            invite_pass(),
         )
         .await
         .unwrap();
@@ -109,7 +115,9 @@ async fn concurrent_invitation_acceptance_is_mailbox_bound_and_single_use() {
         assert_eq!(service.accept(actor, id).await, Err(Error::NotFound));
     }
     assert_eq!(
-        service.invite(&member, missing_org, &email, false).await,
+        service
+            .invite(&member, missing_org, &email, false, invite_pass())
+            .await,
         Err(Error::Forbidden)
     );
     assert_eq!(
@@ -128,7 +136,10 @@ async fn concurrent_invitation_acceptance_is_mailbox_bound_and_single_use() {
     ));
 
     // Accepting a second invitation must not elevate an existing member.
-    let duplicate = service.invite(&admin, org, &email, true).await.unwrap();
+    let duplicate = service
+        .invite(&admin, org, &email, true, invite_pass())
+        .await
+        .unwrap();
     service.accept(&member, duplicate).await.unwrap();
     let is_admin: bool = sqlx::query_scalar(
         "SELECT is_admin FROM memberships WHERE organization_id=$1 AND user_id=$2",
@@ -158,12 +169,14 @@ async fn assert_invitation_controls(
         ..
     } = support::sign_in(db).await;
     assert_eq!(
-        service.invite(member, org, &other_email, true).await,
+        service
+            .invite(member, org, &other_email, true, invite_pass())
+            .await,
         Err(Error::Forbidden)
     );
 
     let grant = service
-        .invite(admin, org, &other_email, true)
+        .invite(admin, org, &other_email, true, invite_pass())
         .await
         .unwrap();
     assert_eq!(
@@ -174,7 +187,7 @@ async fn assert_invitation_controls(
 
     // An invited admin can perform administrative actions immediately.
     let cancelled = service
-        .invite(&other, org, member_email, false)
+        .invite(&other, org, member_email, false, invite_pass())
         .await
         .unwrap();
     service
@@ -203,7 +216,7 @@ async fn assert_invitation_controls(
 
     // Expired invitations are terminal and must not transition to revoked.
     let expired = service
-        .invite(&other, org, member_email, false)
+        .invite(&other, org, member_email, false, invite_pass())
         .await
         .unwrap();
     sqlx::query(
@@ -261,16 +274,20 @@ async fn invitation_budgets_cap_recipient_and_organization_volume_independently(
     let targeted = format!("{}@example.test", Uuid::now_v7());
     for _ in 0..5 {
         service
-            .invite(&admin, org_a, &targeted, false)
+            .invite(&admin, org_a, &targeted, false, invite_pass())
             .await
             .unwrap();
     }
     assert_eq!(
-        service.invite(&admin, org_a, &targeted, false).await,
+        service
+            .invite(&admin, org_a, &targeted, false, invite_pass())
+            .await,
         Err(Error::RateLimited)
     );
     assert_eq!(
-        service.invite(&admin, org_b, &targeted, false).await,
+        service
+            .invite(&admin, org_b, &targeted, false, invite_pass())
+            .await,
         Err(Error::RateLimited)
     );
     let targeted_count: i64 = sqlx::query_scalar("SELECT count(*) FROM invitations WHERE email=$1")
@@ -286,19 +303,21 @@ async fn invitation_budgets_cap_recipient_and_organization_volume_independently(
     for i in 0..20 {
         let recipient = format!("{i}-{}@example.test", Uuid::now_v7());
         service
-            .invite(&admin, org_c, &recipient, false)
+            .invite(&admin, org_c, &recipient, false, invite_pass())
             .await
             .unwrap();
     }
     let bystander = format!("bystander-{}@example.test", Uuid::now_v7());
     for _ in 0..6 {
         assert_eq!(
-            service.invite(&admin, org_c, &bystander, false).await,
+            service
+                .invite(&admin, org_c, &bystander, false, invite_pass())
+                .await,
             Err(Error::RateLimited)
         );
     }
     service
-        .invite(&admin, org_b, &bystander, false)
+        .invite(&admin, org_b, &bystander, false, invite_pass())
         .await
         .unwrap();
 }
@@ -539,7 +558,7 @@ async fn concurrent_declines_publish_one_terminal_event_and_block_accept_revoke_
     let org = f.organization("Decline").await;
     let id = f
         .offers
-        .invite(&f.sender, org, &f.email, true)
+        .invite(&f.sender, org, &f.email, true, invite_pass())
         .await
         .unwrap();
     assert_eq!(
@@ -629,7 +648,7 @@ async fn decline_rechecks_current_recipient_after_organization_lock_wait() {
     let org = f.organization("Address change").await;
     let id = f
         .offers
-        .invite(&f.sender, org, &f.email, false)
+        .invite(&f.sender, org, &f.email, false, invite_pass())
         .await
         .unwrap();
     let mut barrier = f.setup.begin().await.unwrap();
@@ -710,7 +729,11 @@ async fn invitation_delivery_authenticates_new_and_returning_mailboxes_without_j
         (&new_email, LoginAudience::New),
         (&f.email, LoginAudience::Returning),
     ] {
-        let id = f.offers.invite(&f.sender, org, email, true).await.unwrap();
+        let id = f
+            .offers
+            .invite(&f.sender, org, email, true, invite_pass())
+            .await
+            .unwrap();
         let delivery =
             f.db.prepare_invitation_delivery(org.into_uuid(), id.into_uuid(), &SystemSecrets)
                 .await
@@ -779,7 +802,7 @@ async fn disabling_the_recipient_blocks_invitation_delivery_discovery_and_join()
     let org = f.organization("Restricted").await;
     let id = f
         .offers
-        .invite(&f.sender, org, &f.email, false)
+        .invite(&f.sender, org, &f.email, false, invite_pass())
         .await
         .unwrap();
     sqlx::query("UPDATE users SET disabled=true WHERE id=$1")
@@ -848,7 +871,7 @@ async fn assert_private_decision_history(outcome: InvitationOutcome) {
     let org = f.organization("Research").await;
     let id = f
         .offers
-        .invite(&f.sender, org, &f.email, false)
+        .invite(&f.sender, org, &f.email, false, invite_pass())
         .await
         .unwrap();
     let notices = Notifications::new(f.db.clone());
@@ -947,12 +970,12 @@ async fn dismissed_unanswered_offers_disappear_on_revocation_or_expiry() {
     let org = f.organization("Unanswered").await;
     let expired = f
         .offers
-        .invite(&f.sender, org, &f.email, false)
+        .invite(&f.sender, org, &f.email, false, invite_pass())
         .await
         .unwrap();
     let revoked = f
         .offers
-        .invite(&f.sender, org, &f.email, false)
+        .invite(&f.sender, org, &f.email, false, invite_pass())
         .await
         .unwrap();
     let notices = Notifications::new(f.db.clone());
@@ -1012,7 +1035,9 @@ async fn invite_preserves_org_budget_when_supplemental_limiter_rejects() {
 
     for _ in 0..20 {
         assert_eq!(
-            limited.invite(&f.sender, org, &f.email, false).await,
+            limited
+                .invite(&f.sender, org, &f.email, false, invite_pass())
+                .await,
             Err(Error::RateLimited)
         );
     }
@@ -1021,7 +1046,7 @@ async fn invite_preserves_org_budget_when_supplemental_limiter_rejects() {
     // limiter rejecting every attempt, so even a different recipient is blocked.
     assert_eq!(
         f.offers
-            .invite(&f.sender, org, "other@example.test", false)
+            .invite(&f.sender, org, "other@example.test", false, invite_pass())
             .await,
         Err(Error::RateLimited)
     );

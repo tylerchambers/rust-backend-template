@@ -1,11 +1,13 @@
-use crate::config::ServerConfig;
+use crate::config::{CaptchaConfig, ServerConfig};
 use application::Authentication;
 use application::Organizations;
 use application::Projects;
 use application::administration::Administration;
+use application::captcha::CaptchaVerifier;
 use application::invitations::Invitations;
 use application::memberships::Memberships;
 use bootstrap::Failure;
+use infrastructure::captcha::{SimulatedVerifier, SiteVerifier};
 use infrastructure::postgres::{Database, OperatorIdentity};
 use infrastructure::redis::RedisAdapters;
 use infrastructure::system::{SystemClock, SystemIds, SystemSecrets};
@@ -65,6 +67,9 @@ impl ServerServices {
             platform = platform.with_cache(redis.clone());
             projects = projects.with_cache(redis);
         }
+        let captcha = Arc::new(application::HumanVerification::new(captcha_verifier(
+            config,
+        )?));
         let state = api::State::new(
             Arc::new(auth),
             Arc::new(Organizations::new(db.clone(), Arc::new(SystemIds))),
@@ -78,6 +83,7 @@ impl ServerServices {
             Arc::new(Administration::new(db.clone())),
             Arc::new(platform),
             Arc::new(operator_auth),
+            captcha,
         );
         Ok(Self {
             db,
@@ -86,4 +92,21 @@ impl ServerServices {
             redis: redis_metrics,
         })
     }
+}
+
+/// Select the single CAPTCHA adapter. Nothing outside this function names a vendor.
+fn captcha_verifier(config: &ServerConfig) -> Result<Arc<dyn CaptchaVerifier>, Failure> {
+    let clock = Arc::new(SystemClock);
+    let host = || config.runtime.public_host().ok_or(Failure::Configuration);
+    Ok(match &config.captcha {
+        CaptchaConfig::Simulated => Arc::new(SimulatedVerifier::new(clock)),
+        CaptchaConfig::Recaptcha { site_key, secret } => Arc::new(
+            SiteVerifier::recaptcha(secret.clone(), site_key.clone(), &host()?, clock)
+                .map_err(|_| Failure::Configuration)?,
+        ),
+        CaptchaConfig::Hcaptcha { site_key, secret } => Arc::new(
+            SiteVerifier::hcaptcha(secret.clone(), site_key.clone(), &host()?, clock)
+                .map_err(|_| Failure::Configuration)?,
+        ),
+    })
 }

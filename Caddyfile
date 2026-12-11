@@ -3,10 +3,11 @@
 	default_bind {$EDGE_BIND}
 }
 
+# args[0]: extra CSP sources for a CAPTCHA provider (see docs/captcha.md), or empty.
 (browser_entry) {
 	header {
 		Cache-Control no-cache
-		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'none'; script-src 'self' {args[0]}; style-src 'self' 'unsafe-inline' {args[0]}; img-src 'self'; font-src 'self'; connect-src 'self' {args[0]}; frame-src 'self' {args[0]}; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
 	}
 	rewrite * /index.html
 	file_server {
@@ -24,6 +25,7 @@
 	}
 }
 
+# args: HTML root, assets root, extra CSP sources for the entry page.
 (browser_site) {
 	encode zstd gzip
 
@@ -46,7 +48,7 @@
 		}
 		handle @entry {
 			root * "{args[0]}"
-			import browser_entry
+			import browser_entry "{args[2]}"
 		}
 		handle @asset {
 			root * "{args[1]}"
@@ -68,7 +70,8 @@
 		method GET HEAD
 		path / /sign-in /invites /notifications /account/settings /organizations /organizations/*
 	}
-	import browser_site "{$FRONTEND_HTML_ROOT:/srv/frontend/current}" "{$FRONTEND_ASSETS_ROOT:/srv/frontend/assets}"
+	# Only the customer app loads a CAPTCHA widget; the admin origin never allows vendor scripts.
+	import browser_site "{$FRONTEND_HTML_ROOT:/srv/frontend/current}" "{$FRONTEND_ASSETS_ROOT:/srv/frontend/assets}" "{$CAPTCHA_CSP_SOURCES}"
 }
 
 {$ADMIN_EDGE_SITE} {
@@ -77,7 +80,7 @@
 		method GET HEAD
 		path / /accounts /accounts/* /organizations /organizations/* /projects /projects/* /invitations /invitations/* /operators /operators/* /audit-log
 	}
-	import browser_site "{$ADMIN_HTML_ROOT:/srv/frontend/admin/current}" "{$ADMIN_ASSETS_ROOT:/srv/frontend/admin/assets}"
+	import browser_site "{$ADMIN_HTML_ROOT:/srv/frontend/admin/current}" "{$ADMIN_ASSETS_ROOT:/srv/frontend/admin/assets}" ""
 }
 
 :{$EDGE_PORT:443} {

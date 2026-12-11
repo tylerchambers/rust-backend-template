@@ -108,12 +108,13 @@ test("a new browser obtains the CSRF cookie from the bootstrap endpoint before r
 				return new Response(null, { status: 204 });
 			}
 			expect(request.headers.get("x-csrf-token")).toBe(cookie);
+			expect(request.headers.get("x-captcha-token")).toBe("captcha-token");
 			expect(await request.json()).toEqual({ email: account.email });
 			return new Response(null, { status: 202 });
 		},
 		() => token,
 	);
-	await auth.requestSignIn(`  ${account.email}  `);
+	await auth.requestSignIn(`  ${account.email}  `, "captcha-token");
 	expect(paths).toEqual(["GET /v1/auth/csrf", "POST /v1/auth/request"]);
 });
 
@@ -126,9 +127,9 @@ test("a missing CSRF cookie after bootstrap never initiates a login request", as
 		},
 		() => "",
 	);
-	await expect(auth.requestSignIn(account.email)).rejects.toBeInstanceOf(
-		CsrfUnavailableError,
-	);
+	await expect(
+		auth.requestSignIn(account.email, "captcha-token"),
+	).rejects.toBeInstanceOf(CsrfUnavailableError);
 	expect(methods).toEqual(["GET"]);
 });
 
@@ -173,9 +174,9 @@ test("rate limits do not look like a successful link request", async () => {
 	const auth = adapter(() =>
 		Response.json({ code: "rate_limited" }, { status: 429 }),
 	);
-	expect(await rejectionMessage(auth.requestSignIn(account.email))).toContain(
-		"Too many requests",
-	);
+	expect(
+		await rejectionMessage(auth.requestSignIn(account.email, "captcha-token")),
+	).toContain("Too many requests");
 });
 
 test("sign-out uses the backend; a server failure is not a confirmed sign-out", async () => {
@@ -371,7 +372,7 @@ test("account writes send the CSRF header and put confirmation codes only in the
 			status: path.endsWith("/request") ? 202 : 204,
 		});
 	});
-	await auth.requestEmailChange("  person@example.test ");
+	await auth.requestEmailChange("  person@example.test ", "captcha-token");
 	await auth.confirmEmailChange(" proof ");
 	await auth.deleteAccount();
 	expect(writes).toEqual([
@@ -389,7 +390,10 @@ test("only a recent-sign-in rejection tells the user to sign out and use a new l
 	).toContain("Sign out and sign in again");
 	expect(
 		await rejectionMessage(
-			denied("recent_sign_in_required").requestEmailChange(account.email),
+			denied("recent_sign_in_required").requestEmailChange(
+				account.email,
+				"captcha-token",
+			),
 		),
 	).toContain("within 10 minutes");
 	expect(await rejectionMessage(denied("forbidden").deleteAccount())).toContain(
@@ -399,7 +403,9 @@ test("only a recent-sign-in rejection tells the user to sign out and use a new l
 		Response.json({ code: "conflict" }, { status: 409 }),
 	);
 	expect(
-		await rejectionMessage(conflict.requestEmailChange(account.email)),
+		await rejectionMessage(
+			conflict.requestEmailChange(account.email, "captcha-token"),
+		),
 	).toContain("email change is already pending");
 	expect(
 		await rejectionMessage(conflict.confirmEmailChange("proof")),
@@ -407,4 +413,30 @@ test("only a recent-sign-in rejection tells the user to sign out and use a new l
 	expect(await rejectionMessage(conflict.deleteAccount())).toContain(
 		"Review your organizations",
 	);
+});
+
+test("a rejected CAPTCHA asks for the check again instead of blaming the email address", async () => {
+	const captchaFailed = adapter(() =>
+		Response.json({ code: "captcha_failed" }, { status: 400 }),
+	);
+	const invalidEmail = adapter(() =>
+		Response.json({ code: "invalid_input" }, { status: 400 }),
+	);
+	for (const request of [
+		captchaFailed.requestSignIn(account.email, "spent"),
+		captchaFailed.requestEmailChange(account.email, "spent"),
+	]) {
+		expect(await rejectionMessage(request)).toContain(
+			"verification check failed or expired",
+		);
+	}
+	expect(
+		await rejectionMessage(invalidEmail.requestSignIn("nope", "token")),
+	).toBe("Check the email address and try again.");
+	const unavailable = adapter(() =>
+		Response.json({ code: "unavailable" }, { status: 503 }),
+	);
+	expect(
+		await rejectionMessage(unavailable.requestSignIn(account.email, "token")),
+	).not.toContain("verification check");
 });

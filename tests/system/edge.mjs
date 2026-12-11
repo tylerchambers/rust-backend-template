@@ -72,7 +72,8 @@ async function assertShell(html, routes, origin) {
 			assert.equal(response.headers.get("cache-control"), "no-cache", path);
 			assert.equal(
 				response.headers.get("content-security-policy"),
-				"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'",
+				// Integration runs the simulated CAPTCHA, so CAPTCHA_CSP_SOURCES is empty on both sites.
+				"default-src 'none'; script-src 'self' ; style-src 'self' 'unsafe-inline' ; img-src 'self'; font-src 'self'; connect-src 'self' ; frame-src 'self' ; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'",
 				path,
 			);
 			assert.equal(await response.text(), method === "HEAD" ? "" : html, path);

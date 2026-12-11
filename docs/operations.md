@@ -13,7 +13,7 @@ A `frontend` or `admin` tag publishes just that app's archive (`frontend.tar.gz`
 
 ## Provision the reference Linux host
 
-Use a dedicated PostgreSQL database and cluster. Point both public DNS names (for example, `app.example.com` and `admin.example.com`) at Caddy. Allow inbound TCP 80 and 443 (UDP 443 for HTTP/3). Allow outbound ACME, database, SMTP and, from the API if configured, Redis traffic. Do not publish the database or API port. Create the external bridge once, after checking that the subnet is free:
+Use a dedicated PostgreSQL database and cluster. Point both public DNS names (for example, `app.example.com` and `admin.example.com`) at Caddy. Allow inbound TCP 80 and 443 (UDP 443 for HTTP/3). Allow outbound ACME, database, SMTP and, from the API, HTTPS to the CAPTCHA provider and (if configured) Redis traffic. Do not publish the database or API port. Create the external bridge once, after checking that the subnet is free:
 
 ```sh
 docker network create --driver bridge --subnet 172.30.0.0/28 --ip-range 172.30.0.8/29 rbt-edge
@@ -101,6 +101,9 @@ For subsequent portal releases, only the archive and a compatible API are needed
 | `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | Production SMTP on port 587 with verified STARTTLS. API and worker reject an invalid sender mailbox at startup. Credentials stay in deployment secrets, never Git/logs. |
 | `SMTP_PORT` | Development loopback capture port; default 1025. |
 | `REDIS_URL` | Optional; omit to use PostgreSQL-only authority and rate limits. |
+| `CAPTCHA_PROVIDER` | Required, API only. `recaptcha` (v2 checkbox) or `hcaptcha`. `simulated` is accepted only with `ENVIRONMENT=development`; otherwise the API refuses to start. See [CAPTCHA](captcha.md). |
+| `CAPTCHA_SITE_KEY`, `CAPTCHA_SECRET` | Required for `recaptcha` and `hcaptcha`. The site key is public and is served by `GET /v1/captcha`. Keep the secret in deployment secrets. It is never sent to browsers or written to logs. Verification calls to the provider time out after 5 seconds, so allow outbound HTTPS from the API. |
+| `CAPTCHA_CSP_SOURCES` | Required, edge only. Space-separated provider origins added to the customer site's CSP. The admin site never gets them. Values are listed in [CAPTCHA](captcha.md#configuration). |
 
 Keep DSNs out of interactive shell history and logs. `docker compose config` without `--quiet` prints resolved secrets. The development credentials in `justfile` and `compose.dev.yaml` are for local use only.
 

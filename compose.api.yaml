@@ -23,6 +23,9 @@ services:
       BIND_ADDRESS: 0.0.0.0:8080
       TRUSTED_PROXIES: 172.30.0.2/32
       SESSION_COUNTRY_DB: ${SESSION_COUNTRY_DB:-}
+      CAPTCHA_PROVIDER: ${CAPTCHA_PROVIDER:?recaptcha or hcaptcha required}
+      CAPTCHA_SITE_KEY: ${CAPTCHA_SITE_KEY:?public CAPTCHA site key required}
+      CAPTCHA_SECRET: ${CAPTCHA_SECRET:?CAPTCHA server secret required}
     networks:
       edge:
         ipv4_address: 172.30.0.3

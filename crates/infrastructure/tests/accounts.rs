@@ -19,6 +19,11 @@ use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
 use uuid::Uuid;
 
+/// A pass for exercising the workflow behind its CAPTCHA.
+fn invite_pass() -> application::CaptchaPass {
+    application::CaptchaPass::for_tests(application::CaptchaAction::Invitation)
+}
+
 struct Fixture {
     admin: PgPool,
     db: Arc<Database>,
@@ -295,7 +300,7 @@ async fn recipient_discovery_switches_to_the_new_address_only_after_confirmation
     let org = f.org(&admin).await;
     let invites = f.invites();
     let old_id = invites
-        .invite(&admin, org.into(), &old, false)
+        .invite(&admin, org.into(), &old, false, invite_pass())
         .await
         .unwrap();
     let delivery =
@@ -305,7 +310,7 @@ async fn recipient_discovery_switches_to_the_new_address_only_after_confirmation
             .unwrap();
     assert_eq!(delivery.email, old);
     let new_id = invites
-        .invite(&admin, org.into(), &new, false)
+        .invite(&admin, org.into(), &new, false, invite_pass())
         .await
         .unwrap();
     assert_conflict_preserves_delivered_invitation(&f, &actor, &session, &taken, old_id).await;
@@ -353,7 +358,7 @@ async fn recipient_discovery_switches_to_the_new_address_only_after_confirmation
     );
     // Issued after release, while the address is unowned: only this new grant is valid.
     let fresh = invites
-        .invite(&admin, org.into(), &old, false)
+        .invite(&admin, org.into(), &old, false, invite_pass())
         .await
         .unwrap();
     let (replacement, _) = f.login(&old).await;
@@ -820,7 +825,7 @@ async fn release_while_another_tenant_is_issuing(release: Release) {
     let racing_org = f.org(&sender).await;
     let existing = f
         .invites()
-        .invite(&sender, known_org.into(), &old, false)
+        .invite(&sender, known_org.into(), &old, false, invite_pass())
         .await
         .unwrap();
     let proof = match release {
@@ -841,7 +846,7 @@ async fn release_while_another_tenant_is_issuing(release: Release) {
     let mixed_case = old.to_ascii_uppercase();
     let issuing = tokio::spawn(async move {
         invites
-            .invite(&sender, racing_org.into(), &mixed_case, true)
+            .invite(&sender, racing_org.into(), &mixed_case, true, invite_pass())
             .await
     });
     let issuer_pid = blocked_backend(&f.admin, blocker).await;
@@ -911,7 +916,11 @@ async fn self_invitation_waiting_on_email_change_cannot_use_the_retired_admin_se
     // invite's nonlocking precheck still sees a live admin in its own tenant.
     let change_pid = blocked_backend(&f.admin, holder).await;
     let invites = f.invites();
-    let issuing = tokio::spawn(async move { invites.invite(&admin, org.into(), &old, true).await });
+    let issuing = tokio::spawn(async move {
+        invites
+            .invite(&admin, org.into(), &old, true, invite_pass())
+            .await
+    });
     let issuer_pid = blocked_backend(&f.admin, change_pid).await;
     let waiting_on_mailbox: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=$1 AND locktype='advisory' AND NOT granted)",

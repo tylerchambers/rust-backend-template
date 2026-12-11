@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
+import { passCaptcha } from "./captcha.mjs";
 import { origin, signInEmail } from "./mail.mjs";
 import { checkTenantAccess } from "./tenant.mjs";
 
@@ -43,6 +44,7 @@ try {
 	await page.goto("/");
 	const email = `${randomUUID()}@example.test`;
 	await page.getByLabel("Email address").fill(email);
+	await passCaptcha(page);
 	const requested = page.waitForResponse((response) =>
 		response.url().endsWith("/v1/auth/request"),
 	);
@@ -244,6 +246,7 @@ try {
 	await page.getByRole("table", { name: "Members", exact: true }).waitFor();
 	await inviteMember.click();
 	await page.getByLabel("Recipient email").fill(invitee);
+	await passCaptcha(page);
 	await page.getByRole("button", { name: "Review invitation" }).click();
 	const sent = page.waitForResponse(
 		(response) =>

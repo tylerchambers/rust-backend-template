@@ -1,9 +1,11 @@
 use crate::{
+    captcha::CaptchaResponse,
     error::{ApiError, ErrorBody},
     extractors::AuthenticatedActor,
     pagination::UuidCursor,
     state::State,
 };
+use application::CaptchaAction;
 use axum::{
     Json,
     extract::{Path, Query, State as Extract},
@@ -183,11 +185,13 @@ pub(crate) async fn revoke_invitation(
     path="/v1/organizations/{organization}/invitations",
     params(
         ("organization"=Uuid,Path),
+        ("x-captcha-token"=String,Header,description="Single-use CAPTCHA token for this operation; see GET /v1/captcha"),
     ),
     request_body=InvitationRequest,
     security(("session"=[])),
     responses(
         (status=201,description="Invitation created",body=InvitationResponse),
+        (status=400,description="Invalid input, or a missing, invalid, expired or reused CAPTCHA token (code captcha_failed)",body=ErrorBody),
         (status=429,description="Invitation rate limit exceeded",body=ErrorBody),
     )
 )]
@@ -195,11 +199,14 @@ pub(crate) async fn invite(
     Extract(state): Extract<State>,
     Path(org): Path<Uuid>,
     AuthenticatedActor(actor): AuthenticatedActor,
+    captcha: CaptchaResponse,
     Json(input): Json<InvitationRequest>,
 ) -> Result<(StatusCode, Json<InvitationResponse>), ApiError> {
+    // Authenticated first (extractor), then the CAPTCHA, before any lock or budget debit.
+    let pass = captcha.verify(&state, CaptchaAction::Invitation).await?;
     let id = state
         .invitations
-        .invite(&actor, org.into(), &input.email, input.is_admin)
+        .invite(&actor, org.into(), &input.email, input.is_admin, pass)
         .await?;
     Ok((
         StatusCode::CREATED,

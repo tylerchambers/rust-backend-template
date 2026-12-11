@@ -1,6 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { SQL } from "bun";
+import { captchaHeaders } from "./captcha.mjs";
 import { edgeFetch } from "./edge-fetch.mjs";
 import {
 	adminOrigin,
@@ -30,6 +31,7 @@ class Client {
 				Cookie: Array.from(this.cookies, ([k, v]) => `${k}=${v}`).join("; "),
 				"x-csrf-token": this.cookies.get("__Host-csrf") ?? "",
 				"content-type": "application/json",
+				...(method === "POST" ? captchaHeaders(path) : {}),
 			},
 			body: body === undefined ? undefined : JSON.stringify(body),
 		});

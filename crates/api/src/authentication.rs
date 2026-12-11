@@ -1,9 +1,11 @@
 use crate::{
+    captcha::CaptchaResponse,
     cookies::{csrf_cookie, session_cookie, signed_out_response},
     error::{ApiError, ErrorBody},
     extractors::{AuthenticatedActor, CorrelationId, SessionToken},
     state::State,
 };
+use application::CaptchaAction;
 use axum::{
     Json,
     extract::{Path, Query, State as Extract},
@@ -122,8 +124,10 @@ pub(crate) async fn email_change_state(
 #[utoipa::path(
     post, path="/v1/me/email/request", security(("session"=[])),
     request_body=RequestEmailChangeRequest,
+    params(("x-captcha-token"=String,Header,description="Single-use CAPTCHA token for this operation; see GET /v1/captcha")),
     responses(
         (status=202,description="Confirmation code sent to proposed address"),
+        (status=400,description="Invalid input, or a missing, invalid, expired or reused CAPTCHA token (code captcha_failed)",body=ErrorBody),
         (status=401,description="Live session required",body=ErrorBody),
         (status=403,description="Recent passwordless sign-in and valid CSRF proof required",body=ErrorBody),
         (status=409,description="Another email change is pending; its code remains valid",body=ErrorBody),
@@ -133,11 +137,13 @@ pub(crate) async fn email_change_state(
 pub(crate) async fn request_email_change(
     Extract(state): Extract<State>,
     SessionToken(session): SessionToken,
+    captcha: CaptchaResponse,
     Json(input): Json<RequestEmailChangeRequest>,
 ) -> Result<StatusCode, ApiError> {
+    let pass = captcha.verify(&state, CaptchaAction::EmailChange).await?;
     state
         .auth
-        .request_email_change(&session, &input.email)
+        .request_email_change(&session, &input.email, pass)
         .await?;
     Ok(StatusCode::ACCEPTED)
 }
@@ -256,16 +262,20 @@ pub(crate) async fn delete_account(
     post,
     path="/v1/auth/request",
     request_body=LoginRequest,
+    params(("x-captcha-token"=String,Header,description="Single-use CAPTCHA token for this operation; see GET /v1/captcha")),
     responses(
         (status=202,description="Login request accepted"),
+        (status=400,description="Invalid input, or a missing, invalid, expired or reused CAPTCHA token (code captcha_failed)",body=ErrorBody),
         (status=429,description="Login request rate limit exceeded",body=ErrorBody),
     )
 )]
 pub(crate) async fn request_login(
     Extract(state): Extract<State>,
+    captcha: CaptchaResponse,
     Json(input): Json<LoginRequest>,
 ) -> Result<StatusCode, ApiError> {
-    state.auth.request(&input.email).await?;
+    let pass = captcha.verify(&state, CaptchaAction::SignIn).await?;
+    state.auth.request(&input.email, pass).await?;
     Ok(StatusCode::ACCEPTED)
 }
 

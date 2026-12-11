@@ -48,9 +48,15 @@ export function useAccountSettings() {
 		client.invalidateQueries({ queryKey: emailChangeKey, exact: true });
 
 	const request = useMutation({
-		mutationFn: async (email: string) => {
+		mutationFn: async ({
+			email,
+			captchaToken,
+		}: {
+			email: string;
+			captchaToken: string;
+		}) => {
 			await checkAccount();
-			await authentication.requestEmailChange(email);
+			await authentication.requestEmailChange(email, captchaToken);
 		},
 		// A conflicting tab or a lost response may have already created a proof.
 		onSettled: refreshChange,

@@ -60,14 +60,17 @@ pub(super) async fn security(
     let start = std::time::Instant::now();
     let admission = if !csrf_denied && is_mutation && route != "unmatched" {
         match source_address(&request, &state) {
-            Ok(source)
-                if request.method() == axum::http::Method::POST
-                    && crate::router::AUTH_ADMISSION_ROUTES.contains(&route) =>
-            {
+            Ok(source) => {
+                let authentication = request.method() == axum::http::Method::POST
+                    && crate::router::AUTH_ADMISSION_ROUTES.contains(&route);
+                // Handlers read the admitted source (session country, CAPTCHA remote IP).
                 request.extensions_mut().insert(source);
-                state.auth.admit_source(&source.to_string()).await
+                if authentication {
+                    state.auth.admit_source(&source.to_string()).await
+                } else {
+                    state.auth.admit_write_source(&source.to_string()).await
+                }
             }
-            Ok(source) => state.auth.admit_write_source(&source.to_string()).await,
             Err(error) => Err(error),
         }
     } else {

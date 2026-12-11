@@ -28,8 +28,15 @@ lettre.workspace = true
 tracing.workspace = true
 prometheus-client.workspace = true
 maxminddb.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+hyper-rustls.workspace = true
+http-body-util.workspace = true
+rustls.workspace = true
+serde_urlencoded = "0.7"
 
 [dev-dependencies]
+application = { workspace = true, features = ["test-support"] }
 migrate.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true

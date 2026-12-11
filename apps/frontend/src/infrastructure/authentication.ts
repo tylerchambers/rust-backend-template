@@ -4,6 +4,7 @@ import {
 	type CustomerClient,
 } from "rust-backend-template-sdk";
 import { z } from "zod";
+import { captchaRejectedMessage, isCaptchaRejection } from "./captcha";
 import {
 	AuthenticationError,
 	type StatusCopy,
@@ -101,11 +102,14 @@ export class Authentication {
 		return { id: account.data.user_id, email: account.data.email };
 	}
 
-	async requestSignIn(email: string): Promise<void> {
-		const { response } = await this.#client.POST("/v1/auth/request", {
+	async requestSignIn(email: string, captchaToken: string): Promise<void> {
+		const { response, error } = await this.#client.POST("/v1/auth/request", {
+			params: { header: { "x-captcha-token": captchaToken } },
 			body: { email: email.trim() },
 			parseAs: "text",
 		});
+		if (isCaptchaRejection(response.status, error))
+			throw new AuthenticationError(captchaRejectedMessage);
 		if (response.status !== 202)
 			throw new WorkspaceHttpError(response.status, requestSignInCopy);
 	}
@@ -141,14 +145,17 @@ export class Authentication {
 		return emailChangeState.parse(workspaceBody(result)).pending;
 	}
 
-	async requestEmailChange(email: string): Promise<void> {
+	async requestEmailChange(email: string, captchaToken: string): Promise<void> {
 		const { response, error } = await this.#client.POST(
 			"/v1/me/email/request",
 			{
+				params: { header: { "x-captcha-token": captchaToken } },
 				body: { email: email.trim() },
 				parseAs: "text",
 			},
 		);
+		if (isCaptchaRejection(response.status, error))
+			throw new AuthenticationError(captchaRejectedMessage);
 		if (response.status === 409)
 			throw new WorkspaceHttpError(
 				409,

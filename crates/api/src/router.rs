@@ -1,6 +1,6 @@
 use crate::{
-    audit_events, authentication, invitations, memberships, metrics, middleware, notifications,
-    openapi::openapi, organizations, projects, sessions, state::State,
+    audit_events, authentication, captcha, invitations, memberships, metrics, middleware,
+    notifications, openapi::openapi, organizations, projects, sessions, state::State,
 };
 use axum::{
     Router,
@@ -66,6 +66,7 @@ pub(crate) fn routes() -> Router<State> {
             "/v1/me/invitations/{invitation}/decline",
             post(invitations::decline_invitation),
         )
+        .route("/v1/captcha", get(captcha::captcha_config))
         .route("/v1/auth/request", post(authentication::request_login))
         .route("/v1/auth/confirm", post(authentication::confirm))
         .route("/v1/auth/csrf", get(authentication::csrf))

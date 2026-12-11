@@ -1,6 +1,7 @@
 use crate::{
     audit_events,
     authentication::{self, IdentityResponse, LoginConfirmationRequest, LoginRequest},
+    captcha,
     error::ErrorBody,
     invitations, memberships, notifications, operator_auth,
     organizations::{self, CreateOrganizationRequest, OrganizationResponse},
@@ -52,6 +53,7 @@ use utoipa::{
         platform::archive_platform_project,
         platform::restore_platform_project,
         platform::revoke_platform_invitation,
+        captcha::captcha_config,
         authentication::request_login,
         authentication::confirm,
         authentication::csrf,
@@ -97,6 +99,7 @@ use utoipa::{
     ),
     modifiers(&ContractSecurity, &ContractTransport),
     components(schemas(
+        captcha::CaptchaConfigResponse,
         LoginRequest,
         LoginConfirmationRequest,
         CreateOrganizationRequest,

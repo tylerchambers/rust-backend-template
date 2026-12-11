@@ -17,6 +17,8 @@ const coreForbiddenDeps = [
 	"tower-http",
 	"tokio",
 	"reqwest",
+	"hyper-util",
+	"hyper-rustls",
 	"lettre",
 	"utoipa",
 	"cookie",
@@ -26,7 +28,15 @@ const coreForbiddenDeps = [
 
 const httpAdapterDeps = ["axum", "tower", "tower-http", "utoipa", "cookie"];
 const persistenceDeps = ["sqlx", "riverqueue", "redis"];
-const apiForbiddenDeps = [...persistenceDeps, "lettre", "reqwest", "maxminddb"];
+// Outbound HTTP (CAPTCHA verification) stays in infrastructure adapters.
+const apiForbiddenDeps = [
+	...persistenceDeps,
+	"lettre",
+	"reqwest",
+	"hyper-util",
+	"hyper-rustls",
+	"maxminddb",
+];
 
 test("workspace crates inherit lint policy and depend only on permitted layers", async () => {
 	const { packages } =

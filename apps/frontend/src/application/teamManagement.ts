@@ -117,8 +117,10 @@ export function useInvitationManagement(organizationId: string) {
 		]);
 	}
 	return {
-		invite: (draft: InvitationDraft) =>
-			refreshAfter(createInvitation(client, organizationId, draft)),
+		invite: (draft: InvitationDraft, captchaToken: string) =>
+			refreshAfter(
+				createInvitation(client, organizationId, draft, captchaToken),
+			),
 		revoke: (id: string) =>
 			refreshAfter(revokeInvitation(client, organizationId, id)),
 	};

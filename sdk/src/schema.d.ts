@@ -543,6 +543,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/captcha": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["captcha_config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -1009,6 +1025,19 @@ export interface components {
             occurred_at: string;
             /** Format: uuid */
             subject: string;
+        };
+        /** @description What the browser renders to obtain a token. Never includes a secret. */
+        CaptchaConfigResponse: {
+            /** @enum {string} */
+            provider: "recaptcha";
+            site_key: string;
+        } | {
+            /** @enum {string} */
+            provider: "hcaptcha";
+            site_key: string;
+        } | {
+            /** @enum {string} */
+            provider: "simulated";
         };
         ChangeMemberRoleRequest: {
             is_admin: boolean;
@@ -2349,7 +2378,10 @@ export interface operations {
     request_login: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Single-use CAPTCHA token for this operation; see GET /v1/captcha */
+                "x-captcha-token": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2365,6 +2397,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Invalid input, or a missing, invalid, expired or reused CAPTCHA token (code captcha_failed) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
             /** @description Login request rate limit exceeded */
             429: {
@@ -2497,6 +2538,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    captcha_config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Widget the browser must render for CAPTCHA-protected operations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptchaConfigResponse"];
                 };
             };
             /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
@@ -2798,7 +2868,10 @@ export interface operations {
     request_email_change: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Single-use CAPTCHA token for this operation; see GET /v1/captcha */
+                "x-captcha-token": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2814,6 +2887,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Invalid input, or a missing, invalid, expired or reused CAPTCHA token (code captcha_failed) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
             /** @description Live session required */
             401: {
@@ -3340,7 +3422,10 @@ export interface operations {
     invite: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Single-use CAPTCHA token for this operation; see GET /v1/captcha */
+                "x-captcha-token": string;
+            };
             path: {
                 organization: string;
             };
@@ -3359,6 +3444,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvitationResponse"];
+                };
+            };
+            /** @description Invalid input, or a missing, invalid, expired or reused CAPTCHA token (code captcha_failed) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description Invitation rate limit exceeded */

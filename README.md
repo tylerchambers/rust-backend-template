@@ -8,6 +8,7 @@ The example application supports:
 - Passwordless email sign-in, verified email changes, session management and account deletion.
 - Organizations with self-service membership, email invitations and one admin flag per membership.
 - Searching, renaming, archiving and restoring projects, with version checks to prevent lost updates.
+- Provider-neutral CAPTCHA (reCAPTCHA, hCaptcha or a local simulation) on sign-in, email-change and invitation requests. See [CAPTCHA](docs/captcha.md).
 - Tenant isolation through PostgreSQL row-level security, plus audit records for identity and membership changes.
 - Background invitation delivery, project indexing and identity cleanup through River.
 - A separate [Administration portal](docs/operations.md#platform-operators) for installation-wide support and audit. Organization admins do not have operator access.
@@ -30,7 +31,7 @@ just dev
 
 This starts PostgreSQL and Mailpit, runs migrations, builds both browser apps and
 starts the API, worker and Caddy. Open [Project desk](http://localhost:58039/) and
-enter your email and choose **Send sign-in email**. Find the message at
+enter your email, select the simulated **I’m not a robot** check and choose **Send sign-in email**. Find the message at
 <http://localhost:58029>. Open the link to sign in, or
 choose **Enter a code** in Project desk and enter the six-digit code instead.
 A new account starts with no organizations. Choose **New organization** above

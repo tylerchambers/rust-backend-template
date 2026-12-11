@@ -12,6 +12,8 @@ services:
       FRONTEND_ASSETS_ROOT: /srv/frontend/assets
       ADMIN_HTML_ROOT: /srv/frontend/admin/current
       ADMIN_ASSETS_ROOT: /srv/frontend/admin/assets
+      # Customer-site CSP sources for the API's CAPTCHA_PROVIDER; see docs/captcha.md.
+      CAPTCHA_CSP_SOURCES: ${CAPTCHA_CSP_SOURCES:?CAPTCHA provider CSP sources required}
     ports: ["80:80", "443:443", "443:443/udp"]
     networks:
       edge:

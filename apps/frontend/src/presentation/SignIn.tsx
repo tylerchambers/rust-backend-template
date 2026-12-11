@@ -18,13 +18,16 @@ import {
 	useState,
 } from "react";
 import { useAuthentication, useSessionNotifier } from "../application/backend";
+import { useCaptcha } from "../application/captcha";
 import { authenticationMessage } from "../infrastructure/authentication";
+import { CaptchaField } from "./CaptchaField";
 
 type Step = "request" | "sent" | "manual";
 
 export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 	const authentication = useAuthentication();
 	const notifier = useSessionNotifier();
+	const captcha = useCaptcha("sign_in");
 	const id = useId();
 	const [step, setStep] = useState<Step>("request");
 	const [email, setEmail] = useState("");
@@ -55,7 +58,15 @@ export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 		setError("");
 		try {
 			if (step === "request") {
-				await authentication.requestSignIn(email.trim());
+				try {
+					await authentication.requestSignIn(
+						email.trim(),
+						captcha.requireToken(),
+					);
+				} finally {
+					// The server spends the token whatever the outcome.
+					captcha.reset();
+				}
 				setStep("sent");
 			} else if (typeof code === "string") {
 				await authentication.confirmSignIn({ email: email.trim(), code });
@@ -128,6 +139,9 @@ export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 							/>
 						</FormField>
 					)}
+					{step === "request" && (
+						<CaptchaField captcha={captcha} disabled={pending} />
+					)}
 					{error && (
 						<QueryErrorAlert
 							title={
@@ -139,7 +153,12 @@ export function SignIn({ checking }: { checking: boolean }): JSX.Element {
 						/>
 					)}
 					<FormActions>
-						<Button type="submit" disabled={checking || pending}>
+						<Button
+							type="submit"
+							disabled={
+								checking || pending || (step === "request" && !captcha.token)
+							}
+						>
 							{pending && <Spinner />}
 							{step === "request" ? "Send sign-in email" : "Sign in"}
 						</Button>
