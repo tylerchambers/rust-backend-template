@@ -156,10 +156,9 @@ async fn every_documented_method_is_mounted_on_the_router() {
 }
 
 #[tokio::test]
-async fn confirmation_pages_render_assets_without_issuing_a_session() {
+async fn csrf_bootstraps_set_only_the_csrf_cookie_without_a_body() {
     let app = crate::router(test_state());
-    let expected = include_str!("../pages/authentication.html");
-    for path in ["/v1/auth/confirmation", "/v1/admin/auth/confirmation"] {
+    for path in ["/v1/auth/csrf", "/v1/admin/auth/csrf"] {
         let response = app
             .clone()
             .oneshot(
@@ -170,16 +169,12 @@ async fn confirmation_pages_render_assets_without_issuing_a_session() {
             )
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK, "{path}");
-        assert_eq!(
-            response.headers()[header::CONTENT_TYPE],
-            "text/html; charset=utf-8"
-        );
+        assert_eq!(response.status(), StatusCode::NO_CONTENT, "{path}");
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         assert_eq!(response.headers()["x-frame-options"], "DENY");
         assert_eq!(
             response.headers()[header::CONTENT_SECURITY_POLICY],
-            "default-src 'none'; script-src 'sha256-GWvDRI9iVd1v96j7gJdXiLvhplv/k3iGWsEUWy6C2+E='; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         );
         let mut cookies = response.headers().get_all(header::SET_COOKIE).iter();
         let csrf = cookie::Cookie::parse(cookies.next().unwrap().to_str().unwrap()).unwrap();
@@ -194,11 +189,7 @@ async fn confirmation_pages_render_assets_without_issuing_a_session() {
         let body = axum::body::to_bytes(response.into_body(), 4096)
             .await
             .unwrap();
-        assert_eq!(std::str::from_utf8(&body).unwrap(), expected, "{path}");
-        assert!(
-            expected.contains("<script>location.replace('/sign-in' + location.hash);</script>"),
-            "Update CONFIRMATION_CSP sha256 hash when changing pages/authentication.html"
-        );
+        assert!(body.is_empty(), "{path}");
     }
 }
 

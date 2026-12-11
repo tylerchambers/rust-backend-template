@@ -8,7 +8,7 @@ import {
 
 const baseUrl = "https://workspace.example";
 const cookie = "a".repeat(64);
-const bootstrapPath = "/v1/auth/confirmation";
+const bootstrapPath = "/v1/auth/csrf";
 
 function aborted(): DOMException {
 	return new DOMException("Cancelled", "AbortError");
@@ -26,7 +26,7 @@ test("CSRF cookie parsing tolerates whitespace and rejects duplicate or malforme
 	expect(parseCsrfCookie("other=1")).toBe("");
 });
 
-test("a valid cookie is used without loading the bootstrap page", async () => {
+test("a valid cookie is used without calling the bootstrap endpoint", async () => {
 	const token = cookieCsrfToken({
 		baseUrl,
 		bootstrapPath,
@@ -57,7 +57,7 @@ test("concurrent writes share one bootstrap that survives a single caller abort"
 	firstAbort.abort(aborted());
 	await expect(first).rejects.toMatchObject({ name: "AbortError" });
 	stored = cookie;
-	gate.resolve(new Response("<!doctype html>"));
+	gate.resolve(new Response(null, { status: 204 }));
 	expect(await second).toBe(cookie);
 	expect(requests).toEqual([`GET ${baseUrl}${bootstrapPath}`]);
 });
@@ -81,7 +81,7 @@ test("a bootstrap starts cleanly immediately after the final waiter aborts", asy
 				});
 			}
 			stored = cookie;
-			return Promise.resolve(new Response("<!doctype html>"));
+			return Promise.resolve(new Response(null, { status: 204 }));
 		},
 	});
 	const controller = new AbortController();
@@ -111,7 +111,7 @@ test("bootstrap failures and refused cookies are distinct CSRF errors", async ()
 		baseUrl,
 		bootstrapPath,
 		readCookie: () => "",
-		fetch: async () => new Response("<!doctype html>"),
+		fetch: async () => new Response(null, { status: 204 }),
 	});
 	const refusal = await refused(new AbortController().signal).catch(
 		(error: unknown) => error,
@@ -135,7 +135,7 @@ test("bootstrap failures and refused cookies are distinct CSRF errors", async ()
 	expect(outage).toMatchObject({ reason: "bootstrap", cause: lost });
 });
 
-test("the bootstrap page resolves under a path-prefixed baseUrl like API requests", async () => {
+test("the bootstrap endpoint resolves under a path-prefixed baseUrl like API requests", async () => {
 	const urls: string[] = [];
 	let stored = "";
 	const token = cookieCsrfToken({
@@ -145,7 +145,7 @@ test("the bootstrap page resolves under a path-prefixed baseUrl like API request
 		fetch: async (request) => {
 			urls.push(request.url);
 			stored = cookie;
-			return new Response("<!doctype html>");
+			return new Response(null, { status: 204 });
 		},
 	});
 	expect(await token(new AbortController().signal)).toBe(cookie);
@@ -190,4 +190,24 @@ test("a failed CSRF source prevents the write from being sent", async () => {
 		client.POST("/v1/organizations", { body: { name: "Acme" } }),
 	).rejects.toBeInstanceOf(CsrfUnavailableError);
 	expect(methods).toEqual([]);
+});
+
+test("a bootstrap that fails after its only waiter aborted is not an unhandled rejection", async () => {
+	const controller = new AbortController();
+	const gate = Promise.withResolvers<Response>();
+	const token = cookieCsrfToken({
+		baseUrl,
+		bootstrapPath,
+		readCookie: () => "",
+		// Abort while the bootstrap starts, before the waiter subscribes to it.
+		fetch: () => {
+			controller.abort(aborted());
+			return gate.promise;
+		},
+	});
+	const pending = token(controller.signal);
+	await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+	gate.resolve(new Response(null, { status: 503 }));
+	// Let the orphaned bootstrap settle; bun fails the test on an unhandled rejection.
+	await new Promise((resolve) => setTimeout(resolve, 0));
 });

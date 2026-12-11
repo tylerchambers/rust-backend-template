@@ -172,13 +172,10 @@ const server = Bun.serve({
 			}
 		}
 
-		if (pathname === "/v1/auth/confirmation" && request.method === "GET") {
-			return new Response("<!doctype html><title>Confirm</title>", {
-				status: 200,
-				headers: {
-					"content-type": "text/html; charset=utf-8",
-					"set-cookie": csrfCookieHeader(),
-				},
+		if (pathname === "/v1/auth/csrf" && request.method === "GET") {
+			return new Response(null, {
+				status: 204,
+				headers: { "set-cookie": csrfCookieHeader() },
 			});
 		}
 
@@ -807,7 +804,7 @@ try {
 	state.requestLog.length = 0;
 	await page.getByRole("button", { name: "Create organization" }).click();
 	await page.waitForURL(`${origin}/`);
-	assert.ok(state.requestLog.includes("GET /v1/auth/confirmation"));
+	assert.ok(state.requestLog.includes("GET /v1/auth/csrf"));
 	assert.ok(state.requestLog.includes("POST /v1/organizations"));
 
 	// 4. Sessions: Current session badge, tailored revoke copy, no dead Load more, keyboard Escape/focus, page-2 503 recovery

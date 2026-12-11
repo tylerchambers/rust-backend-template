@@ -96,6 +96,9 @@ class CsrfBootstrapper {
 					this.#inFlight = null;
 				}
 			});
+			// Waiters observe the outcome themselves; once every waiter has
+			// aborted, a late failure must not surface as an unhandled rejection.
+			promise.catch(() => {});
 			active = { controller, promise, waiters: 0 };
 			this.#inFlight = active;
 		}
@@ -155,7 +158,7 @@ function isProtectedWrite(method: string): boolean {
 
 /**
  * A protected write was not sent because no CSRF token could be obtained:
- * the bootstrap page was unreachable or answered `status` (`reason:
+ * the bootstrap endpoint was unreachable or answered `status` (`reason:
  * "bootstrap"`), or the browser refused to store the cookie (`reason:
  * "cookie"`).
  */
@@ -175,15 +178,13 @@ export class CsrfUnavailableError extends Error {
 	}
 }
 
-/** Public HTML pages that set a fresh `__Host-csrf` cookie, one per browser surface. */
-export type CsrfBootstrapPath =
-	| "/v1/auth/confirmation"
-	| "/v1/admin/auth/confirmation";
+/** Endpoints that set a fresh `__Host-csrf` cookie (204, no body), one per browser surface. */
+export type CsrfBootstrapPath = "/v1/auth/csrf" | "/v1/admin/auth/csrf";
 
 /**
  * The browser double-submit CSRF protocol as a `csrfToken` source: reads the
- * `__Host-csrf` cookie and, when it is missing or malformed, loads the
- * surface's bootstrap page once (deduplicated across concurrent writes and
+ * `__Host-csrf` cookie and, when it is missing or malformed, calls the
+ * surface's bootstrap endpoint once (deduplicated across concurrent writes and
  * abortable per write) before reading it again.
  */
 export function cookieCsrfToken({
@@ -198,7 +199,6 @@ export function cookieCsrfToken({
 	fetch?: (request: Request) => Promise<Response>;
 }): (signal: AbortSignal) => Promise<string> {
 	const bootstrapper = new CsrfBootstrapper(async (signal) => {
-		// The page only sets the cookie; its scanner-safe HTML is never rendered here.
 		let response: Response;
 		try {
 			response = await fetch(
@@ -214,8 +214,7 @@ export function cookieCsrfToken({
 			if (signal.aborted) throw cause;
 			throw new CsrfUnavailableError("bootstrap", undefined, { cause });
 		}
-		await response.body?.cancel();
-		if (response.status !== 200)
+		if (response.status !== 204)
 			throw new CsrfUnavailableError("bootstrap", response.status);
 	});
 	return async (signal) => {
@@ -263,7 +262,6 @@ function createTypedClient<Paths extends object>({
 }
 
 /** Typed client for the entire contract; supplies Origin and CSRF proof on protected writes.
- * Confirmation pages are HTML: use GET(path, { parseAs: "text" }).
  */
 export function createBackendClient(options: ClientOptions): BackendClient {
 	return createTypedClient<paths>(options);

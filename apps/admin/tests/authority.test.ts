@@ -18,7 +18,7 @@ function adminApi(
 ): AdminApi {
 	const csrfToken = cookieCsrfToken({
 		baseUrl: origin,
-		bootstrapPath: "/v1/admin/auth/confirmation",
+		bootstrapPath: "/v1/admin/auth/csrf",
 		readCookie: () => parseCsrfCookie(cookieHeader()),
 		fetch,
 	});
@@ -42,9 +42,9 @@ test("sign-in prepares CSRF then submits the six-digit mailbox proof only to the
 			token: request.headers.get("x-csrf-token"),
 			body: request.body ? await request.json() : null,
 		});
-		if (url.pathname === "/v1/admin/auth/confirmation") {
+		if (url.pathname === "/v1/admin/auth/csrf") {
 			cookies = `__Host-csrf=${csrf}`;
-			return new Response("", { status: 200 });
+			return new Response(null, { status: 204 });
 		}
 		return new Response(null, {
 			status: url.pathname.endsWith("/request") ? 202 : 204,
@@ -55,7 +55,7 @@ test("sign-in prepares CSRF then submits the six-digit mailbox proof only to the
 	await api.confirmCode("operator@example.test", "001234");
 	expect(requests).toEqual([
 		{
-			url: "/v1/admin/auth/confirmation",
+			url: "/v1/admin/auth/csrf",
 			method: "GET",
 			token: null,
 			body: null,
@@ -79,7 +79,7 @@ test("ambiguous CSRF cookies prevent confirmation, even with a valid-looking mai
 	const paths: string[] = [];
 	const fetch = async (request: Request) => {
 		paths.push(new URL(request.url).pathname);
-		return new Response(null, { status: 200 });
+		return new Response(null, { status: 204 });
 	};
 	const failure = await adminApi(
 		fetch,
@@ -91,7 +91,7 @@ test("ambiguous CSRF cookies prevent confirmation, even with a valid-looking mai
 	expect(errorMessage(failure)).toBe(
 		"Allow cookies for this site to continue.",
 	);
-	expect(paths).toEqual(["/v1/admin/auth/confirmation"]);
+	expect(paths).toEqual(["/v1/admin/auth/csrf"]);
 });
 
 test("a project confirmation retains its reviewed version and explains a rejected conflict", async () => {
@@ -196,11 +196,11 @@ test("concurrent operator writes share a single CSRF bootstrap request", async (
 	});
 	const fetch = async (request: Request) => {
 		const path = new URL(request.url).pathname;
-		if (path === "/v1/admin/auth/confirmation") {
+		if (path === "/v1/admin/auth/csrf") {
 			bootstraps += 1;
 			await gate;
 			cookies = `__Host-csrf=${csrf}`;
-			return new Response("<html/>", { status: 200 });
+			return new Response(null, { status: 204 });
 		}
 		return new Response(null, { status: 202 });
 	};

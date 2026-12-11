@@ -21,7 +21,7 @@ pub(crate) fn routes() -> Router<State> {
     Router::new()
         .route("/v1/admin/auth/request", post(operator_request))
         .route("/v1/admin/auth/confirm", post(operator_confirm))
-        .route("/v1/admin/auth/confirmation", get(operator_confirmation))
+        .route("/v1/admin/auth/csrf", get(operator_csrf))
         .route("/v1/admin/auth/logout", post(operator_logout))
         .route("/v1/admin/me", get(operator_me))
         .route("/v1/admin/operators", post(provision_operator))
@@ -58,13 +58,13 @@ pub struct OperatorRevokeRequest {
 }
 
 #[utoipa::path(
-    get, path="/v1/admin/auth/confirmation",
+    get, path="/v1/admin/auth/csrf",
     responses(
-        (status=200,body=String,content_type="text/html",description="Sets the operator host's CSRF cookie without issuing a session; use SDK parseAs: text"),
+        (status=204,description="Sets a fresh __Host-csrf cookie for the admin host; issues no session"),
     )
 )]
-pub(crate) async fn operator_confirmation(state: Extract<State>) -> Response {
-    crate::authentication::confirmation(state).await
+pub(crate) async fn operator_csrf(state: Extract<State>) -> Response {
+    crate::authentication::csrf(state).await
 }
 
 #[utoipa::path(

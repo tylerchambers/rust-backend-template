@@ -27,7 +27,7 @@ use utoipa::{
     paths(
         operator_auth::operator_request,
         operator_auth::operator_confirm,
-        operator_auth::operator_confirmation,
+        operator_auth::operator_csrf,
         operator_auth::operator_logout,
         operator_auth::operator_me,
         operator_auth::provision_operator,
@@ -54,7 +54,7 @@ use utoipa::{
         platform::revoke_platform_invitation,
         authentication::request_login,
         authentication::confirm,
-        authentication::confirmation,
+        authentication::csrf,
         authentication::logout,
         authentication::get_me,
         authentication::email_change_state,

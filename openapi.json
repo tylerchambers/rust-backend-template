@@ -487,22 +487,15 @@
         }
       }
     },
-    "/v1/admin/auth/confirmation": {
+    "/v1/admin/auth/csrf": {
       "get": {
         "tags": [
           "operator_auth"
         ],
-        "operationId": "operator_confirmation",
+        "operationId": "operator_csrf",
         "responses": {
-          "200": {
-            "description": "Sets the operator host's CSRF cookie without issuing a session; use SDK parseAs: text",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
+          "204": {
+            "description": "Sets a fresh __Host-csrf cookie for the admin host; issues no session"
           },
           "default": {
             "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",
@@ -1750,22 +1743,15 @@
         }
       }
     },
-    "/v1/auth/confirmation": {
+    "/v1/auth/csrf": {
       "get": {
         "tags": [
           "authentication"
         ],
-        "operationId": "confirmation",
+        "operationId": "csrf",
         "responses": {
-          "200": {
-            "description": "Scanner-safe page; use SDK parseAs: text",
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
+          "204": {
+            "description": "Sets a fresh __Host-csrf cookie for this host; issues no session"
           },
           "default": {
             "description": "Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures",

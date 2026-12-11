@@ -8,7 +8,7 @@ use axum::{
     Json,
     extract::{Path, Query, State as Extract},
     http::{HeaderMap, StatusCode, header},
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -314,25 +314,20 @@ pub(crate) async fn confirm(
         .into_response())
 }
 
-// Hash-pinned to the literal inline redirect in pages/authentication.html.
-const CONFIRMATION_CSP: &str = "default-src 'none'; script-src 'sha256-GWvDRI9iVd1v96j7gJdXiLvhplv/k3iGWsEUWy6C2+E='; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
-
 #[utoipa::path(
     get,
-    path="/v1/auth/confirmation",
+    path="/v1/auth/csrf",
     responses(
-        (status=200,body=String,content_type="text/html",description="Scanner-safe page; use SDK parseAs: text"),
+        (status=204,description="Sets a fresh __Host-csrf cookie for this host; issues no session"),
     )
 )]
-pub(crate) async fn confirmation(Extract(state): Extract<State>) -> Response {
-    let csrf = state.secrets.token();
-    let html = include_str!("pages/authentication.html");
+pub(crate) async fn csrf(Extract(state): Extract<State>) -> Response {
     (
-        [
-            (header::SET_COOKIE, csrf_cookie(csrf).to_string()),
-            (header::CONTENT_SECURITY_POLICY, CONFIRMATION_CSP.into()),
-        ],
-        Html(html),
+        StatusCode::NO_CONTENT,
+        [(
+            header::SET_COOKIE,
+            csrf_cookie(state.secrets.token()).to_string(),
+        )],
     )
         .into_response()
 }

@@ -12,7 +12,7 @@ test("typed errors and HTML pages follow the published contract", async () => {
 	});
 	expect(organization.response.status).toBe(403);
 	expect(organization.error?.code).toBe("forbidden");
-	const page = await client.GET("/v1/auth/confirmation", { parseAs: "text" });
-	expect(page.response.headers.get("content-type")).toContain("text/html");
-	expect(page.data?.startsWith("<!doctype html>")).toBe(true);
+	const bootstrap = await client.GET("/v1/auth/csrf");
+	expect(bootstrap.response.status).toBe(204);
+	expect(bootstrap.response.headers.getSetCookie()).toHaveLength(1);
 });

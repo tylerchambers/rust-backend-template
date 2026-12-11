@@ -30,7 +30,7 @@ export function createWorkspaceServices({
 }: CreateWorkspaceServicesOptions): WorkspaceServices {
 	const csrfToken = cookieCsrfToken({
 		baseUrl,
-		bootstrapPath: "/v1/auth/confirmation",
+		bootstrapPath: "/v1/auth/csrf",
 		...(readCsrfCookie && { readCookie: readCsrfCookie }),
 		...(fetch && { fetch }),
 	});

@@ -304,7 +304,7 @@ async fn membership_mutations_preserve_the_last_admin() {
     clippy::too_many_lines,
     reason = "One ordered integration journey retains shared state and security assertions"
 )]
-async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
+async fn csrf_bootstrap_does_not_authenticate_and_mutations_require_csrf() {
     let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
@@ -568,13 +568,13 @@ async fn scanner_get_does_not_authenticate_and_mutations_require_csrf() {
         .clone()
         .oneshot(
             Request::builder()
-                .uri("/v1/auth/confirmation?token=scanner")
+                .uri("/v1/auth/csrf")
                 .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(response.status(), 200);
+    assert_eq!(response.status(), 204);
     let cookie = response
         .headers()
         .get("set-cookie")

@@ -111,14 +111,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/auth/confirmation": {
+    "/v1/admin/auth/csrf": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["operator_confirmation"];
+        get: operations["operator_csrf"];
         put?: never;
         post?: never;
         delete?: never;
@@ -431,14 +431,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/auth/confirmation": {
+    "/v1/auth/csrf": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["confirmation"];
+        get: operations["csrf"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1553,7 +1553,7 @@ export interface operations {
             };
         };
     };
-    operator_confirmation: {
+    operator_csrf: {
         parameters: {
             query?: never;
             header?: never;
@@ -1562,14 +1562,12 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Sets the operator host's CSRF cookie without issuing a session; use SDK parseAs: text */
-            200: {
+            /** @description Sets a fresh __Host-csrf cookie for the admin host; issues no session */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "text/html": string;
-                };
+                content?: never;
             };
             /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {
@@ -2294,7 +2292,7 @@ export interface operations {
             };
         };
     };
-    confirmation: {
+    csrf: {
         parameters: {
             query?: never;
             header?: never;
@@ -2303,14 +2301,12 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Scanner-safe page; use SDK parseAs: text */
-            200: {
+            /** @description Sets a fresh __Host-csrf cookie for this host; issues no session */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "text/html": string;
-                };
+                content?: never;
             };
             /** @description Stable JSON error envelope for transport, validation, authentication, authorization, conflict and availability failures */
             default: {

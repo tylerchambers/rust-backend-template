@@ -43,7 +43,7 @@ test("generated client reads its account, project, and tenant administration dat
 			cookies.set(pair.slice(0, separator), pair.slice(separator + 1));
 		}
 	};
-	captureCookies(await fetch(`${origin}/v1/auth/confirmation`));
+	captureCookies(await fetch(`${origin}/v1/auth/csrf`));
 	const client = createBackendClient({
 		baseUrl: origin,
 		csrfToken: () => cookies.get("__Host-csrf") ?? "",

@@ -94,7 +94,7 @@ const api = new AdminApi(
 		baseUrl: origin,
 		csrfToken: cookieCsrfToken({
 			baseUrl: origin,
-			bootstrapPath: "/v1/admin/auth/confirmation",
+			bootstrapPath: "/v1/admin/auth/csrf",
 		}),
 	}),
 );

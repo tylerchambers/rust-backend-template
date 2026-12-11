@@ -3,15 +3,11 @@
 const OPERATIONS: &[(&str, &str, &str)] = &[
     ("post", "/v1/auth/request", "request_login"),
     ("post", "/v1/auth/confirm", "confirm"),
-    ("get", "/v1/auth/confirmation", "confirmation"),
+    ("get", "/v1/auth/csrf", "csrf"),
     ("post", "/v1/auth/logout", "logout"),
     ("post", "/v1/admin/auth/request", "operator_request"),
     ("post", "/v1/admin/auth/confirm", "operator_confirm"),
-    (
-        "get",
-        "/v1/admin/auth/confirmation",
-        "operator_confirmation",
-    ),
+    ("get", "/v1/admin/auth/csrf", "operator_csrf"),
     ("post", "/v1/admin/auth/logout", "operator_logout"),
     ("get", "/v1/admin/me", "operator_me"),
     ("post", "/v1/admin/operators", "provision_operator"),
@@ -396,7 +392,7 @@ fn every_write_documents_the_enforced_origin_and_csrf_proof_and_reads_do_not() {
 }
 
 #[test]
-fn every_operation_describes_errors_and_html_pages_describe_text() {
+fn every_operation_describes_errors_and_csrf_bootstraps_have_no_body() {
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
     for (path, item) in contract["paths"].as_object().unwrap() {
         for operation in item.as_object().unwrap().values() {
@@ -413,11 +409,10 @@ fn every_operation_describes_errors_and_html_pages_describe_text() {
                 "#/components/schemas/ErrorBody",
                 "{path}"
             );
-            if path.ends_with("confirmation") {
-                assert_eq!(
-                    operation["responses"]["200"]["content"]["text/html"]["schema"]["type"],
-                    "string",
-                    "{path}"
+            if path.ends_with("/auth/csrf") {
+                assert!(
+                    operation["responses"]["204"]["content"].is_null(),
+                    "{path}: the CSRF bootstrap has no body"
                 );
             }
         }

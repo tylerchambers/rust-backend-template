@@ -95,18 +95,16 @@ test("only an unauthorized identity response means signed out", async () => {
 	);
 });
 
-test("a new browser obtains the CSRF cookie from the inert page before requesting a link", async () => {
+test("a new browser obtains the CSRF cookie from the bootstrap endpoint before requesting a link", async () => {
 	let token = "";
 	const paths: string[] = [];
 	const auth = adapter(
 		async (request) => {
 			const path = new URL(request.url).pathname;
 			paths.push(`${request.method} ${path}`);
-			if (path === "/v1/auth/confirmation") {
+			if (path === "/v1/auth/csrf") {
 				token = cookie;
-				return new Response("<!doctype html><title>Confirm sign in</title>", {
-					headers: { "Content-Type": "text/html" },
-				});
+				return new Response(null, { status: 204 });
 			}
 			expect(request.headers.get("x-csrf-token")).toBe(cookie);
 			expect(await request.json()).toEqual({ email: account.email });
@@ -115,7 +113,7 @@ test("a new browser obtains the CSRF cookie from the inert page before requestin
 		() => token,
 	);
 	await auth.requestSignIn(`  ${account.email}  `);
-	expect(paths).toEqual(["GET /v1/auth/confirmation", "POST /v1/auth/request"]);
+	expect(paths).toEqual(["GET /v1/auth/csrf", "POST /v1/auth/request"]);
 });
 
 test("a missing CSRF cookie after bootstrap never initiates a login request", async () => {
@@ -123,7 +121,7 @@ test("a missing CSRF cookie after bootstrap never initiates a login request", as
 	const auth = adapter(
 		(request) => {
 			methods.push(request.method);
-			return new Response("<!doctype html>");
+			return new Response(null, { status: 204 });
 		},
 		() => "",
 	);
@@ -142,7 +140,7 @@ test("a restored session also bootstraps a missing CSRF cookie before mounting w
 			paths.push(path);
 			if (path === "/v1/me") return Response.json(account);
 			token = cookie;
-			return new Response("<!doctype html>");
+			return new Response(null, { status: 204 });
 		},
 		() => token,
 	);
@@ -150,18 +148,18 @@ test("a restored session also bootstraps a missing CSRF cookie before mounting w
 		id: account.user_id,
 		email: account.email,
 	});
-	expect(paths).toEqual(["/v1/me", "/v1/auth/confirmation"]);
+	expect(paths).toEqual(["/v1/me", "/v1/auth/csrf"]);
 });
 
-test("cancelling identity lookup during CSRF preparation aborts the confirmation request", async () => {
+test("cancelling identity lookup during CSRF preparation aborts the CSRF bootstrap", async () => {
 	const controller = new AbortController();
 	const auth = adapter(
 		(request) => {
 			if (request.url === `${origin}/v1/me`) return Response.json(account);
-			expect(request.url).toBe(`${origin}/v1/auth/confirmation`);
+			expect(request.url).toBe(`${origin}/v1/auth/csrf`);
 			controller.abort();
 			request.signal.throwIfAborted();
-			return new Response(null);
+			return new Response(null, { status: 204 });
 		},
 		() => "",
 	);
@@ -228,9 +226,9 @@ test("workspace client bootstraps missing CSRF on mutating writes and ignores /v
 		fetch: async (request) => {
 			const path = new URL(request.url).pathname;
 			paths.push(`${request.method} ${path}`);
-			if (path === "/v1/auth/confirmation") {
+			if (path === "/v1/auth/csrf") {
 				token = cookie;
-				return new Response("<!doctype html>");
+				return new Response(null, { status: 204 });
 			}
 			if (request.method === "POST" && path === "/v1/organizations") {
 				expect(request.headers.get("x-csrf-token")).toBe(cookie);
@@ -250,10 +248,7 @@ test("workspace client bootstraps missing CSRF on mutating writes and ignores /v
 		body: { name: "Bootstrapped" },
 	});
 	expect(created.response.status).toBe(201);
-	expect(paths).toEqual([
-		"GET /v1/auth/confirmation",
-		"POST /v1/organizations",
-	]);
+	expect(paths).toEqual(["GET /v1/auth/csrf", "POST /v1/organizations"]);
 
 	await expect(
 		services.authentication.confirmSignIn({ token: "0".repeat(64) }),
@@ -271,7 +266,7 @@ test("blocked cookies during workspace writes fail before sending the write with
 		readCsrfCookie: () => "",
 		fetch: async (request) => {
 			methods.push(request.method);
-			return new Response("<!doctype html>");
+			return new Response(null, { status: 204 });
 		},
 		onUnauthenticated: () => {},
 	});
