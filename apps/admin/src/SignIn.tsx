@@ -38,7 +38,7 @@ export function SignIn({
 		<div className="mx-auto max-w-lg space-y-5 px-4 py-12">
 			<PageHeader
 				title="Operator sign-in"
-				description="Use your provisioned platform operator mailbox. Customer accounts and organization administrator roles do not grant access."
+				description="Use your provisioned platform operator mailbox. Customer accounts and organization admin roles do not grant access."
 			/>
 			<StackedForm
 				onSubmit={(event) => {
@@ -51,7 +51,7 @@ export function SignIn({
 				}}
 			>
 				{!sentTo ? (
-					<FormField id="operator-email" label="Operator email" required>
+					<FormField id="operator-email" label="Email address" required>
 						<Input
 							id="operator-email"
 							type="email"

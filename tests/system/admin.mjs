@@ -16,7 +16,7 @@ const require = createRequire(
 const { chromium } = require("playwright");
 
 async function signInOperator(page, address) {
-	await page.getByLabel("Operator email").fill(address);
+	await page.getByLabel("Email address").fill(address);
 	const code = await operatorSignInCode(address, () =>
 		page.getByRole("button", { name: "Send sign-in code" }).click(),
 	);
@@ -66,7 +66,7 @@ async function switchOperators(context, admin) {
 	await dialog.getByLabel("Reason").fill(draftReason);
 
 	const me = "**/v1/admin/me";
-	const checking = admin.getByText("Checking operator session…", {
+	const checking = admin.getByText("Checking your session…", {
 		exact: true,
 	});
 	const sameOperator = Promise.withResolvers();
@@ -116,7 +116,7 @@ async function switchOperators(context, admin) {
 		const signedOutCheck = nextIdentity();
 		await peer.getByRole("button", { name: "Sign out" }).click();
 		assert.equal((await signedOutCheck)[0].responseStatusCode, 401);
-		await peer.getByLabel("Operator email").waitFor();
+		await peer.getByLabel("Email address").waitFor();
 		assert.equal(
 			await peer.evaluate(async () => (await fetch("/v1/admin/me")).status),
 			401,
@@ -151,7 +151,7 @@ async function switchOperators(context, admin) {
 	const revoke = admin.getByRole("dialog", { name: "Revoke operator" });
 	await revoke.getByLabel("Reason").fill("Browser session handoff finished");
 	await revoke.getByRole("button", { name: "Revoke operator" }).click();
-	await admin.getByLabel("Operator email").waitFor();
+	await admin.getByLabel("Email address").waitFor();
 	await peer.close();
 }
 

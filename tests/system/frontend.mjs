@@ -516,7 +516,7 @@ try {
 
 	await page.goto(`/organizations/${ORG_A}`);
 	const projectFilter = page.getByRole("searchbox", {
-		name: "Filter projects",
+		name: "Search projects",
 	});
 	const projectLink = page.getByRole("link", {
 		name: "Alpha Project",
@@ -776,7 +776,9 @@ try {
 		.getByRole("dialog", { name: "Remove member" })
 		.getByRole("button", { name: "Remove member", exact: true })
 		.click();
-	await page.getByText(`Removed ${USER_B.email}.`).waitFor();
+	await page
+		.getByText(`${USER_B.email} removed from this organization.`)
+		.waitFor();
 	await page
 		.getByRole("table", { name: "Invitations" })
 		.getByRole("row")
@@ -830,7 +832,7 @@ try {
 	);
 	await darkMode.uncheck();
 	await sessionsSection.getByText("Safari on iPad", { exact: true }).waitFor();
-	await sessionsSection.getByText(/Logged in from Canada/).waitFor();
+	await sessionsSection.getByText(/Signed in from Canada/).waitFor();
 	await sessionsSection.getByText("Location unavailable").waitFor();
 	assert.equal(await sessionsSection.getByText(SESS_1).count(), 0);
 	assert.equal(
@@ -1077,7 +1079,7 @@ try {
 		.getByRole("button", { name: "Accept invitation", exact: true });
 	await inviteTab.goto("/invites");
 	const offers = inviteTab.getByRole("table", {
-		name: "Invites",
+		name: "Invitations",
 		exact: true,
 	});
 	for (const name of [
@@ -1194,7 +1196,7 @@ try {
 	assert.ok(await saveProject.isDisabled());
 
 	await page.getByRole("button", { name: `Profile: ${USER_B.email}` }).click();
-	await page.getByRole("menuitem", { name: "Log out" }).click();
+	await page.getByRole("menuitem", { name: "Sign out" }).click();
 	await page.getByLabel("Email address").waitFor();
 	assert.equal(new URL(page.url()).pathname, "/");
 	await tab2.getByLabel("Email address").waitFor();

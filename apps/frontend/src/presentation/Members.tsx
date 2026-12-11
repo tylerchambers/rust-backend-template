@@ -87,8 +87,8 @@ function MemberActions({
 					onSuccess={() => {
 						onSuccess(
 							activeDraft.action === "change_role"
-								? `Changed the role for ${label} to ${roleLabel(activeDraft.isAdmin)}.`
-								: `Removed ${label}.`,
+								? `${label} is now ${activeDraft.isAdmin ? "an admin" : "a member"}.`
+								: `${label} removed from this organization.`,
 						);
 						setDraft(null);
 					}}

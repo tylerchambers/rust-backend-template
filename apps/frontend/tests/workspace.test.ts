@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { requestMessages } from "@repo/ui/lib/messages";
 import { QueryClient } from "@tanstack/react-query";
 import {
 	type CustomerClient,
@@ -18,6 +19,10 @@ import {
 	projectDetail,
 	projectList,
 } from "../src/infrastructure/projects";
+import {
+	WorkspaceHttpError,
+	workspaceError,
+} from "../src/infrastructure/workspaceResponse";
 
 const organizationId = "019d2fa2-99f8-7d09-87ba-12df307e99ed";
 const projectId = "b340a05b-bcaf-4bcb-bfe2-e2300ccf32af";
@@ -214,4 +219,23 @@ test("account query client disables focus refetching and invalidates organizatio
 	expect(
 		cache.getQueryState(organizationDetailKey(organizationId))?.isInvalidated,
 	).toBe(true);
+});
+
+test("operation copy overrides its statuses and its fallback never masks standard copy", () => {
+	const copy = {
+		404: "This session is no longer available.",
+		fallback: "Not confirmed.",
+	};
+	const message = (status: number) =>
+		workspaceError(new WorkspaceHttpError(status, copy));
+	expect(message(404)).toBe("This session is no longer available.");
+	expect(message(401)).toBe(requestMessages.expired);
+	expect(message(429)).toBe(requestMessages.rateLimited);
+	expect(message(503)).toBe("Not confirmed.");
+	expect(workspaceError(new WorkspaceHttpError(503))).toBe(
+		requestMessages.failed,
+	);
+	expect(workspaceError(new TypeError("fetch failed"))).toBe(
+		requestMessages.unreachable,
+	);
 });

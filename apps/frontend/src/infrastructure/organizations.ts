@@ -6,7 +6,7 @@ import { workspaceName } from "../domain/workspace";
 import { type StatusCopy, workspaceBody } from "./workspaceResponse";
 
 const leaveOrganizationCopy: StatusCopy = {
-	409: "You can’t leave because you’re the only active administrator. Invite or promote another member to admin first.",
+	409: "You can’t leave because you’re the only active admin. Invite or promote another member to admin first.",
 };
 
 const createdOrganization = z.object({ id: z.uuid() });

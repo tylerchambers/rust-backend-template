@@ -152,3 +152,32 @@ test("infrastructure integration tests obtain databases through the shared fixtu
 		for (const build of builds) expect(build, file).toMatch(/\(\s*runtime$/);
 	}
 });
+
+// Browser copy follows one voice: "Sign in/out", "admin" for the organization
+// role, "Invitations", no "Please", typographic apostrophes and ellipses, and
+// standard request failures only from @repo/ui/lib/messages.
+test("browser copy uses one vocabulary and one source for request failures", async () => {
+	const { requestMessages } = await import(
+		"../packages/ui/src/lib/messages.ts"
+	);
+	const owner = "packages/ui/src/lib/messages.ts";
+	const banned =
+		/[A-Za-z]'[a-z]|\.\.\.["`<]|\bPlease\b|\bLog (?:in|out)\b|\bLogged in\b|\bInvites\b|\b[Aa]dministrator\b/;
+	for (const pattern of [
+		"apps/frontend/src/**/*.{ts,tsx}",
+		"apps/admin/src/**/*.{ts,tsx}",
+		"packages/ui/src/**/*.{ts,tsx}",
+	]) {
+		for await (const file of new Bun.Glob(pattern).scan()) {
+			const source = await Bun.file(file).text();
+			const copy = source
+				.split("\n")
+				.filter((line) => !/^\s*(?:\/\/|\/?\*)/.test(line))
+				.join("\n");
+			expect(copy.match(banned)?.[0], file).toBeUndefined();
+			if (file === owner) continue;
+			for (const message of Object.values(requestMessages))
+				expect(source.includes(message), `${file}: ${message}`).toBe(false);
+		}
+	}
+});

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { requestMessages } from "@repo/ui/lib/messages";
 import { CsrfUnavailableError } from "rust-backend-template-sdk";
 import {
 	type Authentication,
@@ -54,7 +55,7 @@ test("only deliberate authentication errors are displayed to users", () => {
 		"Your session has expired. Sign in again to continue.",
 	);
 	expect(workspaceError(new WorkspaceHttpError(403))).toBe(
-		"You don’t have permission to perform this action.",
+		requestMessages.forbidden,
 	);
 	expect(workspaceError(new WorkspaceHttpError(418, "Custom copy."))).toBe(
 		"Custom copy.",

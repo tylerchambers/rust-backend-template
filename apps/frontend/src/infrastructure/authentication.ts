@@ -1,3 +1,4 @@
+import { requestMessages } from "@repo/ui/lib/messages";
 import {
 	CsrfUnavailableError,
 	type CustomerClient,
@@ -47,19 +48,17 @@ export type Account = { id: string; email: string };
 const requestSignInCopy: StatusCopy = {
 	400: "Check the email address and try again.",
 	422: "Check the email address and try again.",
-	429: "Too many requests. Wait a little before requesting another email.",
-	fallback: "The sign-in email could not be sent. Please try again.",
+	fallback: "The sign-in email could not be sent. Try again.",
 };
 
 const confirmSignInCopy: StatusCopy = {
 	401: "This link or code is invalid or has expired. Request a new sign-in email.",
-	429: "Too many requests. Wait a little before trying again.",
-	fallback: "Sign-in could not be confirmed. Please try again.",
+	fallback: "Sign-in could not be confirmed. Try again.",
 };
 
 export function authenticationMessage(
 	error: unknown,
-	fallback = "The service could not be reached. Check your connection and try again.",
+	fallback: string = requestMessages.unreachable,
 ): string {
 	if (
 		error instanceof AuthenticationError ||
@@ -89,16 +88,13 @@ export class Authentication {
 		});
 		if (response.status === 401) return null;
 		if (response.status !== 200) {
-			throw new WorkspaceHttpError(
-				response.status,
-				"The service could not verify your session.",
-			);
+			throw new WorkspaceHttpError(response.status, {
+				fallback: "The service could not verify your session. Try again.",
+			});
 		}
 		const account = accountSchema.safeParse(data);
 		if (!account.success) {
-			throw new AuthenticationError(
-				"The service returned invalid account details.",
-			);
+			throw new AuthenticationError(requestMessages.unexpected);
 		}
 		// The persistent session can outlive its browser-session CSRF cookie.
 		await this.#csrfToken(signal);
@@ -130,10 +126,9 @@ export class Authentication {
 			parseAs: "text",
 		});
 		if (response.status !== 204 && response.status !== 401) {
-			throw new WorkspaceHttpError(
-				response.status,
-				"The service could not sign you out. Please try again.",
-			);
+			throw new WorkspaceHttpError(response.status, {
+				fallback: "The service could not sign you out. Try again.",
+			});
 		}
 	}
 
@@ -259,10 +254,6 @@ export class Authentication {
 		const copy: StatusCopy = {
 			400: invalid,
 			422: invalid,
-			401: "Your session has expired. Sign in again.",
-			403: "Refresh the page and try again.",
-			429: "Too many requests. Wait before trying again.",
-			fallback: "The request could not be completed. Please try again.",
 		};
 		return new WorkspaceHttpError(status, copy);
 	}

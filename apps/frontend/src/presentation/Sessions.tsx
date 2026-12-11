@@ -68,7 +68,7 @@ const columns: DataColumn<SessionSummary>[] = [
 		cell: ({ row: { original: session } }) => (
 			<span>
 				{session.countryCode
-					? `Logged in from ${countries.of(session.countryCode)} (approximate)`
+					? `Signed in from ${countries.of(session.countryCode)} (approximate)`
 					: "Location unavailable"}
 			</span>
 		),

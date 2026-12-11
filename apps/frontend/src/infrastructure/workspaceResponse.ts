@@ -1,24 +1,16 @@
+import {
+	knownStatusMessage,
+	requestMessages,
+	statusMessage,
+} from "@repo/ui/lib/messages";
 import { CsrfUnavailableError } from "rust-backend-template-sdk";
 import { z } from "zod";
 
-/** Copy keyed by response status, with a fallback for any status not listed. */
+/** Copy keyed by response status, with a fallback for statuses without standard copy. */
 export type StatusCopy = {
 	readonly [status: number]: string;
 	readonly fallback?: string;
 };
-
-const statusMessages: Readonly<Record<number, string>> = {
-	400: "The server could not accept this request. Check the details and try again.",
-	401: "Your session has expired. Sign in again to continue.",
-	403: "You don’t have permission to perform this action.",
-	404: "This item no longer exists or is not available to you.",
-	409: "This request conflicts with the current state. Refresh and review the details.",
-	422: "The server could not accept this request. Check the details and try again.",
-	429: "Too many requests. Wait a moment before trying again.",
-};
-
-const fallbackMessage =
-	"The request could not be completed. Check your connection and try again.";
 
 export class WorkspaceHttpError extends Error {
 	constructor(
@@ -71,10 +63,18 @@ export function isWorkspaceUnavailableToUser(error: unknown): boolean {
 	);
 }
 
-function httpErrorMessage(error: WorkspaceHttpError): string | undefined {
-	const { copy } = error;
+/**
+ * Operation copy wins for its listed statuses; its fallback replaces only the
+ * generic failure, never the standard copy for a known status.
+ */
+function httpErrorMessage({ status, copy }: WorkspaceHttpError): string {
 	if (typeof copy === "string") return copy;
-	return copy?.[error.status] ?? copy?.fallback;
+	return (
+		copy?.[status] ??
+		knownStatusMessage(status) ??
+		copy?.fallback ??
+		statusMessage(status)
+	);
 }
 
 export function workspaceError(error: unknown): string {
@@ -83,15 +83,12 @@ export function workspaceError(error: unknown): string {
 	}
 	if (error instanceof CsrfUnavailableError) {
 		return error.reason === "cookie"
-			? "Allow cookies for this site to continue."
-			: "The service could not prepare a secure request. Please try again.";
+			? requestMessages.cookies
+			: requestMessages.insecure;
 	}
 	if (error instanceof WorkspaceHttpError) {
-		return (
-			httpErrorMessage(error) ?? statusMessages[error.status] ?? fallbackMessage
-		);
+		return httpErrorMessage(error);
 	}
-	if (error instanceof z.ZodError)
-		return "The server returned unexpected workspace data.";
-	return fallbackMessage;
+	if (error instanceof z.ZodError) return requestMessages.unexpected;
+	return requestMessages.unreachable;
 }

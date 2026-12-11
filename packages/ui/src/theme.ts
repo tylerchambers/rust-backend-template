@@ -1,6 +1,6 @@
 type Theme = "light" | "dark";
 
-type ThemePreference = {
+export type ThemePreference = {
 	initialize: () => void;
 	set: (theme: Theme) => void;
 	isDarkMode: () => boolean;

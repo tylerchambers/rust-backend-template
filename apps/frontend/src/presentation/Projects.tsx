@@ -151,8 +151,8 @@ export function Projects({
 							</Button>
 							<CollectionFilter
 								id={searchId}
-								label="Filter projects"
-								placeholder="Filter projects..."
+								label="Search projects"
+								placeholder="Search projects"
 								value={draft}
 								onValueChange={updateFilter}
 								aria-invalid={!valid || undefined}
@@ -174,7 +174,7 @@ export function Projects({
 				renderProjects(
 					[],
 					<span role="status">
-						{term ? "Filtering projects…" : "Loading projects…"}
+						{term ? "Searching projects…" : "Loading projects…"}
 					</span>,
 				)
 			) : (

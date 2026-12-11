@@ -1,6 +1,5 @@
 import "./styles.css";
 import { PageHeader } from "@repo/ui/components/page-header";
-import { createThemePreference } from "@repo/ui/theme";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	createRootRoute,
@@ -19,6 +18,7 @@ import { ApiContext } from "./context";
 import { resourceName } from "./models";
 import { ResourcePage } from "./ResourcePage";
 import { SessionGate } from "./Shell";
+import { themePreference } from "./theme";
 
 function NotFound() {
 	return (
@@ -104,7 +104,7 @@ const sessionQueries = new QueryClient({
 		mutations: { networkMode: "always", retry: false },
 	},
 });
-createThemePreference("platform:appearance").initialize();
+themePreference.initialize();
 createRoot(target).render(
 	<StrictMode>
 		<ApiContext.Provider value={api}>

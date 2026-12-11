@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { requestMessages } from "@repo/ui/lib/messages";
 import {
 	CsrfUnavailableError,
 	cookieCsrfToken,
@@ -223,8 +224,6 @@ test("an unreachable CSRF bootstrap is a send failure, not an unknown write outc
 		.catch((error: unknown) => error);
 	expect(failure).not.toBeInstanceOf(ChangeError);
 	expect(failure).toBeInstanceOf(CsrfUnavailableError);
-	expect(errorMessage(failure)).toBe(
-		"The service could not prepare a secure request. Please try again.",
-	);
+	expect(errorMessage(failure)).toBe(requestMessages.insecure);
 	expect(methods).toEqual(["GET"]);
 });

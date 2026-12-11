@@ -117,7 +117,7 @@ test("last-admin conflict explains the rule without discarding organization stat
 		(cause: unknown) => cause,
 	);
 	expect(workspaceError(error)).toBe(
-		"You can’t leave because you’re the only active administrator. Invite or promote another member to admin first.",
+		"You can’t leave because you’re the only active admin. Invite or promote another member to admin first.",
 	);
 	for (const key of contents) expect(cache.getQueryData(key)).toBe("existing");
 	for (const key of lists)

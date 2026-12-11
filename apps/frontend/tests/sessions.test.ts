@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { requestMessages } from "@repo/ui/lib/messages";
 import { QueryClient } from "@tanstack/react-query";
 import { createCustomerClient } from "rust-backend-template-sdk";
 import {
@@ -132,8 +133,8 @@ test("session changes send authenticated CSRF-protected POSTs to their exact tar
 test("revocation requires a confirmed 204 and keeps the response body out of errors", async () => {
 	for (const [status, message] of [
 		[200, "The service did not confirm the session request."],
-		[401, "Your session has expired. Sign in again."],
-		[403, "The security check failed."],
+		[401, requestMessages.expired],
+		[403, requestMessages.forbidden],
 		[404, "This session is no longer available."],
 		[503, "The service did not confirm the session request."],
 	] as const) {

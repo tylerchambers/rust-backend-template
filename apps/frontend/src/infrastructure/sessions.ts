@@ -1,3 +1,4 @@
+import { requestMessages } from "@repo/ui/lib/messages";
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { CustomerClient } from "rust-backend-template-sdk";
 import { API_PAGE_SIZE, nextPageCursor } from "rust-backend-template-sdk";
@@ -37,8 +38,6 @@ export const sessionListKey = ["workspace", "sessions"] as const;
 export const sessionChangeKey = [...sessionListKey, "change"] as const;
 
 const sessionCopy: StatusCopy = {
-	401: "Your session has expired. Sign in again.",
-	403: "The security check failed. Refresh the page and try again.",
 	404: "This session is no longer available.",
 	fallback: "The service did not confirm the session request.",
 };
@@ -63,9 +62,7 @@ export function sessionList(client: CustomerClient) {
 			requireStatus(response, 200, sessionCopy);
 			const page = sessionPage.safeParse(data);
 			if (!page.success)
-				throw new AuthenticationError(
-					"The service returned invalid session details.",
-				);
+				throw new AuthenticationError(requestMessages.unexpected);
 			return page.data;
 		},
 		getNextPageParam: (page) => nextPageCursor(page),

@@ -1,4 +1,9 @@
 import {
+	knownStatusMessage,
+	requestMessages,
+	statusMessage,
+} from "@repo/ui/lib/messages";
+import {
 	type AdminClient,
 	API_PAGE_SIZE,
 	CsrfUnavailableError,
@@ -38,16 +43,13 @@ export class ChangeError extends AdminError {
 export function errorMessage(error: unknown): string {
 	if (error instanceof AdminError) return error.message;
 	if (error instanceof CsrfUnavailableError) {
-		if (error.reason === "cookie")
-			return "Allow cookies for this site to continue.";
-		return (
-			(error.status === undefined ? undefined : statusMessages[error.status]) ??
-			"The service could not prepare a secure request. Please try again."
-		);
+		if (error.reason === "cookie") return requestMessages.cookies;
+		return error.status === undefined
+			? requestMessages.insecure
+			: statusMessage(error.status);
 	}
-	if (error instanceof z.ZodError)
-		return "The server returned unexpected administrative data.";
-	return "The service could not be reached. Check your connection and try again.";
+	if (error instanceof z.ZodError) return requestMessages.unexpected;
+	return requestMessages.unreachable;
 }
 
 function readStringField(row: unknown, key: string): string | undefined {
@@ -58,16 +60,6 @@ function readStringField(row: unknown, key: string): string | undefined {
 	return typeof value === "string" ? value : undefined;
 }
 
-const statusMessages: Readonly<Record<number, string>> = {
-	400: "The server could not accept the request. Review the details and try again.",
-	401: "Your operator session has expired. Sign in again to continue.",
-	403: "This request is not permitted. Refresh the page and try again.",
-	404: "This resource no longer exists or is unavailable.",
-	409: "The resource has changed. Refresh and review its current state.",
-	422: "The server could not accept the request. Review the details and try again.",
-	429: "Too many requests. Wait a moment before trying again.",
-};
-
 const unknownOutcome =
 	"The change may have been applied. Refresh the record or check the audit log before trying again.";
 
@@ -76,9 +68,9 @@ export function conflictMessage(change: Transition): string {
 		case "projects":
 			return "The project has changed or its organization is archived. Close this dialog, refresh the details, and review the current version before trying again.";
 		case "operators":
-			return "The final active platform administrator cannot be revoked. Provision another operator first, or refresh to check current access.";
+			return "The last active operator cannot be revoked. Provision another operator first, or refresh to check current access.";
 		case "accounts":
-			return "The account status could not be changed. A tenant cannot lose its last active administrator. Review its memberships and current status.";
+			return "The account status could not be changed. An organization cannot lose its last active admin. Review its memberships and current status.";
 		case "invitations":
 			return "Only a pending invitation in an active organization can be revoked. Refresh to review its status.";
 		case "organizations":
@@ -96,9 +88,7 @@ export class AdminApi {
 	): void {
 		if (response.status !== expected)
 			throw new AdminError(
-				messages[response.status] ??
-					statusMessages[response.status] ??
-					"The service could not complete this request. Please try again.",
+				messages[response.status] ?? statusMessage(response.status),
 				response.status,
 			);
 	}
@@ -126,7 +116,7 @@ export class AdminApi {
 			parseAs: "text",
 		});
 		this.check(response, 204, {
-			401: "The code is invalid or expired. Request a new code and try again.",
+			401: "This code is invalid or has expired. Request a new code.",
 		});
 	}
 
@@ -218,7 +208,7 @@ export class AdminApi {
 		}
 		const status = response.status;
 		if (status === 204) return;
-		const rejection = messages[status] ?? statusMessages[status];
+		const rejection = messages[status] ?? knownStatusMessage(status);
 		if (rejection) throw new ChangeError("rejected", rejection, status);
 		throw new ChangeError("unknown", unknownOutcome, status);
 	}
