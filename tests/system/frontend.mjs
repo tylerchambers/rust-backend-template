@@ -1073,10 +1073,13 @@ try {
 		.getByRole("button", { name: "Change role", exact: true })
 		.click();
 	await page.getByLabel("Email address").waitFor();
+	// The sign-in form loads its CAPTCHA configuration; wait for it so the log is complete.
+	await page.getByLabel("I’m not a robot").waitFor();
 	assert.equal(new URL(page.url()).pathname, "/");
 	assert.deepEqual(state.requestLog, [
 		`POST /v1/organizations/${ORG_A}/members/${USER_A.user_id}/role`,
 		"GET /v1/me",
+		"GET /v1/captcha",
 	]);
 
 	// 8. Joining requires a live session and a single explicit confirmation.
