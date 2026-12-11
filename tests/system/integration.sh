@@ -71,6 +71,7 @@ export PUBLIC_ORIGIN="http://localhost:${edge_address##*:}"
 export ADMIN_ORIGIN="http://admin.localhost:${edge_address##*:}"
 export TEST_DATABASE_URL="postgres://postgres:local-template-test@$pg/template"
 export DATABASE_URL="postgres://template_app:local-app-test@$pg/template"
+export OPERATOR_ISSUER_PASSWORD="local-issuer-test"
 export SMTP_PORT="${smtp##*:}" MAILPIT_URL="http://$mail" TEST_REDIS_URL="redis://$redis"
 unset REDIS_URL
 wait_http "$edge" "$PUBLIC_ORIGIN/"

@@ -50,6 +50,7 @@ check-db: _deps
     # Ports pinned by compose.dev.yaml.
     export TEST_DATABASE_URL="postgres://postgres:local-template-test@127.0.0.1:55439/template"
     export DATABASE_URL="postgres://template_app:local-app-test@127.0.0.1:55439/template"
+    export OPERATOR_ISSUER_PASSWORD="local-issuer-test"
     export TEST_REDIS_URL="redis://127.0.0.1:56379" SMTP_PORT="51029"
     cargo test --locked -p infrastructure -p api -- --skip production_smtp_requires_verified_starttls_and_delivers_to_capture
 

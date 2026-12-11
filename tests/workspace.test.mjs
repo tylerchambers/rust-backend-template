@@ -145,5 +145,10 @@ test("infrastructure integration tests obtain databases through the shared fixtu
 	).scan()) {
 		if (exempt.has(file.split("/").at(-1))) continue;
 		expect(direct.test(await Bun.file(file).text()), file).toBe(false);
+	} // API tests may build adapters only on the runtime role.
+	for await (const file of new Bun.Glob("crates/api/tests/*.rs").scan()) {
+		const builds =
+			(await Bun.file(file).text()).match(/Database::new\(\s*\w+/g) ?? [];
+		for (const build of builds) expect(build, file).toMatch(/\(\s*runtime$/);
 	}
 });

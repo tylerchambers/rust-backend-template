@@ -19,7 +19,7 @@ Each round executes a closed loop: baseline verification → full migration of c
 | **R11** | **Cookie-only CSRF bootstrap endpoints (resolves P2)** | P1 | `done` | `crates/api/src/{authentication,operator_auth,router,openapi}.rs`, `crates/api/src/pages/*` (deleted), API tests, `sdk/src/index.ts`, app wiring and tests, `tests/system/{edge,frontend,platform.integration.test}.mjs`, `docs/adr-001.md` |
 | **R12** | **SDK owns request defaults and paging boundaries** | P2 | `done` | `sdk/src/index.ts`, `apps/frontend/src/infrastructure/*` (`workspacePage.ts` deleted), `apps/admin/src/api.ts`, `sdk/tests/csrf.test.ts`, `tests/workspace.test.mjs` |
 | **R13** | **One test-database fixture; adapter tests run under RLS** | P1 | `done` | `crates/infrastructure/tests/{support/mod.rs,*.rs}`, `crates/infrastructure/src/postgres/database.rs`, `crates/api/tests/http.rs`, `tests/workspace.test.mjs` |
-| **R14** | **API HTTP tests on the runtime and issuer roles** | P2 | `open` | `crates/api/tests/http.rs` (10 superuser `Database` builds), test env issuer credentials in `justfile`/compose |
+| **R14** | **API HTTP tests on the runtime and issuer roles** | P2 | `done` | `crates/api/tests/http.rs`, `crates/infrastructure/src/postgres/projects.rs`, `justfile`, `tests/system/integration.sh`, `tests/workspace.test.mjs` |
 
 ## Pending Confirmation (Requires Product Decision, Schema Migration, or Breaking Tradeoff)
 

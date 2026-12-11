@@ -47,6 +47,31 @@ impl OperatorMailer for Mail {
     }
 }
 
+/// Migrates as the superuser (returned for seeding and assertions) and builds the
+/// adapter on the RLS-enforced runtime role, as the server does.
+async fn database() -> (sqlx::PgPool, Arc<Database>) {
+    let admin = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    migrate::migrate(&admin).await.unwrap();
+    let runtime = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    (admin, Arc::new(Database::new(runtime, &[17; 32]).unwrap()))
+}
+
+/// The operator issuer connects as its own role, derived from the runtime URL the
+/// same way `bootstrap::operator_issuer_pool` does in production.
+fn issuer_pool() -> sqlx::PgPool {
+    let options: sqlx::postgres::PgConnectOptions =
+        std::env::var("DATABASE_URL").unwrap().parse().unwrap();
+    sqlx::PgPool::connect_lazy_with(
+        options
+            .username("template_operator_issuer")
+            .password(&std::env::var("OPERATOR_ISSUER_PASSWORD").unwrap()),
+    )
+}
+
 fn test_app(db: &Arc<Database>) -> axum::Router {
     test_app_with_mail(db, Arc::new(Mail::default()))
 }
@@ -56,7 +81,7 @@ fn test_state(db: &Arc<Database>, mail: Arc<Mail>) -> api::State {
     let operator_auth = application::OperatorAuthentication::new(
         Arc::new(infrastructure::postgres::OperatorIdentity::new(
             db.as_ref().clone(),
-            Some(sqlx::PgPool::connect_lazy(&std::env::var("TEST_DATABASE_URL").unwrap()).unwrap()),
+            Some(issuer_pool()),
         )),
         Arc::new(OperatorMailQueue::start(mail.clone())),
         secrets.clone(),
@@ -101,11 +126,7 @@ fn test_app_with_mail(db: &Arc<Database>, mail: Arc<Mail>) -> axum::Router {
 
 #[tokio::test]
 async fn customer_and_operator_mutations_require_their_own_exact_origin() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
+    let (_, db) = database().await;
     let app = test_app(&db);
     let csrf = "a".repeat(64);
     let email = format!("{}@example.test", uuid::Uuid::now_v7());
@@ -156,11 +177,7 @@ async fn customer_and_operator_mutations_require_their_own_exact_origin() {
 
 #[tokio::test]
 async fn sessions_report_sign_in_devices_and_only_use_the_admitted_source_for_country() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
+    let (_, db) = database().await;
     let countries = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/GeoIP2-Country-Test.mmdb");
     let lookup = Arc::new(infrastructure::system::MaxMindCountryLookup::open(&countries).unwrap());
@@ -242,11 +259,7 @@ async fn sessions_report_sign_in_devices_and_only_use_the_admitted_source_for_co
 
 #[tokio::test]
 async fn membership_mutations_preserve_the_last_admin() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
+    let (_, db) = database().await;
     let app = test_app(&db);
     let session = infrastructure::system::SystemSecrets.token();
     let login = db
@@ -305,11 +318,7 @@ async fn membership_mutations_preserve_the_last_admin() {
     reason = "One ordered integration journey retains shared state and security assertions"
 )]
 async fn csrf_bootstrap_does_not_authenticate_and_mutations_require_csrf() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool.clone(), &[17; 32]).unwrap());
+    let (pool, db) = database().await;
     let app = test_app(&db);
     let contract: serde_json::Value = serde_json::from_str(&api::openapi()).unwrap();
     for (method, path, status, code) in [
@@ -824,11 +833,7 @@ async fn csrf_bootstrap_does_not_authenticate_and_mutations_require_csrf() {
 
 #[tokio::test]
 async fn trusted_proxy_isolates_client_admission_buckets() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
+    let (_, db) = database().await;
     let state = test_state(&db, Arc::new(Mail::default()));
     let proxy_ip = std::net::IpAddr::V6(std::net::Ipv6Addr::from(uuid::Uuid::now_v7().as_u128()));
     let state = state.with_trusted_proxies(vec![proxy_ip.to_string().parse().unwrap()]);
@@ -874,11 +879,7 @@ async fn trusted_proxy_isolates_client_admission_buckets() {
 
 #[tokio::test]
 async fn revoke_all_and_self_revoke_clear_session_cookie() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
+    let (_, db) = database().await;
     let app = test_app(&db);
     let csrf = "b".repeat(64);
     let email = format!("{}@example.test", uuid::Uuid::now_v7());
@@ -958,11 +959,7 @@ async fn revoke_all_and_self_revoke_clear_session_cookie() {
 
 #[tokio::test]
 async fn mutating_endpoints_enforce_source_and_invitation_rate_limits() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
+    let (_, db) = database().await;
     let app = test_app(&db);
     let session = infrastructure::system::SystemSecrets.token();
     let login = db
@@ -1151,11 +1148,7 @@ fn assert_session_cookie_cleared(response: &axum::response::Response) {
 
 #[tokio::test]
 async fn verified_email_change_and_account_deletion_clear_the_session_cookie() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
+    let (_, db) = database().await;
     let mail = Arc::new(Mail::default());
     let app = test_app_with_mail(&db, mail.clone());
     let csrf = "d".repeat(64);
@@ -1252,11 +1245,7 @@ async fn verified_email_change_and_account_deletion_clear_the_session_cookie() {
     reason = "One ordered HTTP journey retains cookies and notification state across assertions"
 )]
 async fn notification_routes_expose_read_and_dismiss_state() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
+    let (_, db) = database().await;
     let app = test_app(&db);
     let session = infrastructure::system::SystemSecrets.token();
     let login = db
@@ -1417,11 +1406,7 @@ async fn notification_routes_expose_read_and_dismiss_state() {
 
 #[tokio::test]
 async fn confirmation_requires_exactly_one_complete_proof_and_six_ascii_digits() {
-    let pool = sqlx::PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
-        .await
-        .unwrap();
-    migrate::migrate(&pool).await.unwrap();
-    let db = Arc::new(Database::new(pool, &[17; 32]).unwrap());
+    let (_, db) = database().await;
     let app = test_app(&db);
     let csrf = "e".repeat(64);
     let email = format!("{}@example.test", uuid::Uuid::now_v7());

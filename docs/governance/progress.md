@@ -97,6 +97,10 @@
   - Fidelity fix: 9 test files (17 constructions) had built `Database` on the superuser pool, which bypasses RLS, so their adapter calls could not detect a policy bug. All now run as the runtime role, and the River worker tests run as the role the worker uses. Assertions that relied on the bypass now name `admin`, including the "illegal invitation transition is rejected even for the owner" checks, which would otherwise become silent zero-row no-ops.
   - Deleted 7 copies of the sign-in helper and 14 hand-rolled connect, migrate and construct setups. `Database.pool` is now `pub(crate)` (only tests reached into it).
   - Anti-regression: `tests/workspace.test.mjs` forbids direct `TEST_DATABASE_URL`/`DATABASE_URL` reads and ad-hoc `Database::new(.., &[17; 32])` in infrastructure tests outside `support`. `rls.rs` is exempt because it needs one connection that switches roles. A negative probe confirmed the rule fires.
-  - Follow-up (open, R14 candidate): `crates/api/tests/http.rs` still builds its adapters on the superuser pool, including the operator issuer pool. Moving it to the runtime role needs an issuer-role connection in the test environment (`template_operator_issuer`).
   - Verification: `just check-backend` PASS; DB-backed suite PASS (31 suites, 98 tests).
-
+- **R14 — API HTTP tests on the production roles**: `done`
+  - `crates/api/tests/http.rs` replaced 10 hand-rolled superuser setups with one `database()` helper. The adapter now runs as `template_app`, and the operator issuer runs as `template_operator_issuer`, derived from the runtime URL the way `bootstrap::operator_issuer_pool` derives it. Before this, every HTTP journey, including operator sign-in, ran as the superuser and bypassed RLS and the issuer's grants.
+  - The embedded `refresh_project_index` race test in `postgres/projects.rs` now runs on the runtime role, as the River worker does.
+  - `just check-db` and `tests/system/integration.sh` export `OPERATOR_ISSUER_PASSWORD` (the smoke container still clears it explicitly).
+  - Guard: the workspace rule now also requires every `Database::new` in `crates/api/tests` to take the runtime pool. A negative probe confirmed it.
+  - Verification: `just check-backend` PASS; DB-backed suite PASS (31 suites, 98 tests).
