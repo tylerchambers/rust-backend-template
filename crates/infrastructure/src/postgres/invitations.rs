@@ -1,7 +1,7 @@
 use super::{
     Database,
     authentication::{charge_budget, lock_mailboxes},
-    authority::{Prechecked, live_email, lock_actor},
+    authority::{live_email, lock_actor},
     errors,
     notifications::claim_invitation_notice,
     transaction::{
@@ -10,13 +10,12 @@ use super::{
     },
 };
 use application::Actor;
-use application::authority::{PrecheckedAuthority, UsersLockedAdminAuthority};
 use application::invitations::{
     AcceptedInvitation, AuthorizedInvitationIssue, AuthorizedInvitationTransaction,
     InvitationDelivery, InvitationTransaction, InvitationUnitOfWork, ReceivedInvitation,
 };
 use application::transaction::{NotifyingTenantTransaction, TenantTransaction};
-use domain::{EmailAddress, Error, InvitationId, InvitationOutcome, OrganizationId};
+use domain::{EmailAddress, Error, InvitationId, InvitationOutcome, OrganizationId, UserId};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 /// Single authoritative SQL predicate for a still-pending invitation.
@@ -447,20 +446,15 @@ impl InvitationTransaction for TenantWork {
         }))
     }
 
-    async fn precheck_admin(
+    async fn authorize_admin(
         mut self: Box<Self>,
         actor: &Actor,
         organization: OrganizationId,
-    ) -> Result<
-        Box<
-            dyn PrecheckedAuthority<
-                dyn UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction>,
-            >,
-        >,
-        Error,
-    > {
-        self.precheck_admin_row(actor, organization).await?;
-        Ok(Box::new((*self).into_stage::<Prechecked>()))
+        targets: &[UserId],
+    ) -> Result<Box<dyn AuthorizedInvitationTransaction>, Error> {
+        self.authorize_admin_mutation(actor, organization, targets)
+            .await?;
+        Ok(self)
     }
 }
 

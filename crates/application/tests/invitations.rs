@@ -6,7 +6,6 @@
 use application::{
     Actor, Clock, IdGenerator,
     authentication::{RateLimitKey, SecurityLimiter},
-    authority::{OrganizationLockedAuthority, PrecheckedAuthority, UsersLockedAdminAuthority},
     invitations::{
         AcceptedInvitation, AuthorizedInvitationIssue, AuthorizedInvitationTransaction,
         InvitationTransaction, InvitationUnitOfWork, Invitations, ReceivedInvitation,
@@ -69,22 +68,6 @@ struct EntryWork {
     organization: OrganizationId,
     memory: Memory,
     state: State,
-}
-
-struct PrecheckedAdminWork {
-    memory: Memory,
-    state: State,
-}
-
-struct OrgLockedAdminWork {
-    memory: Memory,
-    state: State,
-}
-
-struct UsersLockedAdminWork {
-    memory: Memory,
-    state: State,
-    users: Vec<UserId>,
 }
 
 struct AuthorizedAdminWork {
@@ -214,79 +197,17 @@ impl InvitationTransaction for EntryWork {
         }))
     }
 
-    async fn precheck_admin(
-        self: Box<Self>,
-        actor: &Actor,
-        _: OrganizationId,
-    ) -> Result<
-        Box<
-            dyn PrecheckedAuthority<
-                dyn UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction>,
-            >,
-        >,
-        Error,
-    > {
-        if !self.state.admins.contains(&actor.user_id) {
-            return Err(Error::Forbidden);
-        }
-        Ok(Box::new(PrecheckedAdminWork {
-            memory: self.memory,
-            state: self.state,
-        }))
-    }
-}
-
-#[async_trait]
-impl PrecheckedAuthority<dyn UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction>>
-    for PrecheckedAdminWork
-{
-    async fn lock_organization(
-        mut self: Box<Self>,
-    ) -> Result<
-        Box<
-            dyn OrganizationLockedAuthority<
-                dyn UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction>,
-            >,
-        >,
-        Error,
-    > {
-        self.state.locks_acquired += 1;
-        Ok(Box::new(OrgLockedAdminWork {
-            memory: self.memory,
-            state: self.state,
-        }))
-    }
-}
-
-#[async_trait]
-impl OrganizationLockedAuthority<dyn UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction>>
-    for OrgLockedAdminWork
-{
-    async fn lock_users(
-        mut self: Box<Self>,
-        users: &[UserId],
-    ) -> Result<Box<dyn UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction>>, Error>
-    {
-        self.state.locks_acquired += 1;
-        Ok(Box::new(UsersLockedAdminWork {
-            memory: self.memory,
-            state: self.state,
-            users: users.to_vec(),
-        }))
-    }
-}
-
-#[async_trait]
-impl UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction> for UsersLockedAdminWork {
     async fn authorize_admin(
-        self: Box<Self>,
+        mut self: Box<Self>,
         actor: &Actor,
         _: OrganizationId,
+        _: &[UserId],
     ) -> Result<Box<dyn AuthorizedInvitationTransaction>, Error> {
-        assert!(self.users.contains(&actor.user_id));
         if !self.state.admins.contains(&actor.user_id) {
             return Err(Error::Forbidden);
         }
+        // Organization row, then identity rows.
+        self.state.locks_acquired += 2;
         Ok(Box::new(AuthorizedAdminWork {
             memory: self.memory,
             state: self.state,

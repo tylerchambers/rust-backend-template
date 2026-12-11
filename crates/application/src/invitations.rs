@@ -1,11 +1,10 @@
 use crate::{
     Actor,
     authentication::{LoginAudience, LoginChallenge, RateLimitKey, SecurityLimiter},
-    authority::{PrecheckedAuthority, UsersLockedAdminAuthority, authorize_admin_mutation},
     transaction::{NotifyingTenantTransaction, TenantTransaction},
 };
 use async_trait::async_trait;
-use domain::{EmailAddress, Error, InvitationId, OrganizationId};
+use domain::{EmailAddress, Error, InvitationId, OrganizationId, UserId};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -64,19 +63,16 @@ pub trait InvitationTransaction: Send {
         actor: &Actor,
         recipient: &'a EmailAddress,
     ) -> Result<Box<dyn AuthorizedInvitationIssue + 'a>, Error>;
-    /// Non-locking admin pre-check before acquiring organization or identity locks.
-    async fn precheck_admin(
+    /// Pre-check admin authority without locks, serialize the organization,
+    /// lock the actor and every target identity in canonical order, then
+    /// re-verify admin authority after the lock waits. `targets` must name
+    /// every identity the mutation touches: none can be locked afterwards.
+    async fn authorize_admin(
         self: Box<Self>,
         actor: &Actor,
         organization: OrganizationId,
-    ) -> Result<
-        Box<
-            dyn PrecheckedAuthority<
-                dyn UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction>,
-            >,
-        >,
-        Error,
-    >;
+        targets: &[UserId],
+    ) -> Result<Box<dyn AuthorizedInvitationTransaction>, Error>;
 }
 
 /// Revocation authority after locks and post-wait admin verification. This
@@ -262,13 +258,12 @@ impl Invitations {
         org: OrganizationId,
         id: InvitationId,
     ) -> Result<(), Error> {
-        let prechecked = self
+        let mut tx = self
             .uow
             .begin_invitations(org)
             .await?
-            .precheck_admin(actor, org)
+            .authorize_admin(actor, org, &[])
             .await?;
-        let mut tx = authorize_admin_mutation(prechecked, actor, org, &[]).await?;
         tx.revoke_invitation(id).await?;
         tx.audit(actor, "invitation.revoked", id.into_uuid())
             .await?;

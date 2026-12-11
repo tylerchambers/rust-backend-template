@@ -50,35 +50,46 @@ pub(crate) async fn live_email(
 }
 
 use super::transaction::{TenantWork, set_notification_user};
-use application::authority::{
-    OrganizationLockedAuthority, PrecheckedAuthority, TenantAuthority, UsersLockedAdminAuthority,
-};
-use application::invitations::AuthorizedInvitationTransaction;
+use application::authority::TenantAuthority;
 use application::memberships::{
     AuthorizedMembershipTransaction, MembershipTransaction, OwnMembership,
 };
 use async_trait::async_trait;
 use domain::{OrganizationId, UserId};
-use std::marker::PhantomData;
 use uuid::Uuid;
 
-pub(crate) struct Prechecked;
-pub(crate) struct OrgLocked;
-pub(crate) struct UsersLocked;
-
-/// Zero-cost typestate wrapper enforcing `precheck -> lock_organization ->
-/// lock_users -> post-wait authorization` across PostgreSQL transactions.
-pub(crate) struct StagedTenantWork<S> {
-    pub(crate) work: TenantWork,
-    _state: PhantomData<fn() -> S>,
-}
-
 impl TenantWork {
-    pub(crate) fn into_stage<S>(self) -> StagedTenantWork<S> {
-        StagedTenantWork {
-            work: self,
-            _state: PhantomData,
+    /// The one membership-authority lock sequence: a non-locking pre-check,
+    /// the organization row, every involved identity (always the actor) in UUID
+    /// order at final strength, then re-verification after the lock waits.
+    async fn lock_membership_authority(
+        &mut self,
+        actor: &Actor,
+        organization: OrganizationId,
+        targets: &[UserId],
+        require_admin: bool,
+    ) -> Result<(), Error> {
+        self.precheck_membership(actor, organization, require_admin)
+            .await?;
+        self.lock_organization_row().await?;
+        let mut users = vec![actor.user_id];
+        users.extend(targets.iter().filter(|&&user| user != actor.user_id));
+        self.lock_user_rows(&users).await?;
+        let is_admin = self.locked_org_is_admin(actor, organization).await?;
+        if require_admin && !is_admin {
+            return Err(Error::Forbidden);
         }
+        Ok(())
+    }
+
+    pub(super) async fn authorize_admin_mutation(
+        &mut self,
+        actor: &Actor,
+        organization: OrganizationId,
+        targets: &[UserId],
+    ) -> Result<(), Error> {
+        self.lock_membership_authority(actor, organization, targets, true)
+            .await
     }
 
     pub(crate) async fn precheck_admin_row(
@@ -152,46 +163,6 @@ impl TenantWork {
     }
 }
 
-pub(crate) trait IntoLocked<Locked: ?Sized> {
-    fn into_locked(self) -> Box<Locked>;
-}
-
-impl IntoLocked<dyn UsersLockedAdminAuthority<dyn AuthorizedMembershipTransaction>>
-    for StagedTenantWork<UsersLocked>
-{
-    fn into_locked(
-        self,
-    ) -> Box<dyn UsersLockedAdminAuthority<dyn AuthorizedMembershipTransaction>> {
-        Box::new(self)
-    }
-}
-
-impl IntoLocked<dyn UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction>>
-    for StagedTenantWork<UsersLocked>
-{
-    fn into_locked(
-        self,
-    ) -> Box<dyn UsersLockedAdminAuthority<dyn AuthorizedInvitationTransaction>> {
-        Box::new(self)
-    }
-}
-
-pub(crate) trait IntoAuthorized<M: ?Sized> {
-    fn into_authorized(self) -> Box<M>;
-}
-
-impl IntoAuthorized<dyn AuthorizedMembershipTransaction> for TenantWork {
-    fn into_authorized(self) -> Box<dyn AuthorizedMembershipTransaction> {
-        Box::new(self)
-    }
-}
-
-impl IntoAuthorized<dyn AuthorizedInvitationTransaction> for TenantWork {
-    fn into_authorized(self) -> Box<dyn AuthorizedInvitationTransaction> {
-        Box::new(self)
-    }
-}
-
 #[async_trait]
 impl TenantAuthority for TenantWork {
     async fn admin_status(
@@ -246,70 +217,19 @@ impl TenantWork {
 impl MembershipTransaction for TenantWork {
     async fn authorize_leave(mut self: Box<Self>, actor: &Actor) -> Result<OwnMembership, Error> {
         let organization = self.organization.into();
-        self.precheck_membership(actor, organization, false).await?;
-        self.lock_organization_row().await?;
-        self.lock_user_rows(&[actor.user_id]).await?;
-        self.locked_org_is_admin(actor, organization).await?;
+        self.lock_membership_authority(actor, organization, &[], false)
+            .await?;
         Ok(OwnMembership::new(self, actor))
     }
 
-    async fn precheck_admin(
-        mut self: Box<Self>,
-        actor: &Actor,
-        organization: OrganizationId,
-    ) -> Result<
-        Box<
-            dyn PrecheckedAuthority<
-                dyn UsersLockedAdminAuthority<dyn AuthorizedMembershipTransaction>,
-            >,
-        >,
-        Error,
-    > {
-        self.precheck_admin_row(actor, organization).await?;
-        Ok(Box::new((*self).into_stage::<Prechecked>()))
-    }
-}
-
-#[async_trait]
-impl<Locked> PrecheckedAuthority<Locked> for StagedTenantWork<Prechecked>
-where
-    Locked: ?Sized + 'static,
-    StagedTenantWork<UsersLocked>: IntoLocked<Locked>,
-{
-    async fn lock_organization(
-        mut self: Box<Self>,
-    ) -> Result<Box<dyn OrganizationLockedAuthority<Locked>>, Error> {
-        self.work.lock_organization_row().await?;
-        Ok(Box::new(self.work.into_stage::<OrgLocked>()))
-    }
-}
-
-#[async_trait]
-impl<Locked> OrganizationLockedAuthority<Locked> for StagedTenantWork<OrgLocked>
-where
-    Locked: ?Sized + 'static,
-    StagedTenantWork<UsersLocked>: IntoLocked<Locked>,
-{
-    async fn lock_users(mut self: Box<Self>, users: &[UserId]) -> Result<Box<Locked>, Error> {
-        self.work.lock_user_rows(users).await?;
-        Ok(self.work.into_stage::<UsersLocked>().into_locked())
-    }
-}
-
-#[async_trait]
-impl<M> UsersLockedAdminAuthority<M> for StagedTenantWork<UsersLocked>
-where
-    M: ?Sized + 'static,
-    TenantWork: IntoAuthorized<M>,
-{
     async fn authorize_admin(
         mut self: Box<Self>,
         actor: &Actor,
         organization: OrganizationId,
-    ) -> Result<Box<M>, Error> {
-        if !self.work.locked_org_is_admin(actor, organization).await? {
-            return Err(Error::Forbidden);
-        }
-        Ok(self.work.into_authorized())
+        targets: &[UserId],
+    ) -> Result<Box<dyn AuthorizedMembershipTransaction>, Error> {
+        self.authorize_admin_mutation(actor, organization, targets)
+            .await?;
+        Ok(self)
     }
 }
